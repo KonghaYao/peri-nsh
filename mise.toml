@@ -26,16 +26,28 @@ url = "https://github.com/longbridge/nsh/releases/download/v0.9.0/nsh-macos-x86_
 checksum = "sha256:e27d99b9fc0570549ad4589099aa2162baebabd48396e5487ceb6a462c3ee061"
 
 [tasks.check]
-description = "Type-check the NSH client"
+description = "Type-check the NSH web app"
 run = "npm run check"
 
+[tasks.dev]
+description = "Run the loopback-only web dev host for UI preview (no bridge API)"
+run = "npm run dev"
+
 [tasks.test]
-description = "Run the NSH UI and Node tests"
+description = "Run the web UI and Node tests"
 run = "npm test"
 
 [tasks."test:ui"]
-description = "Run the NSH UI tests"
+description = "Run the NSH web UI tests"
 run = "npm run test:ui"
+
+[tasks."client:dev"]
+description = "Run the native desktop client development host"
+run = "npm run client:dev"
+
+[tasks."client:test"]
+description = "Run the native desktop client UI tests"
+run = "npm run client:test"
 
 [tasks."test:node"]
 description = "Run the Node bridge tests"
@@ -50,7 +62,7 @@ description = "Build the web package"
 run = "npm run build"
 
 [tasks.verify]
-description = "Run check, test and build"
+description = "Run check, web tests and build"
 run = ["mise run check", "mise run test", "mise run build"]
 
 [tasks.dogfood]

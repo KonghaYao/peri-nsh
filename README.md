@@ -2,25 +2,23 @@
 
 Linux 推荐先[安装 Mini 和 Sandbox 原生包](https://github.com/KonghaYao/peri/blob/main/deploy/peri-mini-native/README.md)，再使用[外接 Mini 模式](bridge/README.md#接入独立运行的-mini)连接已部署的服务。
 
-Peri 的 NSH 客户端共用一套桌面与 Web 界面。启动器管理本机 Swarm Mini，Node 服务通过 [OpenAI Managed Agents API](https://github.com/KonghaYao/peri/blob/main/docs/design/61-swarm-managed-api.md) 创建、恢复和控制会话。模型请求和工具执行归 Mini 管理，客户端无需安装独立的 Peri CLI。环境变量见[环境变量控制表](docs/environment-variables.md)。
+Peri 的 NSH 应用共用一套 Web 与桌面界面，默认以 Web 为开发和运行环境。原生桌面客户端是显式 opt-in 的 client target（`client:dev` / `client:test`），默认 dev 和 test 不运行客户端。`npm run dev` 仅用于 Web UI 预览，完整工作台需通过 `mise run build` + `npm start` 由 bridge 同源提供页面和 API。启动器管理本机 Swarm Mini，Node 服务通过 [OpenAI Managed Agents API](https://github.com/KonghaYao/peri/blob/main/docs/design/61-swarm-managed-api.md) 创建、恢复和控制会话。模型请求和工具执行归 Mini 管理，客户端无需安装独立的 Peri CLI。环境变量见[环境变量控制表](docs/environment-variables.md)。
 
 ## 第一次使用
 
 1. 安装 mise 2026.12.1 或更新版本（本仓库固定 Node.js 24.22.3、NSH 0.9.0 与 Python 3.12.16），在仓库根目录执行 `mise install --locked`。mise 工具锁覆盖 Linux x86_64/aarch64 与 macOS arm64/x64；Windows 未配置工具锁，请按上游安装 NSH、Node.js 与 Python 并使用外接模式。
 2. 需要托管 Mini（仅 Linux x86_64/aarch64，依赖 peri-mini Linux 发布物）时，在可信的单用户设备上按 [Mini 本机运行指南](https://github.com/KonghaYao/peri/blob/main/docs/reference/swarm-mini.md) 准备模型配置和平台依赖。在仓库根目录执行 `mise -E mini install --locked` 安装 `peri-swarm-mini`、`peri-sandbox` 和 `pgboxdb`，再执行 `mise -E mini run mini preflight`。无需提前启动 Mini。macOS、Windows 及其他平台请按[外接说明](bridge/README.md#接入独立运行的-mini)连接独立运行的 Mini，跳过托管预检。
-3. 在仓库根目录选择一种启动方式。将示例路径换成已有的本机目录。托管模式下给启动命令加上 `mise -E mini exec --`，例如 `mise -E mini exec -- npm run desktop -- --cwd /path/to/project`，让工作台继承已安装的工具路径；外接模式使用 `mise exec --`。
+3. 在仓库根目录选择一种启动方式。默认使用 Web；原生桌面客户端仅在显式选择 `client:dev` 时运行。将示例路径换成已有的本机目录。托管模式下给启动命令加上 `mise -E mini exec --`，例如 `mise -E mini exec -- npm start -- --cwd /path/to/project`，让工作台继承已安装的工具路径；外接模式使用 `mise exec --`。
 
-### 桌面
+### Web（默认）
+
+日常开发可启动 Web 开发宿主（`nsh dev --target web --host 127.0.0.1`，即 `npm run dev`），它仅绑定 `127.0.0.1` 用于 UI 预览：不会启动 `bridge/server.mjs`，也不代理 `/api`，因此无法配对或连接 Mini。
 
 ```sh
-mise -E mini exec -- npm run desktop -- --cwd /path/to/project
+mise run dev
 ```
 
-外接模式改用 `mise exec -- npm run desktop -- --cwd /path/to/project` 并设置 `PERI_NSH_MINI_URL` 与 `PERI_SWARM_API_KEY`（见[外接说明](bridge/README.md#接入独立运行的-mini)）。
-
-从交互终端启动，保持终端打开。在窗口中输入本次配对码和服务端口。配对码只在本次启动有效。关闭启动器打开的窗口后，启动器等待自己创建的 Mini 退出。源码运行使用 NSH 本机开发宿主。macOS 14 以上的 Apple Silicon 机器可以用 `bash scripts/package-macos.sh` 构建签名应用，从生成的 `Peri.command` 启动。完整桌面发行目录使用随包提供的程序，临时签名包在目标 Mac 上按需执行 `bash scripts/sign-macos.sh`。Windows 需要[接入独立运行的 Mini](bridge/README.md#接入独立运行的-mini)。
-
-### Web
+要使用完整工作台（由 bridge 同源提供页面和 API，可配对并连接 Mini），先打包再启动服务：
 
 ```sh
 mise run build
@@ -30,6 +28,18 @@ mise -E mini exec -- npm start -- --cwd /path/to/project
 外接模式启动服务用 `mise exec -- npm start -- --cwd /path/to/project`。
 
 在交互终端启动，打开终端显示的回环地址，输入本次配对码。同一标签页刷新可自动恢复连接，若浏览器禁用临时存储、独立打开新标签页或服务重启，需重新配对。关闭标签页不会停止服务。在终端按 Ctrl+C 退出。启动器仅在 Mini 就绪、网关身份和受保护的会话接口通过校验后提供工作台。已有实例继续由原启动者管理。访问密钥只由服务端读取，网页不能指定可执行路径。详见[启动参数、复用策略和本机接口](bridge/README.md)。
+
+### 桌面客户端（client target，显式 opt-in）
+
+原生桌面客户端不会随默认 dev 或 test 运行，需要显式调用 `client:dev`。`desktop` 保留为兼容别名，指向同一命令。
+
+```sh
+mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
+```
+
+外接模式改用 `mise exec -- npm run client:dev -- --cwd /path/to/project` 并设置 `PERI_NSH_MINI_URL` 与 `PERI_SWARM_API_KEY`（见[外接说明](bridge/README.md#接入独立运行的-mini)）。
+
+从交互终端启动，保持终端打开。在窗口中输入本次配对码和服务端口。配对码只在本次启动有效。关闭启动器打开的窗口后，启动器等待自己创建的 Mini 退出。源码运行使用 NSH 本机开发宿主。macOS 14 以上的 Apple Silicon 机器可以用 `bash scripts/package-macos.sh` 构建签名应用，从生成的 `Peri.command` 启动。完整桌面发行目录使用随包提供的程序，临时签名包在目标 Mac 上按需执行 `bash scripts/sign-macos.sh`。Windows 需要[接入独立运行的 Mini](bridge/README.md#接入独立运行的-mini)。
 
 **文件与信任范围**　`--cwd` 的规范路径标识工作区，未自动挂载项目目录。每个 `environment.type = "none"` 会话使用 Mini 管理的目录。目录分开不提供操作系统隔离，工具有可能以本机用户权限执行命令。只在可信设备使用，不向公网转发端口。项目说明随该项目每轮消息发送，文件、笔记和链接需手动选中。内容会交给配置的模型提供方。
 
@@ -83,8 +93,10 @@ NSH 从根目录的 [App.tsx](App.tsx) 挂载窗口。[Workbench](src/ui/shell/W
 
 ```sh
 mise install --locked
+mise run dev
 mise run check
 mise run test
+mise run client:test
 mise run test:e2e
 mise run build
 mise run verify
@@ -93,7 +105,7 @@ python3 -m playwright install chromium
 mise -E mini exec -- npm run dogfood
 ```
 
-`mise run test` 依次运行 [NSH 界面测试](tests/ui/) 和 [Node 测试](tests/node/)，可用 `mise run test:ui` 或 `mise run test:node` 单独运行。`mise run verify` 依次执行 check、test 与 build。浏览器场景和模拟网关放在 [tests/e2e/](tests/e2e/)，`mise run test:e2e` 用 Python 标准库单独测试网关重试；需要 Playwright 的浏览器验收与性能测试单列，见下文与 [CI 说明](.github/workflows/ci.yml)。
+`mise run dev` 仅启动绑定 `127.0.0.1` 的 Web 开发宿主（`npm run dev`）用于 UI 预览，不启动 bridge 也不代理 `/api`；完整工作台需先 `mise run build`，再用 `mise -E mini exec -- npm start -- --cwd /path/to/project`（外接模式 `mise exec -- npm start -- --cwd /path/to/project`）由 bridge 同源提供页面和 API。`mise run test` 依次运行 [NSH Web 界面测试](tests/ui/) 和 [Node 测试](tests/node/)，可用 `mise run test:ui` 或 `mise run test:node` 单独运行。默认 Web 测试不包含原生桌面客户端用例；这些用例位于 [tests/client/](tests/client/)，需显式运行 `mise run client:test`（`npm run client:test`）。`mise run verify` 依次执行 check、Web test 与 build。浏览器场景和模拟网关放在 [tests/e2e/](tests/e2e/)，`mise run test:e2e` 用 Python 标准库单独测试网关重试；需要 Playwright 的浏览器验收与性能测试单列，见下文与 [CI 说明](.github/workflows/ci.yml)。
 
 Dogfood 用隔离的 HOME、临时模型配置和数据目录，需通过 `mise -E mini install --locked` 准备 Linux peri-mini runtime（`peri-swarm-mini`、`peri-swarm`、`peri-sandbox`、`pgboxdb`），保留 Mini 默认端口空闲。离线启动不读取个人模型密钥。测试走实际 Web 构建、Node 服务、Mini、PGBoxDB 和工具链，上游模型由确定性的回环服务扮演。默认将截图写入 `.nsh/dogfood/`。也可指定 `npm run dogfood -- --chromium /path/to/chromium --screens /path/to/output`。详见[验证步骤及环境差异](docs/verification/nsh-mini.md)。
 

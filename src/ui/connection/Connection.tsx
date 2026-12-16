@@ -109,7 +109,7 @@ export function Desktop() {
         <If when={desktopAvailable()} else={
           <View>
             <Explain>本次启动没有指定桌面程序。要在本机打开桌面端，请从客户端目录运行以下命令，再输入终端显示的配对码。</Explain>
-            <Text style={{ margin: 10, fontSize: 14, color: ink, userSelect: "text" }}>npm run desktop -- --port 0</Text>
+            <Text style={{ margin: 10, fontSize: 14, color: ink, userSelect: "text" }}>npm run client:dev -- --port 0</Text>
           </View>
         }>
           <Explain>网页和桌面端各自保存草稿，可通过同一个本机服务读取会话。</Explain>

@@ -14,7 +14,6 @@ import {
   frame,
   info,
   network,
-  openDesktop,
   openWeb,
   pairWeb,
   payload,
@@ -248,25 +247,6 @@ test("同源 web 配对失败后可在欢迎卡片重试", async () => {
   expect(sent(a, "info")).toHaveLength(2);
 });
 
-test("桌面启动不自动连接，保留配对入口", async () => {
-  const a = await open("../../App.tsx", {
-    width: 1365,
-    height: 1022,
-    platform: "linux",
-    clock: {},
-    storage: storageOf(),
-    network: network(),
-  });
-  expect(a.shows("SuperAgent")).toBe(false);
-  expect(a.requests()).toHaveLength(0);
-  await a.press("连接 Peri");
-  expect(a.shows("桌面配对码")).toBe(true);
-  await a.type("桌面配对码", testCode);
-  await a.press("连接本机 Peri");
-  await a.waitFor("消息");
-  expect(a.shows("SuperAgent")).toBe(true);
-});
-
 test("欢迎卡片不写入演示存储或伪造连接", async () => {
   const a = await open("../../App.tsx", {
     width: 1365,
@@ -382,23 +362,6 @@ test("同意审批必须携带当前回合标识", async () => {
     optionId: "approve",
   });
   await a.waitFor("复制回复");
-});
-
-test("关闭连接设置不改变活动请求地址与认证", async () => {
-  const a = await openDesktop();
-  await a.press("连接设置");
-  await a.clear("本机端口");
-  await a.type("本机端口", "49169");
-  await a.clear("桌面配对码");
-  await a.type("桌面配对码", "cancelled-code");
-  await a.keyboard.press("escape");
-  await a.type("消息", "发送到最初的服务");
-  await a.press("发送");
-  await a.waitFor("复制回复");
-  expect(sent(a, "send")).toHaveLength(1);
-  const headers = sent(a, "send")[0].headers;
-  expect(Object.values(headers)).toContain("Bearer " + testCode);
-  expect(Object.values(headers)).toContain(info.instanceId);
 });
 
 test("失败输入能恢复已引用的文件", async () => {
@@ -528,14 +491,6 @@ test("新建会话标题只取草稿文本，默认模型不显式指定", async
   expect(payload(a, "prepare")).toEqual({ title });
   expect(payload(a, "send").text).toContain("项目详细说明");
   expect(payload(a, "send").text).toContain("https://nsh.dev/");
-});
-
-test("桌面端可从入口打开本机网页", async () => {
-  const a = await openDesktop();
-  await a.press("更多");
-  await a.press("打开桌面应用");
-  await a.press("打开网页版");
-  expect(a.openedUrls()).toEqual(["http://127.0.0.1:49168/"]);
 });
 
 test("Web 启动已配置桌面程序时不传可执行路径", async () => {
@@ -684,25 +639,6 @@ test("项目重命名后回到正确的项目和草稿", async () => {
   await a.press("SuperAgent 桌面版");
   expect(a.value("消息")).toBe("项目草稿");
   expect(a.shows("消息")).toBe(true);
-});
-
-test("重开本机工作区先确认连接，不保存密钥或自动联网", async () => {
-  const a = await openDesktop();
-  await a.type("消息", "上次的草稿");
-  await a.wait(300);
-  const b = await open("../../App.tsx", {
-    width: 1365,
-    height: 1022,
-    platform: "linux",
-    clock: {},
-    storage: a.storage(),
-    network: network(),
-  });
-  expect(b.shows("连接你的工作区")).toBe(true);
-  expect(b.requests()).toHaveLength(0);
-  await b.press("连接 Peri");
-  expect(b.value("桌面配对码")).toBe("");
-  expect(JSON.stringify(a.storage())).not.toContain(testCode);
 });
 
 test("发送前可取消准备，迟到的会话不能发出消息", async () => {

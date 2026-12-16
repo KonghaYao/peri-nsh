@@ -11,14 +11,17 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "check": "nsh check",
+    "dev": "nsh dev --target web --host 127.0.0.1",
     "build": "nsh package --target web",
+    "client:dev": "node scripts/desktop.mjs",
     "desktop": "node scripts/desktop.mjs",
     "dogfood": "python3 tests/e2e/dogfood.py",
     "perf:heap": "python3 tests/e2e/heap_history.py",
     "perf:history": "python3 tests/e2e/long_history.py",
     "start": "node bridge/server.mjs",
     "test": "npm run test:ui && npm run test:node",
-    "test:ui": "nsh test",
+    "test:ui": "nsh test tests/ui",
+    "client:test": "nsh test tests/client",
     "test:node": "node --test --test-concurrency=1 tests/node/*.test.mjs",
     "test:gateway": "python3 -m unittest discover -s tests/e2e"
   }

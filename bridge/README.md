@@ -1,23 +1,29 @@
 # NSH 本机服务与 Swarm Mini
 
-Web 和原生桌面共用一个只监听 `127.0.0.1` 的 Node.js 22+ 服务。它负责启动 Mini、检查网关和转发会话操作。Mini 的部署密钥只在服务端使用。工作台面向可信的单用户电脑，请勿把端口转发到其他主机。环境变量见[环境变量控制表](../docs/environment-variables.md)。
+Web 是默认 target，原生桌面客户端是显式 opt-in 的 client target（`client:dev` / `client:test`）；默认 dev 和 test 不运行客户端。Web 和原生桌面共用一个只监听 `127.0.0.1` 的 Node.js 22+ 服务。它负责启动 Mini、检查网关和转发会话操作。Mini 的部署密钥只在服务端使用。工作台面向可信的单用户电脑，请勿把端口转发到其他主机。环境变量见[环境变量控制表](../docs/environment-variables.md)。
 
 ## 从源码启动
 
 先执行 `mise install --locked` 安装 Node.js、Python 3 与 NSH。使用托管模式（仅 Linux x86_64/aarch64，依赖 peri-mini Linux 发布物）时，按 [Mini 本机运行指南](https://github.com/KonghaYao/peri/blob/main/docs/reference/swarm-mini.md) 准备本机模型配置和平台依赖，在仓库根目录执行 `mise -E mini install --locked` 安装 Peri Mini runtime（`peri-swarm-mini`、`peri-sandbox`、`pgboxdb`），再执行 `mise -E mini run mini preflight` 检查环境。独立运行的 Mini 或其他平台可按[外接说明](#接入独立运行的-mini)直接连接。
 
-以下命令在仓库根目录执行。网页和桌面任选一种。
+以下命令在仓库根目录执行。默认使用 Web。`npm run dev`（`nsh dev --target web --host 127.0.0.1`）仅启动绑定 `127.0.0.1` 的 Web 开发宿主用于 UI 预览，不运行 `bridge/server.mjs`、不代理 `/api`，因此不能配对或连接 Mini；完整工作台必须打包后启动本机服务，由 bridge 同源提供页面和 API。
 
 ```sh
+# 仅 UI 预览：绑定 127.0.0.1 的 Web 开发宿主，不含 bridge 服务或 /api 代理
+npm run dev
+
+# 完整工作台：打包页面并启动本机服务（同源提供页面和 API）
 nsh package --target web
 mise -E mini exec -- node bridge/server.mjs --cwd /absolute/path/to/project
 ```
 
+原生桌面客户端按需显式启动（兼容别名 `npm run desktop` 指向同一命令）：
+
 ```sh
-mise -E mini exec -- node scripts/desktop.mjs --cwd /absolute/path/to/project
+mise -E mini exec -- npm run client:dev -- --cwd /absolute/path/to/project
 ```
 
-网页打开终端显示的地址，默认是 `http://127.0.0.1:49168/`。桌面启动器优先使用完整桌面包里的原生程序。源码版在客户端目录运行 PATH 中的 NSH 0.9.0。macOS 打包目录中的 `Peri.command` 会验签并启动服务和应用。
+网页打开终端显示的地址，默认是 `http://127.0.0.1:49168/`。`client:dev` 启动器优先使用完整桌面包里的原生程序。源码版在客户端目录运行 PATH 中的 NSH 0.9.0。macOS 打包目录中的 `Peri.command` 会验签并启动服务和应用。
 
 网页和桌面首次连接都要输入终端显示的本次配对码，桌面还需填写服务端口。配对码只在标准错误输出接入交互终端时打印，每次启动都会更换。关闭启动器打开的桌面窗口，或在终端按 Ctrl+C，会关闭本机服务并等待自己启动的 Mini 排空。
 
@@ -41,7 +47,7 @@ mise exec -- node bridge/server.mjs --cwd /absolute/path/to/project
 unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 ```
 
-以上示例使用 Bash。桌面可将启动命令换为 `mise exec -- node scripts/desktop.mjs --cwd /absolute/path/to/project`。Windows 和 macOS 使用外接模式连接已运行的 Mini。不要将部署密钥填入桌面配对栏、网页、URL 或启动命令行。
+以上示例使用 Bash。桌面可将启动命令换为 `mise exec -- npm run client:dev -- --cwd /absolute/path/to/project`。Windows 和 macOS 使用外接模式连接已运行的 Mini。不要将部署密钥填入桌面配对栏、网页、URL 或启动命令行。
 
 ## 启动参数
 
@@ -107,6 +113,9 @@ dot 标识按规范化工作目录保存在 `$XDG_CONFIG_HOME/peri-nsh/workspace
 
 ```sh
 mise run test:node
+mise run client:test
 ```
+
+默认的 `mise run test` 只运行 Web 界面测试与 Node 测试；原生桌面客户端 UI 测试需显式运行 `mise run client:test`。`mise run verify` 保持 Web-first，依次执行 check、test 与 build。
 
 生命周期测试使用隔离的临时目录、真实子进程和模拟网关，不启动个人数据库。托管模式出错时在仓库根目录检查 `mise -E mini run mini status` 和 `mise -E mini run mini logs`。
