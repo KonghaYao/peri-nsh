@@ -68,11 +68,11 @@ function launcher(desktop, env, onExit) {
   }
 }
 
-function createApi({ cwd, desktop, transport, turns, dots, instanceId, webSession, launch, miniMode }) {
+function createApi({ cwd, desktop, transport, turns, dots, instanceId, webSession, launch, miniMode, consumeLaunch }) {
   let busy = false
   let reading = false
   let dotTask
-  return async (req, res) => {
+  return async (req, res, auth = {}) => {
     const method = req.url.slice('/api/'.length)
     const reserve = method === 'send' || method === 'resume'
     if (reserve && (busy || reading)) throw new HttpError(409, '已有请求执行中，请稍后重试')
@@ -86,10 +86,14 @@ function createApi({ cwd, desktop, transport, turns, dots, instanceId, webSessio
     if (res.destroyed) return
     validate(method, body)
     switch (method) {
-      case 'info':
+      case 'info': {
+        const data = { cwd, version: '1', backend: 'mini', miniMode, desktop: Boolean(desktop), instanceId, ...await dots.mapping() }
+        if (res.destroyed || res.writableEnded || req.aborted || req.socket?.destroyed) return
+        if (auth.launch && !consumeLaunch()) throw new HttpError(401, '请核对本次启动时终端显示的配对码')
         // Only an authenticated tab can resume after reload, without storing the pairing code.
         if (req.headers.origin) res.setHeader('X-Peri-Web-Session', webSession)
-        return json(res, { cwd, version: '1', backend: 'mini', miniMode, desktop: Boolean(desktop), instanceId, ...await dots.mapping() })
+        return json(res, data)
+      }
       case 'list':
         // Resolve the mapping after fetching the page, including on refresh.
         return json(res, { ...await transport.list(body), ...await dots.mapping() })
@@ -155,6 +159,12 @@ export async function startBridge({
   if (!(await stat(cwd)).isDirectory()) throw new Error('--cwd 应指向工作目录')
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('无效的端口号')
   const pairingCode = randomBytes(18).toString('base64url')
+  let launchToken = randomBytes(18).toString('base64url')
+  const consumeLaunch = () => {
+    if (!launchToken) return false
+    launchToken = ''
+    return true
+  }
   const webSession = randomBytes(32).toString('base64url')
   const instanceId = randomUUID()
   const launch = launcher(desktop, env, onDesktopExit)
@@ -180,8 +190,8 @@ export async function startBridge({
         }
         if (!api || shutdown) throw new HttpError(503, '服务尚未就绪或正在关闭')
         if (req.url.startsWith('/api/')) {
-          authorize(req, origin, pairingCode, instanceId, webSession)
-          await api(req, res)
+          const auth = authorize(req, origin, pairingCode, instanceId, webSession, launchToken)
+          await api(req, res, auth)
         } else {
           await staticFile(req, res, dist)
         }
@@ -222,21 +232,21 @@ export async function startBridge({
     signal?.throwIfAborted()
     turns = createTurns(transport)
     const dots = createDot({ cwd, transport, file: dotFile ?? defaultConfigFile(env) })
-    api = createApi({ cwd, desktop, transport, turns, dots, instanceId, webSession, launch, miniMode: mini?.mode ?? 'external' })
+    api = createApi({ cwd, desktop, transport, turns, dots, instanceId, webSession, launch, miniMode: mini?.mode ?? 'external', consumeLaunch })
     mini?.exited?.then(() => {
       if (shutdown) return
       console.error('托管的 Mini 已退出，请检查 mise -E mini run mini logs 后重新启动工作台')
       process.exitCode = 1
       close().catch((error) => console.error(messageOf(error)))
     })
-    return { origin, pairingCode, launch, close }
+    return { origin, pairingCode, launchToken, launchUrl: origin + '/?token=' + launchToken, launch, close }
   } catch (error) {
     return failStartup(error, close)
   }
 }
 
-function announce({ origin, pairingCode }) {
-  console.log('Peri · ' + origin + '/')
+function announce({ origin, pairingCode, launchUrl }) {
+  console.log('Peri · ' + launchUrl)
   if (process.stderr.isTTY) console.error('本次配对码  ' + pairingCode)
 }
 
@@ -287,7 +297,7 @@ export async function runCli(args = process.argv.slice(2), desktop, ready = anno
       } : undefined,
     })
     if (controller.signal.aborted) return await bridge.close()
-    ready({ origin: bridge.origin, pairingCode: bridge.pairingCode })
+    ready({ origin: bridge.origin, pairingCode: bridge.pairingCode, launchUrl: bridge.launchUrl })
     if (auto) await bridge.launch()
   } catch (error) {
     for (const event of signals) process.off(event, close)

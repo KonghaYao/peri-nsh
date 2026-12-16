@@ -2,7 +2,7 @@
 
 Linux 推荐先[安装 Mini 和 Sandbox 原生包](https://github.com/KonghaYao/peri/blob/main/deploy/peri-mini-native/README.md)，再使用[外接 Mini 模式](bridge/README.md#接入独立运行的-mini)连接已部署的服务。
 
-Peri 的 NSH 应用共用一套 Web 与桌面界面，默认以 Web 为开发和运行环境。原生桌面客户端是显式 opt-in 的 client target（`client:dev` / `client:test`），默认 dev 和 test 不运行客户端。`npm run dev` 仅用于 Web UI 预览，完整工作台需通过 `mise run build` + `npm start` 由 bridge 同源提供页面和 API。启动器管理本机 Swarm Mini，Node 服务通过 [OpenAI Managed Agents API](https://github.com/KonghaYao/peri/blob/main/docs/design/61-swarm-managed-api.md) 创建、恢复和控制会话。模型请求和工具执行归 Mini 管理，客户端无需安装独立的 Peri CLI。环境变量见[环境变量控制表](docs/environment-variables.md)。
+Peri 的 NSH 应用共用一套 Web 与桌面界面，默认以 Web 为开发和运行环境。原生桌面客户端是显式 opt-in 的 client target（`client:dev` / `client:test`），默认 dev 和 test 不运行客户端。`npm run dev` 仅用于 Web UI 预览，完整工作台需通过 `mise run build` + `npm start` 由 bridge 同源提供页面和 API，启动输出会打印带一次性 token 的自动进入 URL。启动器管理本机 Swarm Mini，Node 服务通过 [OpenAI Managed Agents API](https://github.com/KonghaYao/peri/blob/main/docs/design/61-swarm-managed-api.md) 创建、恢复和控制会话。模型请求和工具执行归 Mini 管理，客户端无需安装独立的 Peri CLI。环境变量见[环境变量控制表](docs/environment-variables.md)。
 
 ## 第一次使用
 
@@ -27,7 +27,7 @@ mise -E mini exec -- npm start -- --cwd /path/to/project
 
 外接模式启动服务用 `mise exec -- npm start -- --cwd /path/to/project`。
 
-在交互终端启动，打开终端显示的回环地址，输入本次配对码。同一标签页刷新可自动恢复连接，若浏览器禁用临时存储、独立打开新标签页或服务重启，需重新配对。关闭标签页不会停止服务。在终端按 Ctrl+C 退出。启动器仅在 Mini 就绪、网关身份和受保护的会话接口通过校验后提供工作台。已有实例继续由原启动者管理。访问密钥只由服务端读取，网页不能指定可执行路径。详见[启动参数、复用策略和本机接口](bridge/README.md)。
+在交互终端启动后，终端会打印带一次性 token 的自动进入地址 `http://127.0.0.1:<port>/?token=<token>`。前端读取 URL 中的 token 后会立即从地址栏清除该参数；服务端仅在带同源网页成功配对并返回 `X-Peri-Web-Session` 时消费 token，非法、失败或断连请求不会消耗 token，同一 token 二次使用返回 401。因此自动进入失败后可重新打开终端打印的 URL（若 token 仍有效），或手动输入配对码；成功配对后需重启 bridge 获取新 token。`npm run dev` 仅为 UI 预览，不启动 bridge、不代理 `/api`，因此不支持自动进入或连接 Mini。同一标签页刷新仍可通过 sessionStorage 恢复连接；若浏览器禁用临时存储、独立打开新标签页或服务重启，需重新配对。关闭标签页不会停止服务。在终端按 Ctrl+C 退出。启动器仅在 Mini 就绪、网关身份和受保护的会话接口通过校验后提供工作台。已有实例继续由原启动者管理。访问密钥只由服务端读取，网页不能指定可执行路径。详见[启动参数、复用策略和本机接口](bridge/README.md)。
 
 ### 桌面客户端（client target，显式 opt-in）
 

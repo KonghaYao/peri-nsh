@@ -6,7 +6,7 @@ Web 是默认 target，原生桌面客户端是显式 opt-in 的 client target�
 
 先执行 `mise install --locked` 安装 Node.js、Python 3 与 NSH。使用托管模式（仅 Linux x86_64/aarch64，依赖 peri-mini Linux 发布物）时，按 [Mini 本机运行指南](https://github.com/KonghaYao/peri/blob/main/docs/reference/swarm-mini.md) 准备本机模型配置和平台依赖，在仓库根目录执行 `mise -E mini install --locked` 安装 Peri Mini runtime（`peri-swarm-mini`、`peri-sandbox`、`pgboxdb`），再执行 `mise -E mini run mini preflight` 检查环境。独立运行的 Mini 或其他平台可按[外接说明](#接入独立运行的-mini)直接连接。
 
-以下命令在仓库根目录执行。默认使用 Web。`npm run dev`（`nsh dev --target web --host 127.0.0.1`）仅启动绑定 `127.0.0.1` 的 Web 开发宿主用于 UI 预览，不运行 `bridge/server.mjs`、不代理 `/api`，因此不能配对或连接 Mini；完整工作台必须打包后启动本机服务，由 bridge 同源提供页面和 API。
+以下命令在仓库根目录执行。默认使用 Web。`npm run dev`（`nsh dev --target web --host 127.0.0.1`）仅启动绑定 `127.0.0.1` 的 Web 开发宿主用于 UI 预览，不运行 `bridge/server.mjs`、不代理 `/api`，因此不能配对、自动进入或连接 Mini；完整工作台必须打包后启动本机服务，由 bridge 同源提供页面和 API。
 
 ```sh
 # 仅 UI 预览：绑定 127.0.0.1 的 Web 开发宿主，不含 bridge 服务或 /api 代理
@@ -23,9 +23,9 @@ mise -E mini exec -- node bridge/server.mjs --cwd /absolute/path/to/project
 mise -E mini exec -- npm run client:dev -- --cwd /absolute/path/to/project
 ```
 
-网页打开终端显示的地址，默认是 `http://127.0.0.1:49168/`。`client:dev` 启动器优先使用完整桌面包里的原生程序。源码版在客户端目录运行 PATH 中的 NSH 0.9.0。macOS 打包目录中的 `Peri.command` 会验签并启动服务和应用。
+终端启动输出会打印带一次性 token 的自动进入地址 `http://127.0.0.1:<port>/?token=<token>`。前端读取 URL 中的 token 后会立即从地址栏清除该参数；服务端仅在带同源网页成功配对并返回 `X-Peri-Web-Session` 时消费 token，非法、失败或断连请求不会消耗 token，同一 token 二次使用返回 401。失败后可重新打开终端打印的 URL（若 token 仍有效）或手动输入配对码；成功配对后需重启 bridge 获取新 token。`npm run dev` 仅为 UI 预览，无 bridge API，不支持自动进入。网页手动配对默认打开 `http://127.0.0.1:49168/`。`client:dev` 启动器优先使用完整桌面包里的原生程序。源码版在客户端目录运行 PATH 中的 NSH 0.9.0。macOS 打包目录中的 `Peri.command` 会验签并启动服务和应用。
 
-网页和桌面首次连接都要输入终端显示的本次配对码，桌面还需填写服务端口。配对码只在标准错误输出接入交互终端时打印，每次启动都会更换。关闭启动器打开的桌面窗口，或在终端按 Ctrl+C，会关闭本机服务并等待自己启动的 Mini 排空。
+网页可打开终端打印的一次性自动进入 URL，或手动输入终端显示的本次配对码；桌面还需填写服务端口。配对码只在标准错误输出接入交互终端时打印，每次启动都会更换。关闭启动器打开的桌面窗口，或在终端按 Ctrl+C，会关闭本机服务并等待自己启动的 Mini 排空。
 
 ### 托管与复用
 
@@ -64,7 +64,7 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 
 ## 本机接口
 
-统一使用 POST 和 `Content-Type: application/json`。无参数时传 `{}`。所有 API 首次配对都要提供 `Authorization: Bearer <本次配对码>`，包括 `/api/info`。网页还须来自本机服务同源并发送 `X-Peri-Client: nsh-1`。网页配对成功后，`/api/info` 在 `X-Peri-Web-Session` 响应头返回本次启动专用的 Web 令牌。后续网页请求可把它用作 Bearer 凭据，原生请求继续使用配对码。网页仅在当前标签页的 `sessionStorage` 暂存令牌，不保存原配对码。
+统一使用 POST 和 `Content-Type: application/json`。无参数时传 `{}`。所有 API 首次配对都要提供 `Authorization: Bearer <本次配对码>`，包括 `/api/info`；启动输出的一次性 launch token 仅可用于同源网页首次成功 `POST /api/info` 配对，前端读取后立即从地址栏清除该参数，服务端只有通过校验并实际返回 `X-Peri-Web-Session` 时才失效，失败、非法或断连请求不会消耗 token，再次使用返回 401。网页还须来自本机服务同源并发送 `X-Peri-Client: nsh-1`。网页配对成功后，`/api/info` 在 `X-Peri-Web-Session` 响应头返回本次启动专用的 Web 令牌。后续网页请求可把它用作 Bearer 凭据，原生请求继续使用配对码。网页仅在当前标签页的 `sessionStorage` 暂存令牌，不保存原配对码。
 
 先请求 `/api/info` 核对工作目录，后续请求携带 `X-Peri-Instance: <instanceId>`。服务重启会更换实例标识。HTTP 409 表示请求冲突或绑定过期，先核对服务和会话，不要自动重发草稿或审批。
 

@@ -149,9 +149,34 @@ export async function connect(newPort = port(), secret = pairing()) {
   });
   if (!busy() && !ready() && pending()) connectError.set(pending());
 }
+let attemptedLaunchToken = "";
+
+function takeLaunchToken() {
+  if (!web) return "";
+  try {
+    const current = UrlScheme.url();
+    if (!current) return "";
+    const url = new URL(current);
+    const token = url.searchParams.get("token")?.trim() || "";
+    if (!token || token === attemptedLaunchToken) return "";
+    attemptedLaunchToken = token;
+    url.searchParams.delete("token");
+    try {
+      UrlScheme.setUrl(url.toString(), { history: "replace" });
+    } catch {
+      // Address cleanup is best effort; never retry the same token.
+    }
+    return token;
+  } catch {
+    return "";
+  }
+}
+
 export async function autoConnect(code = "") {
   if (!web || connecting() || busy()) return;
-  const secret = code.trim() || webSession();
+  const explicit = code.trim();
+  const launch = takeLaunchToken();
+  const secret = explicit || launch || webSession();
   if (!secret) return;
   connecting.set(true);
   connectError.set("");

@@ -3,7 +3,7 @@ import { fitsInput } from '../../shared/input-size.mjs'
 import { HttpError } from '../errors.mjs'
 
 // Origin protects against other pages, never against other local users.
-export function authorize(req, origin, pairingCode, instanceId, webSession) {
+export function authorize(req, origin, pairingCode, instanceId, webSession, launchToken = '') {
   const h = req.headers
   if (req.method !== 'POST') throw new HttpError(405, '此接口仅支持 POST')
   for (const name of ['origin', 'content-type', 'x-peri-client', 'x-peri-instance', 'authorization', 'idempotency-key']) {
@@ -25,7 +25,8 @@ export function authorize(req, origin, pairingCode, instanceId, webSession) {
     const expected = Buffer.from('Bearer ' + secret)
     return provided.length === expected.length && timingSafeEqual(provided, expected)
   }
-  if (!matches(pairingCode) && !(h.origin === origin && matches(webSession))) {
+  const launch = h.origin === origin && req.url === '/api/info' && matches(launchToken)
+  if (!matches(pairingCode) && !(h.origin === origin && matches(webSession)) && !launch) {
     throw new HttpError(401, '请核对本次启动时终端显示的配对码')
   }
   // A workspace can change at the same loopback address after a restart.
@@ -37,6 +38,7 @@ export function authorize(req, origin, pairingCode, instanceId, webSession) {
   if (h['content-encoding'] || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(h['content-type'])) {
     throw new HttpError(415, '请求体应为 UTF-8 JSON')
   }
+  return { launch }
 }
 
 export async function readBody(req, limit) {

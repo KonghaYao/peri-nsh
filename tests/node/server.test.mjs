@@ -1,10 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
+import { connect } from 'node:net'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { startBridge } from '../../bridge/server.mjs'
 import { miniKey, miniServer } from './mini-fixture.mjs'
 
@@ -42,6 +45,25 @@ function raw(origin, path, headers) {
     })
     req.once('error', reject)
     req.end()
+  })
+}
+
+function sendAndClose(origin, path, headers, body) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(origin)
+    const socket = connect(Number(url.port), url.hostname)
+    const lines = [
+      `POST ${path} HTTP/1.1`,
+      `Host: ${url.host}`,
+      ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`),
+      `Content-Length: ${Buffer.byteLength(body)}`,
+      'Connection: close',
+      '',
+      body,
+    ].join('\r\n')
+    socket.once('connect', () => socket.write(lines, () => socket.destroy()))
+    socket.once('close', resolve)
+    socket.once('error', reject)
   })
 }
 
@@ -109,6 +131,121 @@ test('same-origin web requests require this launch’s secret, including discove
   const native = await one.post('info', {}, { headers: { ...content, Authorization } })
   assert.equal(native.headers.get('X-Peri-Web-Session'), null)
   await status(native, 200)
+})
+
+test('launch URL token pairs once and exposes a usable web session', async (t) => {
+  const bridge = await setup(t)
+  const launch = new URL(bridge.launchUrl)
+  assert.equal(launch.origin, bridge.origin)
+  assert.equal(launch.pathname, '/')
+  const token = launch.searchParams.get('token')
+  assert.ok(token && token !== bridge.pairingCode)
+  const bare = { ...content, Origin: bridge.origin, 'X-Peri-Client': 'nsh-1' }
+  const paired = await bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + token } })
+  const session = paired.headers.get('X-Peri-Web-Session')
+  assert.ok(session && session !== token && session !== bridge.pairingCode)
+  const info = await status(paired, 200)
+  assert.equal(info.version, '1')
+  await status(bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + token } }), 401)
+  await status(bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + session } }), 200)
+  await status(bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + bridge.pairingCode } }), 200)
+})
+
+test('launch token is consumed only by a successful same-origin web pairing', async (t) => {
+  const bridge = await setup(t)
+  const token = new URL(bridge.launchUrl).searchParams.get('token')
+  assert.ok(token)
+  const bare = { ...content, Origin: bridge.origin, 'X-Peri-Client': 'nsh-1' }
+  const headers = { ...bare, Authorization: 'Bearer ' + token }
+  await status(bridge.post('info', { extra: true }, { headers }), 400)
+  await status(bridge.post('info', {}, { headers, body: '{"broken":' }), 400)
+  await status(bridge.post('info', {}, { headers, body: '{"padding":"' + 'x'.repeat(70000) + '"}' }), 413)
+  await status(bridge.post('info', {}, { headers: { ...headers, 'X-Peri-Client': 'bad' } }), 403)
+  await status(bridge.post('info', {}, { headers: { ...headers, Origin: 'http://localhost' } }), 403)
+  await status(bridge.post('info', {}, { headers: { ...headers, 'Content-Type': 'text/plain' } }), 415)
+  await status(bridge.post('list', {}, { headers }), 401)
+  await status(bridge.post('info', {}, { headers: { ...content, 'X-Peri-Client': 'nsh-1', Authorization: 'Bearer ' + token } }), 401)
+  const paired = await bridge.post('info', {}, { headers })
+  const session = paired.headers.get('X-Peri-Web-Session')
+  assert.ok(session && session !== token && session !== bridge.pairingCode)
+  await status(paired, 200)
+  await status(bridge.post('info', {}, { headers }), 401)
+  await status(bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + session } }), 200)
+  await status(bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + bridge.pairingCode } }), 200)
+})
+
+test('a disconnected launch token pairing does not consume the token', async (t) => {
+  const bridge = await setup(t)
+  const token = new URL(bridge.launchUrl).searchParams.get('token')
+  assert.ok(token)
+  const bare = { ...content, Origin: bridge.origin, 'X-Peri-Client': 'nsh-1' }
+  const headers = { ...bare, Authorization: 'Bearer ' + token }
+  await sendAndClose(bridge.origin, '/api/info', headers, '{}')
+  const paired = await bridge.post('info', {}, { headers })
+  const session = paired.headers.get('X-Peri-Web-Session')
+  assert.ok(session && session !== token)
+  await status(paired, 200)
+  await status(bridge.post('info', {}, { headers }), 401)
+})
+
+test('bridge startup prints a one-time launch URL', { timeout: 10000 }, async (t) => {
+  const env = await miniServer(t, (req, res) => {
+    res.setHeader('x-peri-swarm-contract', '1')
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ status: 'ok', data: [], has_more: false }))
+  })
+  const root = await mkdtemp(join(tmpdir(), 'peri-nsh-launch-'))
+  t.after(() => rm(root, { force: true, recursive: true }))
+  const dist = join(root, 'dist')
+  await mkdir(dist)
+  await writeFile(join(dist, 'index.html'), '<p>Peri</p>')
+  const child = spawn(process.execPath, [
+    fileURLToPath(new URL('../../bridge/server.mjs', import.meta.url)),
+    '--port', '0', '--cwd', root, '--dist', dist,
+  ], {
+    cwd: root,
+    env: { ...process.env, ...env, HOME: root, XDG_CONFIG_HOME: root },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  t.after(() => { if (child.exitCode === null) child.kill('SIGTERM') })
+  let output = ''
+  const line = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('bridge startup timed out: ' + output)), 5000)
+    child.stdout.on('data', (chunk) => {
+      output += chunk
+      const found = output.split('\n').find((value) => value.startsWith('Peri · '))
+      if (found) {
+        clearTimeout(timer)
+        resolve(found)
+      }
+    })
+    child.stderr.on('data', (chunk) => { output += chunk })
+    child.once('exit', (code) => {
+      clearTimeout(timer)
+      reject(new Error('bridge exited ' + code + ' before printing a URL: ' + output))
+    })
+  })
+  const launch = new URL(line.slice('Peri · '.length))
+  assert.equal(launch.origin, 'http://127.0.0.1:' + launch.port)
+  const token = launch.searchParams.get('token')
+  assert.ok(token)
+  const page = await fetch(launch)
+  assert.equal(page.status, 200)
+  assert.equal(await page.text(), '<p>Peri</p>')
+  const bare = { ...content, Origin: launch.origin, 'X-Peri-Client': 'nsh-1' }
+  const first = await fetch(launch.origin + '/api/info', {
+    method: 'POST', headers: { ...bare, Authorization: 'Bearer ' + token }, body: '{}',
+  })
+  assert.equal(first.status, 200)
+  assert.match(first.headers.get('X-Peri-Web-Session') || '', /^[A-Za-z0-9_-]{43}$/)
+  const second = await fetch(launch.origin + '/api/info', {
+    method: 'POST', headers: { ...bare, Authorization: 'Bearer ' + token }, body: '{}',
+  })
+  assert.equal(second.status, 401)
+  const closed = once(child, 'close')
+  child.kill('SIGTERM')
+  const [code] = await closed
+  assert.equal(code, 0, output)
 })
 
 test('desktop pairing is per launch and never authorizes a cross-origin page', async (t) => {
