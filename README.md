@@ -6,7 +6,7 @@ Peri 的 NSH 客户端共用一套桌面与 Web 界面。启动器管理本机 S
 
 ## 第一次使用
 
-1. 安装 mise 2026.12.1 或更新版本（本仓库固定 Node.js 24.22.3、NSH 0.9.0 与 Python 3.12.16），在仓库根目录执行 `mise install --locked`。
+1. 安装 mise 2026.12.1 或更新版本（本仓库固定 Node.js 24.22.3、NSH 0.9.0 与 Python 3.12.16），在仓库根目录执行 `mise install --locked`。mise 工具锁覆盖 Linux x86_64/aarch64 与 macOS arm64/x64；Windows 未配置工具锁，请按上游安装 NSH、Node.js 与 Python 并使用外接模式。
 2. 需要托管 Mini（仅 Linux x86_64/aarch64，依赖 peri-mini Linux 发布物）时，在可信的单用户设备上按 [Mini 本机运行指南](https://github.com/KonghaYao/peri/blob/main/docs/reference/swarm-mini.md) 准备模型配置和平台依赖。在仓库根目录执行 `mise -E mini install --locked` 安装 `peri-swarm-mini`、`peri-sandbox` 和 `pgboxdb`，再执行 `mise -E mini run mini preflight`。无需提前启动 Mini。macOS、Windows 及其他平台请按[外接说明](bridge/README.md#接入独立运行的-mini)连接独立运行的 Mini，跳过托管预检。
 3. 在仓库根目录选择一种启动方式。将示例路径换成已有的本机目录。托管模式下给启动命令加上 `mise -E mini exec --`，例如 `mise -E mini exec -- npm run desktop -- --cwd /path/to/project`，让工作台继承已安装的工具路径；外接模式使用 `mise exec --`。
 
