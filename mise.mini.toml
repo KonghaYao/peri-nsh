@@ -1,0 +1,55 @@
+# Opt in with mise -E mini. Keep the complete PGBoxDB distribution,
+# including the postgres engine, base cluster and license notices.
+min_version = "2026.12.1"
+
+[tools."http:pgboxdb"]
+version = "0.2.0"
+strip_components = 1
+bin_path = "bin"
+
+[tools."http:pgboxdb".platforms.linux-x64]
+url = "https://github.com/pgrundev/pgboxdb/releases/download/v0.2.0/pgboxdb-0.2.0-linux-amd64.tar.gz"
+checksum = "sha256:72fcf76dde297084f146f9fa3475c49de3e77dd1213fcbb6a02d45f0f656cdba"
+
+[tools."http:pgboxdb".platforms.linux-arm64]
+url = "https://github.com/pgrundev/pgboxdb/releases/download/v0.2.0/pgboxdb-0.2.0-linux-arm64.tar.gz"
+checksum = "sha256:74bcdcd73115c7ae180c8356e37b1152efee0194301df7cc21685a6cc5611884"
+
+[tools."http:pgboxdb".platforms.macos-arm64]
+url = "https://github.com/pgrundev/pgboxdb/releases/download/v0.2.0/pgboxdb-0.2.0-darwin-arm64.tar.gz"
+checksum = "sha256:d8f5c1b180d0e5202a4d9fafadd04920f80d0bc5efeb303aa0dbef1f6059790b"
+
+[tools."http:peri-sandbox"]
+version = "0.2.2"
+
+[tools."http:peri-sandbox".platforms.linux-x64]
+url = "https://github.com/KonghaYao/peri/releases/download/peri-sandbox-v0.2.2/peri-sandbox-linux-x86_64.tar.gz"
+checksum = "sha256:fe65bda8f3c4e5d9309c790e62661ec153281d1398167061abc143b8a4821672"
+
+[tools."http:peri-sandbox".platforms.linux-arm64]
+url = "https://github.com/KonghaYao/peri/releases/download/peri-sandbox-v0.2.2/peri-sandbox-linux-aarch64.tar.gz"
+checksum = "sha256:8d25b61e170d18069baca97673927d2163653120792a1a71784dc08027460708"
+
+[tools."http:peri-sandbox".platforms.macos-arm64]
+url = "https://github.com/KonghaYao/peri/releases/download/peri-sandbox-v0.2.2/peri-sandbox-macos-aarch64.tar.gz"
+checksum = "sha256:135cd644775d1e07699dcb9260044275d338abb73cd242acf9c1c2c161031b1f"
+
+[tools."http:peri-swarm-mini"]
+version = "0.1.0"
+os = ["linux"]
+strip_components = 1
+bin_path = "bin"
+
+[tools."http:peri-swarm-mini".platforms.linux-x64]
+url = "https://github.com/KonghaYao/peri/releases/download/peri-mini-v0.1.0/peri-swarm-mini-linux-x86_64.tar.gz"
+checksum = "sha256:469c20221067656de647bfd8ab65f359bcf644251260648c02bdb9a38ca17bd5"
+
+[tools."http:peri-swarm-mini".platforms.linux-arm64]
+url = "https://github.com/KonghaYao/peri/releases/download/peri-mini-v0.1.0/peri-swarm-mini-linux-aarch64.tar.gz"
+checksum = "sha256:d30b2c1a9fb7f582b5442cef561cf885ac7b58ab99afeea3bf50977c11e96f67"
+
+[tasks.mini]
+description = "Manage the mise-installed Peri Mini runtime"
+raw = true
+raw_args = true
+run = 'exec python3 -IB {{tools["http:peri-swarm-mini"].path | quote}}/scripts/mini.py'
