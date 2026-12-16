@@ -52,4 +52,4 @@ checksum = "sha256:d30b2c1a9fb7f582b5442cef561cf885ac7b58ab99afeea3bf50977c11e96
 description = "Manage the mise-installed Peri Mini runtime"
 raw = true
 raw_args = true
-run = 'exec python3 -IB {{tools["http:peri-swarm-mini"].path | quote}}/scripts/mini.py'
+run = 'exec python3 -EB {{tools["http:peri-swarm-mini"].path | quote}}/scripts/mini.py'
