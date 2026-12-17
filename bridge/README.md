@@ -55,7 +55,7 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | --- | --- |
 | `--cwd DIR` | 从真实路径派生会话分区，默认取当前目录。 |
 | `--port PORT` | 选择工作台端口，0 表示自动选择。 |
-| `--offline` | 仅供托管模式兼容旧命令。Mini 始终使用预装依赖。要让 mise 离线运行，另设 `MISE_OFFLINE=1`。它不是 MCP Market 网络开关；Market 是否可用由 Mini 配置决定，真正无网时仍可读取全局 MCP 配置和卸载。 |
+| `--offline` | 仅供托管模式兼容旧命令。Mini 始终使用预装依赖。要让 mise 离线运行，另设 `MISE_OFFLINE=1`。它不是 MCP Market 网络开关；Market 是否可用由全局配置的来源和请求决定，真正无网时仍可读取全局 MCP 配置和卸载。 |
 | `--dist DIR` | 网页资源目录，默认 `.nsh/out/Peri/`。只指定可信的打包产物。 |
 | `--desktop EXE` | 在 `bridge/server.mjs` 启动时固定桌面程序，网页只能请求打开该程序。 |
 | `--launch` | 搭配 `--desktop` 在服务就绪后启动桌面端，退出时关闭服务。 |
@@ -80,9 +80,9 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | `/api/dot` | 获取当前分区的 dot 会话。首次打开时创建，已有会话失效时重新创建并标记 `recovered`。 |
 | `/api/workspace` | 读取当前规范化工作目录对应的工作区快照。存在时返回 `{revision, workspace}`；无记录时返回 `{revision: "", workspace: null}`。 |
 | `/api/workspace/save` | 传 `baseRevision` 和完整 `workspace`，返回新的 `{revision}`。`baseRevision` 不匹配时返回 HTTP 409 和 `code: "workspace_conflict"`，不覆盖他人写入。字段按 `shared/workspace.mjs` 校验并只保留白名单字段：workspace 序列化总上限 8 MiB、资料（sources）单独上限 3 MiB；请求体上限为 8 MiB + 64 KiB，足以容纳任何通过共享校验的 workspace 及外层字段。 |
-| `/api/mcp` | `{}` 读取 Mini 全局已持久 MCP 配置；`{sessionId, serverName?}` 读取该会话的在线运行时摘要或指定服务详情。 |
-| `/api/mcp/market/list` | 传可选 `q`、`cursor`，经 Mini 读取 MCP Market 列表。空 `q` 不发送。 |
-| `/api/mcp/market/detail` | 传 `name` 和精确 `version`（拒绝 `latest`）读取 Market 详情及受控安装计划。 |
+| `/api/mcp` | `{}` 直接读取 Peri 全局 settings 中已持久化的 MCP 配置；`{sessionId, serverName?}` 不再读取在线运行态，固定返回 `403 mcp_session_unsupported`，不联系 Mini。 |
+| `/api/mcp/market/list` | 传可选 `q`、`cursor`、`source`（配置别名或规范化 URL），由 nsh 后端直接访问已配置的 Registry；空 `q` 不发送，短搜索在本地拒绝。 |
+| `/api/mcp/market/detail` | 传 `name`、精确 `version`（拒绝 `latest`）和可选 `source`，由 nsh 后端读取 Registry 详情并转换受控安装计划。 |
 | `/api/mcp/check` | 传可选 `localName`，只读检查受管全局实例是否有更新；不传时检查全部受管项。 |
 | `/api/mcp/install` | 传 `name`、`version`、`localName`、`planTag` 和可选 `sessionId`，提交全局安装并返回收据。 |
 | `/api/mcp/uninstall` | 传 `localName`、`entryTag` 和可选 `sessionId`，卸载全局受管条目并返回收据。 |
@@ -115,42 +115,75 @@ dot 标识按规范化工作目录保存在 `$XDG_CONFIG_HOME/peri-nsh/workspace
 
 ## MCP 管理契约与安全边界
 
-Peri 官方部署的 MCP Registry 是 **Peri MCP Market**：显示别名 `peri-market`，规范化基址 `https://mcp-market.netlify.app`（API 路径 `/v0.1`）。默认来源由 Mini 的 `effective_mcp_registries` 决定：配置缺失或为空时使用内置 `peri-market`，非空时完全按 Mini 配置并尊重禁用项。`official` / `https://registry.modelcontextprotocol.io` 不是 nsh 的默认来源。nsh 不直连 Registry，不接收请求中的任意 registry URL，也不硬编码其他默认来源；所有 Market 请求都经本机 Mini 转发并由其返回 `source`（规范化基址）与可选 `sourceAlias`（默认显示 `peri-market`）。
+MCP 管理由 **nsh 的 Node 后端直接完成**：读取/写入 Peri 全局 settings 中的 MCP 配置，并直接访问本机配置声明的 Registry。Mini 只继续负责聊天与历史，不再参与 MCP 配置、Market 或运行状态；旧 Mini 没有 `/v1/peri/mcp` 路由也不会影响 nsh 的 Installed、Market、Check、Install、Update、Uninstall。nsh 仍保留 `/api/mcp/doctor` 只读诊断后端 API，但 MCP 管理面板不提供 Doctor 页签或面板。nsh 不调用 `peri` CLI、不执行 `npx`/MCP 服务/shell 命令，也不主动探测已安装的 MCP endpoint。
 
-**真实 Mini 尚未实现 `/v1/peri/mcp` 路由；本仓库目前通过 mock/fixture 契约验证以下行为。** 端点分为两类：
+### 配置来源与布局
 
-- `mini-mcp-v1` 已定义端点：`GET /v1/peri/mcp/installed`、`GET /v1/peri/mcp/sessions/{logicalId}`、`GET /v1/peri/mcp/market/servers`、`GET /v1/peri/mcp/market/detail`、`POST /v1/peri/mcp/install`、`POST /v1/peri/mcp/uninstall`。
-- nsh 提议扩展端点（需 Mini 新增实现，当前仅 mock 契约验证）：`GET /v1/peri/mcp/check`、`POST /v1/peri/mcp/update`、`GET /v1/peri/mcp/doctor`，以及 `installed`/`market` 响应中的可选 `sourceAlias`、`title`、`plan`、`warnings` 与 npm/stdio 候选扩展。
+服务启动时按以下优先级只解析一次配置来源，HTTP 请求不能提供或选择文件路径：
 
-桥对 MCP 的全部出站请求复用固定本机 loopback origin、服务端 Bearer、`x-peri-swarm-expect: 1`、响应 `x-peri-swarm-contract: 1` 和 JSON content-type 校验、`redirect: 'error'` 与 25 秒超时。请求参数只进入经过校验的 JSON body 或 `URLSearchParams`，绝不拼入命令、headers、环境变量或凭据。所有响应严格按白名单投影：丢弃未知字段，清理控制字符并截断字符串，过滤 `headers`/`env`/凭据/原始 ACP/Acp schema；`endpoint` 仅保留脱敏 origin，`registryBaseUrl` 去除凭据、查询和片段。上游错误正文从不转发给客户端。
+1. 仅服务端编程调用的 `startBridge({ mcpSettingsFile })`。
+2. 非空的 `PERI_SWARM_SETTINGS_JSON`：作为内存配置读取，始终 `writable=false`；该值可能包含秘密，不记录、不转储、不写入错误 cause。
+3. 绝对路径 `PERI_NSH_MCP_SETTINGS_PATH`：文件模式；相对路径、控制字符或指向目录会在启动失败，不静默回退真实路径。`PERI_SWARM_SETTINGS_JSON` 生效时该变量被忽略。
+4. `$HOME/.peri/settings.json`（默认；不使用 `XDG_CONFIG_HOME`）。
 
-- `/api/mcp`：`{}` 调用 `GET /installed`，返回 `{writable, servers:[{name,transport,disabled,registry?,canUninstall,entryTag?}]}`，`registry` 归一化为 `{source, sourceAlias?, name, version}`。`{sessionId, serverName?}` 先用受管会话接口核对工作目录分区、会话前缀和 metadata，得到并核对 `logicalId` 后再调用 `GET /sessions/{logicalId}`；无 `serverName` 返回 `{logicalId,initPhase,servers,truncated}`，有 `serverName` 返回 `{logicalId,initPhase,server}` 详情。不归属当前工作区返回 `409 PERI_SCOPE`，且不会发出 MCP 请求。
-- `/api/mcp/market/list`：`q` 可为空，空 `q` 不发送；短搜索由 Mini 返回 `400 invalid_input`。返回 `{source, sourceAlias?, items:[{name,version,description,status,title?}], nextCursor?}`；`status` 来自 Registry 的 `_meta` official 状态。
-- `/api/mcp/market/detail`：必须提供精确 `version`，`latest` 和含空白/控制字符的版本在桥入口即拒绝。支持无需凭据公网 HTTPS Streamable HTTP 与 npm/stdio 候选；`install` 白名单包含 `allowed`、`reason`、`suggestedName`、`transport`、`targetDisplay`、`planTag`、`kind`、`warnings` 和 `plan`。`McpInstallPlan` 只展示 `{kind, registryType?, transport, registryBaseUrl?, identifier?, version?, runtimeHint?, targetDisplay, warnings?}`：其中 `identifier` 与 `targetDisplay` 是只读展示字段（HTTP URL 或 npm `npx ...` 命令预览），不是由 nsh 执行的配置/命令；nsh 不接收或发送配置 `command`/argv/`headers`/`env`/凭据。`registryBaseUrl`、URL 形态的 `identifier` 与 `targetDisplay` 中出现的 URL 一律移除 userinfo、query 和 fragment（与 `endpoint`/`registryBaseUrl` 脱敏一致）。`allowed=true` 时额外校验用户范围：HTTP 仅允许 HTTPS `streamable-http`，npm 仅允许 `stdio`；拒绝明文 `http://`、带凭据或 query/fragment 的 URL、不支持的 transport（包括上游 Registry 不支持的 SSE；上游仅转换 `streamable-http` remote 与 npm/stdio package）以及顶层 `kind`/`transport`/`plan` 不一致。npm/stdio 仅展示安装计划与安全提示；**nsh 不执行命令或 npm，也不直接读写 `~/.peri/settings.json` 或调用 peri CLI**，转换、写盘与合并全部由 Mini 受控完成。`allowed=true` 时要求非空 `suggestedName` 与 `planTag`。
-- 名称校验：`localName` 与 Peri 配置权威 `validate_global_mcp_instance_name` 对齐——非空、ASCII 字母数字/下划线/连字符、无 64 字符上限，并拒绝不区分 ASCII 大小写的 Peri 保留名（`peri`、`workspace`、`web`、`artifact`、`cron`、`monitor`、`workflow`、`kanban`）；UI 使用同一规则校验建议名与本机名称输入。
-- `/api/mcp/install`：仅提交 `{name, version, localName, planTag, logicalId?}`。提供 `sessionId` 时先做 scoped 校验并转为 `logicalId`；校验失败不会发送写请求。返回收据 `{config:"committed"|"unchanged", outcome:"installed"|"already_installed", name, appliesTo:"new_host_assemblies", runtime:{status, logicalId?, reason?, result?}, fromVersion?, toVersion?}`；桥不重试、不改写收据。收据严格校验组合：`committed` 只能配 `installed`/`removed`/`updated`，`unchanged` 只能配 `already_installed`/`already_absent`/`already_up_to_date` 且 `runtime.status` 必须为 `skipped`；不一致组合按坏响应拒绝。
-- `/api/mcp/uninstall`：仅提交 `{localName, entryTag, logicalId?}`，outcome 只允许 `removed`/`already_absent`。
-- `/api/mcp/update`（nsh 提议扩展）：仅提交 `{localName, version, planTag, logicalId?}`；outcome 只允许 `updated`/`already_up_to_date`，校验 `fromVersion`/`toVersion`。仅全局 Registry 受管项可更新；同版本同计划幂等返回 `unchanged`/`already_up_to_date`，不写盘、不触发 reconcile；安装方式变化返回 `409 mcp_install_method_changed`，计划过期 `409 mcp_plan_changed`，手动项返回 `422 mcp_not_registry_managed`。
-- `/api/mcp/check`（nsh 提议扩展）：只读，`{localName?}`；返回 `{observedAt, items:[{localName, registry, status, latestVersion?, planTag?, plan?, reason?, installChanged?, installMethodChanged?, checkedAt?}]}`。`update_available` 必须携带 `latestVersion`、`planTag` 与可安全更新的 `plan`；单项失败可为 `unavailable` 而不使整体失败；非受管项 `422 mcp_not_registry_managed`，不存在 `404 mcp_server_not_found`。
-- `/api/mcp/doctor`（nsh 提议扩展）：只读，`{localName?, deep?}`；`deep=true` 且无 `localName` 返回 `400 invalid_input`。返回 `{mode, observedAt, roots}`，`DiagnosticNode` 严格递归白名单投影（`id`、`instance`、`scope`、`transport`、`status`、`blocking`、`message`、`remediation`、`observedAt`、`mode`、`children`），限制深度不超过 8、节点数不超过 256，丢弃未知字段与可能含秘密的额外结构。静态模式默认不产生网络副作用；深度探测仅针对选定服务并输出安全摘要。
+默认文件不存在时，仅当父目录存在、属主是当前用户且权限允许写入时返回空配置和 `writable: true`，首次写入才创建 0600 文件；父目录不存在不会自动 `mkdir ~/.peri`。目标不是常规文件/父目录异常/结构或解析失败/超过 8 MiB 返回 `503 mcp_config_unavailable`；注入模式、属主不符或文件/父目录不可写则读取成功但 `writable: false`，写请求返回 `403 mcp_config_read_only`。已是符号链接时解析到目标读写，不把符号链接替换成普通文件。
 
-MCP 路由不占用聊天前台回合槽位，也不受其阻塞；只读路由支持客户端离开时中止上游，写路由（install/uninstall/update）不随响应连接关闭而中止。错误响应仅暴露白名单 `{error, code?, retryAfter?}`：`400 invalid_input`；`403 mcp_config_read_only`/`mcp_session_unsupported`；`404 unknown_agent`/`mcp_server_not_found`/`mcp_market_not_found`；`409 mcp_session_not_live`/`mcp_name_conflict`/`mcp_config_conflict`/`mcp_plan_changed`/`mcp_write_busy`/`mcp_install_method_changed`；`422 mcp_not_installable`/`mcp_not_registry_managed`；`429 mcp_market_rate_limited`（有界整数秒 `Retry-After` 0..300，同时写入 body.retryAfter 与响应头）；`502 mcp_market_unavailable`/`mcp_market_bad_response`/`mcp_catalog_unavailable`；`503 mcp_config_unavailable`/`mcp_market_disabled`/`mcp_doctor_unavailable`；`504 mcp_market_timeout`/`mcp_catalog_timeout`/`mcp_doctor_timeout`/`mcp_write_outcome_unknown`。桥还会区分：
+文档只校验 nsh 会解释或改写的字段：根和 `config` 必须是对象；`config.mcpServers` 与顶层 `mcpServers` 是名到对象映射；`config.mcpRegistries` 是别名到 `{url, disabled?}` 映射。未知字段、`$schema` 等完整保留。重复 JSON 键、超大整数（精度损失）、语法错误或非对象结构一律拒绝，不退回空列表。有效配置规则：
 
-- 旧 Mini 无 MCP 路由：上游 `404` 且无已知错误码 → `502 mcp_mini_unsupported`，提示升级到支持 `mini-mcp-v1`。
-- Mini 离线/不可达：连接拒绝或解析失败 → `502 mcp_mini_unavailable`；读超时按端点映射为目录/Market/Doctor 超时；写超时或发送后连接中断 → `504 mcp_write_outcome_unknown`，提示先重新读取配置再决定是否重试。
-- Mini 鉴权失败：上游 `401` 映射为 `502 mcp_mini_auth_failed`，不会返回桥 `401` 导致前端清除 Web 会话。
-- 会话不归属当前工作区、前缀或 metadata 不符：沿用 `409 PERI_SCOPE`；会话存在但无 live host 由 Mini 返回 `409 mcp_session_not_live`；显式提供的未知/不归属会话在写前失败，合法会话在保存期间失联只影响运行时收据。
-- Market 路由响应缺 `x-peri-swarm-contract`、JSON content-type、无效 JSON 或 schema 不符 → `502 mcp_market_bad_response`；其余 MCP 路由 → `502 mcp_mini_bad_response`；未知上游错误 → `502 mcp_mini_error`，不转发上游 message。
+- 只有 `config.mcpServers`：读取嵌套映射。
+- 顶层和嵌套都存在（Dual）：读取嵌套，顶层被遮蔽但完整保留；写入只改嵌套。
+- 只有顶层：读取顶层；首次实际写入时把所有顶层条目迁入 `config.mcpServers` 并删除顶层键。
+- 都没有：读取空映射；安装时创建 `config.mcpServers`。
+- 卸载最后一个条目保留空对象，避免被遮蔽的顶层意外恢复。
+- `config.mcpRegistries` 缺失或为空时只在内存使用默认来源 `peri-market` / `https://mcp-market.netlify.app`，不写回该字段；非空时完全按配置（包括全部禁用）。启用多个来源时 Market 请求和响应支持可选 `source`（配置别名或规范化 URL）与 `sources` 列表；请求中的来源只匹配本机已配置集合，绝不直接访问请求体 URL。单个坏来源 URL 属于配置错误 `503 mcp_config_unavailable`；全部禁用返回 `503 mcp_market_disabled`。
 
-工作台不直接读写 `~/.peri/settings.json`、不调用 peri CLI、不另启 Mini，也不会用空数组掩盖上游失败。真正的 Market 内容、候选转换与全局写盘由 Mini 在 `mini-mcp-v1` 及上述提议扩展实现后负责。
+### 写入安全与并发
 
-测试 mock 分为两层并保持官方形状与 Mini 错误映射分离：`tests/node/mcp-fixture.mjs` 同时提供回环 mock 的 Peri Market `/v0.1` 只读 Registry（`server` + `_meta["io.modelcontextprotocol.registry/official"]`（`status`/`isLatest`/时间戳）、对 `server.remotes[]` 的 `streamable-http` HTTP 候选、npm `packages[]` 及 `environmentVariables[].isSecret`、`metadata.count/nextCursor`，以及官方错误语义：短搜索/非法游标 422 `{error:string}`、未知名称或版本 404、写方法 405、目录不可用 503）和 mock Mini `/v1/peri/mcp`（把官方错误映射为 Mini 契约：422→400 `invalid_input`、404→404 `mcp_market_not_found`、503→502 `mcp_market_unavailable`、429→429 `mcp_market_rate_limited`，并投影为 `source`/`sourceAlias`=`peri-market` 等 DTO）。测试不联网，只验证 nsh 对拟议 Mini 契约的兼容与防御性校验，不代表真实 Mini 已实现 `/v1/peri/mcp`。
+写入不直接复用会 `chmod` 目录的通用 `writeAtomic`，也不在 `~/.peri` 建锁。顺序为：进程内按规范化目标路径排队 + 位于用户运行时目录（不可用时按 UID 隔离的临时目录）的跨进程目录锁（0700，只含锁标记，等待超时 `409 mcp_write_busy`）；取得锁后重新读取原始字节与 `stat`；在内存中应用变更并校验名称、布局、目标条目、结构及 8 MiB 上限；在目标同目录独占创建 0600 临时文件、写入并 `fsync`，已有文件保留原权限位；提交前再次读取目标原始字节逐字节比较（内容变化清理临时文件并返回 `409 mcp_config_conflict`）；相同才 `rename` 原子替换，随后同步目录并回读确认。替换前失败原文件保持不变；rename 已发生后的同步/回读失败返回 `504 mcp_write_outcome_unknown`，不自动回滚或重试。服务不创建自动备份（避免复制含秘密的整份 settings）。服务端错误响应不包含路径、原始内容、解析位置或 OS 错误正文。
+
+nsh 无法让 Peri Rust 宿主进程共享同一把锁，因此与官方 TUI 同时写 settings 时，“比较”与“rename”之间仍存在很短的竞态窗口：后写者可能覆盖先写者。nsh 会尽量缩小窗口并在无法确认时报告冲突或结果不明。已写入的配置就是标准 Peri 全局配置，代码回滚不会撤销它。
+
+### 安装转换与安全策略
+
+转换顺序与官方一致：先按数组顺序寻找 npm + stdio 包，再寻找 `streamable-http` remote；只接受精确版本，拒绝 `latest`。生命周期 `deleted` 禁止安装，`deprecated` 允许并附带受控警告，未知/缺失状态按不可安装处理。
+
+- npm/stdio：必须是 `registryType: "npm"`、stdio、严格 npm 包名、与详情一致的精确版本、无 `fileSha256`、运行时为 `npx` 或省略、无包参数、运行时参数最多 `-y`/`--yes`、安全 HTTPS（或回环 HTTP）Registry 基址。生成配置为 `command: "npx"`、固定参数 `["-y", "--registry=<基址>", "<包>@<版本>"]` 和最少 `x-registry`，不经过 shell。
+- streamable-http：URL 必须是公网 HTTPS 或真实回环地址 HTTP，拒绝 userinfo、query、fragment；生成配置只写 `url` 与 `x-registry`。
+- 首版不安装需要必需环境变量、秘密或请求头的候选，不生成也不写入 `env`/`headers`/`inputs`；可选输入直接忽略。更新已有条目时只替换安装拥有的字段和 `x-registry`，原样保留 `disabled`、`dynamic`、`defer_loading`、`subscriptions`、`events`、工作区/来源策略、未知字段以及本地 `env`/`headers`（含大小写不同的已有 header 键和额外变量）。安装方式在 npm/stdio 与 HTTP 之间变化返回 `409 mcp_install_method_changed`。
+- 展示 DTO 不含原始 Registry 对象或凭据；`plan` 只包含 `kind`、`transport`、`targetDisplay`、`identifier`、`registryBaseUrl`、`version`、`runtimeHint`、`warnings` 等只读字段，不是 nsh 会执行的命令。
+
+### Registry 客户端与短句柄
+
+Registry 客户端只向服务端配置的基址构造固定路径：`GET {base}/v0.1/servers?version=latest&limit=30`（有搜索时加 `search`）、`GET {base}/v0.1/servers/{encodeURIComponent(name)}/versions/{encodeURIComponent(version)}` 与 `/versions/latest`。总超时 15 秒、连接 5 秒；响应最多 2 MiB 边读边计数；只接受 JSON、UTF-8、未压缩响应和固定 `User-Agent: peri-mcp-registry/0.1`；匿名 GET，不发送 Authorization/Cookie/Referer，不使用 HTTP 代理环境变量，禁止跟随 3xx 重定向，响应里的 URL 永不成为下一次请求目标。错误映射：400/405/422 或本地不足 3 个 Unicode 码点的搜索/无效游标 → `400 invalid_input`（短搜索不发请求）；404 → `404 mcp_market_not_found`；401/403/5xx/连接失败 → `502 mcp_market_unavailable`；429 → `429 mcp_market_rate_limited`（`Retry-After` 解析并限制 0..300，同时写入响应头与 body）；超时 → `504 mcp_market_timeout`；重定向/非 JSON/结构非法/超限 → `502 mcp_market_bad_response`。上游错误正文从不转发。
+
+上游分页游标不直接暴露给客户端：服务端保存有界、10 分钟过期的上游游标并返回 `mc1.` 加 16 字节随机句柄；句柄绑定来源与规范化搜索词，过期、淘汰、跨来源或跨搜索复用返回 `400 invalid_input`。计划标签 `mp1.` 绑定已审阅计划快照（来源、目录名称/精确版本、生成配置、操作类型，更新还绑定 `localName` 与当前条目指纹）；条目卸载标签 `me1.` 绑定 `localName`、当前条目安装指纹和操作。标签使用每个服务实例随机 HMAC-SHA256 密钥与长定时间比较，计划快照 30 分钟过期、进程重启或密钥更换后失效；失败分别返回 `409 mcp_plan_changed`/`409 mcp_config_conflict`。所有对外标签和游标都是远小于 500 字符的短值，完整值只保存在有界进程内存。
+
+### HTTP 接口
+
+MCP 路由不占用聊天前台回合槽位，也不与前台回合互斥。只读路由支持连接关闭时中止上游 Registry 请求；写路由不因浏览器断开取消，桥在回写响应前检查连接，客户端重连后以 Installed 和幂等结果确认。
+
+- `/api/mcp`：`{}` 每次直接读当前 settings，返回 `{writable, servers:[{name,transport,disabled,registry?,canUninstall,entryTag?}]}`；`url` 识别为 `streamable-http`，`command` 识别为 `stdio`，未知形状仍列出但不可管理。只有当前有效映射中、非 Peri 保留名、带可解析 `x-registry` 的条目才 `canUninstall=true` 并返回短 `entryTag`。带 `sessionId`（含旧客户端与服务端探测）直接返回 `403 mcp_session_unsupported`，不联系 Mini，也不读取配置。绝不输出 `env`/`headers`/OAuth。
+- `/api/mcp/market/list`：`{q?, cursor?, source?}`。`q` 可为空；非空去空白后按 Unicode 码点至少 3 个，判断在 nsh 本地完成。返回 `{source, sourceAlias?, sources?, items:[{name,version,description,status,title?}], nextCursor?}`，`nextCursor` 为 `mc1.` 短句柄。
+- `/api/mcp/market/detail`：`{name, version, source?}`，必须精确版本（`latest` 与含空白/控制字符在入口拒绝）。返回 `{source, sourceAlias?, name, version, description, status, title?, install}`；不可安装时仍返回 200 与 `allowed:false`/受控 `reason`。`allowed=true` 时包含 `suggestedName`、`planTag`、`plan` 等。
+- `/api/mcp/check`：只读 `{localName?}`。指定 `localName` 时必须是受管现有条目（不存在 `404 mcp_server_not_found`，非受管 `422 mcp_not_registry_managed`），Registry 请求失败按 Registry 错误返回。不传时扫描全部可管理条目，并发上限 3、总时长有界；单项无来源/来源禁用/请求失败/安全策略不允许写成 `status: "unavailable"` 与受控 `reason`，不使整页失败；调用方取消立即中止。比较版本与安装指纹，同版本但指纹不同也返回 `update_available`/`installChanged:true`；`observedAt`/`checkedAt` 为同一 UTC ISO 时间。
+- `/api/mcp/install`：提交 `{name, version, localName, planTag, sessionId?}`，不接收来源或安装配置。先验证标签和计划，确认来源仍启用，再原子写入。同名且同一计划返回 `unchanged/already_installed`，内容不同返回 `409 mcp_name_conflict`；标签失效不能借已安装绕过确认。带 `sessionId` 的旧客户端仍正常写入配置，但回执固定为 `runtime.status="skipped"`。
+- `/api/mcp/uninstall`：提交 `{localName, entryTag, sessionId?}`，只删除受管条目并保留空映射；已不存在返回 `unchanged/already_absent`；手工/内置项 `422 mcp_not_registry_managed`；指纹不符 `409 mcp_config_conflict`。
+- `/api/mcp/update`：提交 `{localName, version, planTag, sessionId?}`；只接受当前审核过的更新计划，保留本地策略与未知字段；同版本同指纹返回 `unchanged/already_up_to_date`；条目被其他窗口修改返回 `409 mcp_config_conflict`，安装方式改变 `409 mcp_install_method_changed`，计划过期/重启 `409 mcp_plan_changed`。
+- 写回执固定为 `{config: "committed"|"unchanged", outcome, name, appliesTo: "new_host_assemblies", runtime: {status: "skipped", reason: "当前版本不提供会话热应用；配置会在新的宿主装配时生效。"} }`，可按操作附带 `fromVersion`/`toVersion`；绝不返回 `applied`/`result`，也不声称当前会话已连接或已移除。
+- `/api/mcp/doctor`：只读静态诊断 `{localName?, deep?}`；`deep=true` 必须带 `localName`。该接口仅作为后端 API 保留，MCP 管理面板不提供 Doctor 入口或面板。不发网络请求、不探测 MCP endpoint。根节点说明全局配置可读；每项检查名称、安装形状、受管元数据一致性、来源存在/启用、npm 参数或 HTTP URL 安全规则；禁用项 `skip`，手工项 `warn`，受管问题 `fail`，本地 `env`/`headers` 只提示“存在本地认证配置，未验证”（不含键值），连通性节点为 `unknown` 而非 `pass`。`deep=true` 仍返回 200，并增加 `mode:"deep"`、`status:"unknown"`、`blocking:false` 节点说明当前后端无法执行宿主深度诊断；节点总数/深度在进入白名单投影前限制在 256/8。
+- 名称校验：`localName` 与 Peri 配置权威一致——非空、ASCII 字母数字/下划线/连字符、最多 4096 字符，拒绝不区分 ASCII 大小写的 Peri 保留名（`peri`、`workspace`、`web`、`artifact`、`cron`、`monitor`、`workflow`、`kanban`）。前后端共用 `shared/mcp-limits.mjs` 的字段上限，列表/标签/游标不会被 UI 预先截断。
+
+错误响应仅暴露白名单 `{error, code?, retryAfter?}`：`400 invalid_input`；`403 mcp_config_read_only`/`mcp_session_unsupported`；`404 unknown_agent`/`mcp_server_not_found`/`mcp_market_not_found`；`409 mcp_name_conflict`/`mcp_config_conflict`/`mcp_plan_changed`/`mcp_write_busy`/`mcp_install_method_changed`；`422 mcp_not_installable`/`mcp_not_registry_managed`；`429 mcp_market_rate_limited`；`502 mcp_market_unavailable`/`mcp_market_bad_response`/`mcp_catalog_unavailable`；`503 mcp_config_unavailable`/`mcp_market_disabled`/`mcp_doctor_unavailable`；`504 mcp_market_timeout`/`mcp_catalog_timeout`/`mcp_doctor_timeout`/`mcp_write_outcome_unknown`。`mcp_mini_*` 错误码只为旧兼容保留，新 MCP 路径不再产生。所有响应仍经 `bridge/managed/mcp.mjs` 的 `projectInstalled`/`projectMarketList`/`projectMarketDetail`/`projectCheck`/`projectReceipt`/`projectDoctor` 白名单投影，丢弃未知字段、清理控制字符并限制树深度与节点数。
+
+已知限制：不提供当前会话在线 MCP 列表、工具/资源发现、连接状态或热应用（Mini HTTP 没有 ACP 控制面，写入只在新的 Peri 宿主装配时生效）；不提供 Registry 来源增删改 UI；不保存/回显凭据；不执行命令/npm；不自动备份。
+
+测试全部使用临时目录、合成 settings 文件和 `tests/node/mcp-fixture.mjs` 的回环 Peri Market `/v0.1` 形状 (server + `_meta["io.modelcontextprotocol.registry/official"]`、`packages[]`/`remotes[]`、`metadata.nextCursor`、短搜索/非法游标 422、404、429、503 等)；不读取真实 `$HOME/.peri/settings.json`、不访问公网。MCP bridge 测试同时断言操作期间对内嵌 Mini 的 `/v1/peri/mcp/*` 请求数为零。真实 Registry 联网检查仅可作为可选 dogfood，默认测试不依赖。
 
 ## 代码入口
 
 - [server.mjs](server.mjs) 组装服务和命令行入口。[mini.mjs](mini.mjs) 管理 Mini 进程与连接，[dot.mjs](dot.mjs) 维护工作目录到助手会话的映射。
 - [http/](http/) 负责请求校验、静态文件与前台回合的独占和释放。
-- [managed/transport.mjs](managed/transport.mjs) 组合 Managed Agents 客户端、会话操作、历史分页、事件流和 MCP 管理调用。[projection.mjs](managed/projection.mjs) 把上游数据转换为工作台消息，[mcp.mjs](managed/mcp.mjs) 负责 MCP 白名单投影、错误映射与超时/重试分类。
+- [managed/transport.mjs](managed/transport.mjs) 组合 Managed Agents 客户端、会话操作、历史分页和事件流，并把 MCP 调用委托给本地 [mcp/service.mjs](mcp/service.mjs)。[projection.mjs](managed/projection.mjs) 把上游数据转换为工作台消息，[mcp.mjs](managed/mcp.mjs) 负责 MCP 白名单投影与错误码表；[mcp/](mcp/) 包含 settings 读写、Registry 客户端、纯转换、短标签/游标、静态 Doctor 和组合服务。
 - [errors.mjs](errors.mjs) 统一错误类型、脱敏和对外错误码。输入大小限制与界面共用 [input-size.mjs](../shared/input-size.mjs)。
 
 ## 验证

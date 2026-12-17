@@ -1,20 +1,15 @@
-import { Scroll, Text, View, cleanup, effect, signal, windowSize, type ScrollRef } from "nsh";
+import { Scroll, Text, View, cleanup, signal, windowSize, type ScrollRef } from "nsh";
 import {
   ApiError,
   mcpCheck,
-  mcpDoctor,
   mcpGlobal,
   mcpInstall,
   mcpMarketDetail,
   mcpMarketList,
-  mcpSession,
-  mcpSessionDetail,
   mcpUninstall,
   mcpUpdate,
   type McpCheckItem,
   type McpCheckResult,
-  type McpDiagnosticNode,
-  type McpDoctorResult,
   type McpGlobalResult,
   type McpGlobalServer,
   type McpInstallPlan,
@@ -24,17 +19,18 @@ import {
   type McpMarketList,
   type McpReceipt,
   type McpRegistryRef,
-  type McpSessionDetail,
-  type McpSessionList,
-  type McpSessionServerDetail,
-  type McpSessionServerSummary,
+  type McpSourceOption,
 } from "../../client/api";
 import { instance } from "../../state/connection";
 import { visit } from "../../state/shell";
-import { current } from "../../state/workspace";
 import { Btn, Empty, danger, gray, hover, ink, line, muted, paper, rail, row, warning } from "../shared/controls";
-import { Action, Explain, Field, Primary, Rule, Section } from "../shared/form";
+import { Action, Explain, Field, Primary, Rule } from "../shared/form";
 import { mcpLocalNameProblem } from "../../../shared/mcp-name.mjs";
+import {
+  MCP_CURSOR_MAX, MCP_DESCRIPTION_MAX, MCP_ERROR_MAX, MCP_LOCAL_NAME_MAX, MCP_NAME_MAX,
+  MCP_PLAN_URL_MAX, MCP_SOURCE_LIMIT, MCP_SOURCE_MAX, MCP_TAG_MAX, MCP_VERSION_MAX,
+  MCP_WARNING_MAX, MCP_WARNINGS_MAX,
+} from "../../../shared/mcp-limits.mjs";
 
 type WriteState = {
   kind: "pending" | "saved" | "partial" | "unknown" | "error";
@@ -43,8 +39,8 @@ type WriteState = {
   code?: string;
 };
 type CheckState = { loading: boolean; error: string; result?: McpCheckItem };
-type MarketAction = { kind: "first" | "search" | "more"; q: string; cursor?: string };
-type MarketDetailTarget = { name: string; version: string };
+type MarketAction = { kind: "first" | "search" | "more"; q: string; cursor?: string; source?: string };
+type MarketDetailTarget = { name: string; version: string; source?: string };
 type UpdateTarget = {
   localName: string;
   version: string;
@@ -64,36 +60,33 @@ class BadMcpResponse extends Error {
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
-function safeString(value: unknown, max = 500): string | undefined {
+function safeString(value: unknown, max = MCP_ERROR_MAX): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = value.replace(/\r\n/g, "\n").trim();
   if (!text) return undefined;
   return text.slice(0, max);
 }
-function opaqueString(value: unknown, max = 500): string | undefined {
+function opaqueString(value: unknown, max = MCP_TAG_MAX): string | undefined {
   if (typeof value !== "string" || !value) return undefined;
   return value.slice(0, max);
-}
-function safeNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 function warningList(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const list = raw.flatMap((entry) => {
-    const text = safeString(entry, 400);
+    const text = safeString(entry, MCP_WARNING_MAX);
     return text ? [text] : [];
-  });
+  }).slice(0, MCP_WARNINGS_MAX);
   return list.length ? list : undefined;
 }
 function sanitizeRegistry(raw: unknown): McpRegistryRef | undefined {
   const r = record(raw);
   if (!r) return undefined;
-  const source = safeString(r.source, 500);
-  const name = safeString(r.name, 200);
-  const version = safeString(r.version, 120);
+  const source = safeString(r.source, MCP_SOURCE_MAX);
+  const name = safeString(r.name, MCP_NAME_MAX);
+  const version = safeString(r.version, MCP_VERSION_MAX);
   if (!source || !name || !version) return undefined;
   const out: McpRegistryRef = { source, name, version };
-  const sourceAlias = safeString(r.sourceAlias, 200);
+  const sourceAlias = safeString(r.sourceAlias, MCP_SOURCE_MAX);
   if (sourceAlias) out.sourceAlias = sourceAlias;
   return out;
 }
@@ -102,18 +95,18 @@ function sanitizePlan(raw: unknown): McpInstallPlan | undefined {
   if (!r) return undefined;
   const kind = r.kind === "http" || r.kind === "npm" ? r.kind : undefined;
   const transport = safeString(r.transport, 120);
-  const targetDisplay = safeString(r.targetDisplay, 500);
+  const targetDisplay = safeString(r.targetDisplay, MCP_PLAN_URL_MAX);
   if (!kind || !transport || !targetDisplay) return undefined;
   const out: McpInstallPlan = { kind, transport, targetDisplay };
   const registryType = safeString(r.registryType, 120);
   if (registryType) out.registryType = registryType;
-  const registryBaseUrl = safeString(r.registryBaseUrl, 500);
+  const registryBaseUrl = safeString(r.registryBaseUrl, MCP_PLAN_URL_MAX);
   if (registryBaseUrl) out.registryBaseUrl = registryBaseUrl;
-  const identifier = safeString(r.identifier, 300);
+  const identifier = safeString(r.identifier, MCP_PLAN_URL_MAX);
   if (identifier) out.identifier = identifier;
-  const version = safeString(r.version, 120);
+  const version = safeString(r.version, MCP_VERSION_MAX);
   if (version) out.version = version;
-  const runtimeHint = safeString(r.runtimeHint, 120);
+  const runtimeHint = safeString(r.runtimeHint, 128);
   if (runtimeHint) out.runtimeHint = runtimeHint;
   const warnings = warningList(r.warnings);
   if (warnings) out.warnings = warnings;
@@ -125,7 +118,7 @@ function sanitizeGlobal(raw: unknown): McpGlobalResult | undefined {
   const servers = r.servers.flatMap((entry) => {
     const s = record(entry);
     if (!s) return [];
-    const name = safeString(s.name, 4096);
+    const name = safeString(s.name, MCP_LOCAL_NAME_MAX);
     if (!name) return [];
     const out: McpGlobalServer = {
       name,
@@ -135,93 +128,21 @@ function sanitizeGlobal(raw: unknown): McpGlobalResult | undefined {
     };
     const registry = sanitizeRegistry(s.registry);
     if (registry) out.registry = registry;
-    const entryTag = opaqueString(s.entryTag, 500);
+    const entryTag = opaqueString(s.entryTag, MCP_TAG_MAX);
     if (entryTag) out.entryTag = entryTag;
     return [out];
   });
   return { writable: r.writable, servers };
 }
-function sanitizeSummary(raw: unknown): McpSessionServerSummary | undefined {
+function sanitizeSourceOption(raw: unknown): McpSourceOption | undefined {
   const r = record(raw);
   if (!r) return undefined;
-  const name = safeString(r.name, 4096);
-  if (!name) return undefined;
-  const out: McpSessionServerSummary = { name, status: safeString(r.status, 100) ?? "unknown" };
-  const transport = safeString(r.transport, 120);
-  if (transport) out.transport = transport;
-  const version = safeString(r.version, 120);
-  if (version) out.version = version;
-  const toolCount = safeNumber(r.toolCount);
-  if (toolCount !== undefined) out.toolCount = toolCount;
-  const resourceCount = safeNumber(r.resourceCount);
-  if (resourceCount !== undefined) out.resourceCount = resourceCount;
-  if (typeof r.disabled === "boolean") out.disabled = r.disabled;
-  const error = safeString(r.error, 500);
-  if (error) out.error = error;
-  const registry = sanitizeRegistry(r.registry);
-  if (registry) out.registry = registry;
+  const source = safeString(r.source, MCP_SOURCE_MAX);
+  if (!source) return undefined;
+  const out: McpSourceOption = { source };
+  const sourceAlias = safeString(r.sourceAlias, MCP_SOURCE_MAX);
+  if (sourceAlias) out.sourceAlias = sourceAlias;
   return out;
-}
-function sanitizeSessionList(raw: unknown): McpSessionList | undefined {
-  const r = record(raw);
-  if (!r || !Array.isArray(r.servers)) return undefined;
-  const servers = r.servers.flatMap((entry) => {
-    const s = sanitizeSummary(entry);
-    return s ? [s] : [];
-  });
-  return {
-    logicalId: safeString(r.logicalId, 200) ?? "",
-    initPhase: safeString(r.initPhase, 100) ?? "",
-    servers,
-    truncated: r.truncated === true,
-  };
-}
-function sanitizeSessionDetail(raw: unknown): McpSessionDetail | undefined {
-  const r = record(raw);
-  const serverRaw = record(r?.server);
-  if (!r || !serverRaw) return undefined;
-  const base = sanitizeSummary(serverRaw);
-  if (!base) return undefined;
-  const server: McpSessionServerDetail = { ...base };
-  const protocolVersion = safeString(serverRaw.protocolVersion, 120);
-  if (protocolVersion) server.protocolVersion = protocolVersion;
-  const connectedAt = safeString(serverRaw.connectedAt, 120);
-  if (connectedAt) server.connectedAt = connectedAt;
-  if (typeof serverRaw.cached === "boolean") server.cached = serverRaw.cached;
-  const endpoint = safeString(serverRaw.endpoint, 800);
-  if (endpoint) server.endpoint = endpoint;
-  if (Array.isArray(serverRaw.tools)) {
-    server.tools = serverRaw.tools.flatMap((entry) => {
-      const t = record(entry);
-      if (!t) return [];
-      const name = safeString(t.name, 300);
-      if (!name) return [];
-      const item: { name: string; description?: string } = { name };
-      const description = safeString(t.description, 1000);
-      if (description) item.description = description;
-      return [item];
-    });
-  }
-  if (Array.isArray(serverRaw.resources)) {
-    server.resources = serverRaw.resources.flatMap((entry) => {
-      const t = record(entry);
-      if (!t) return [];
-      const name = safeString(t.name, 300);
-      const description = safeString(t.description, 1000);
-      if (!name && !description) return [];
-      const item: { name?: string; description?: string } = {};
-      if (name) item.name = name;
-      if (description) item.description = description;
-      return [item];
-    });
-  }
-  if (typeof serverRaw.toolsTruncated === "boolean") server.toolsTruncated = serverRaw.toolsTruncated;
-  if (typeof serverRaw.resourcesTruncated === "boolean") server.resourcesTruncated = serverRaw.resourcesTruncated;
-  return {
-    logicalId: safeString(r.logicalId, 200) ?? "",
-    initPhase: safeString(r.initPhase, 100) ?? "",
-    server,
-  };
 }
 function sanitizeMarketList(raw: unknown): McpMarketList | undefined {
   const r = record(raw);
@@ -229,43 +150,50 @@ function sanitizeMarketList(raw: unknown): McpMarketList | undefined {
   const items = r.items.flatMap((entry) => {
     const item = record(entry);
     if (!item) return [];
-    const name = safeString(item.name, 200);
-    const version = safeString(item.version, 120);
+    const name = safeString(item.name, MCP_NAME_MAX);
+    const version = safeString(item.version, MCP_VERSION_MAX);
     if (!name || !version) return [];
     const out: McpMarketItem = {
       name,
       version,
-      description: safeString(item.description, 1200) ?? "",
+      description: safeString(item.description, MCP_DESCRIPTION_MAX) ?? "",
       status: safeString(item.status, 100) ?? "",
     };
-    const title = safeString(item.title, 300);
+    const title = safeString(item.title, MCP_DESCRIPTION_MAX);
     if (title) out.title = title;
     return [out];
   });
-  const out: McpMarketList = { source: safeString(r.source, 500) ?? "", items };
-  const sourceAlias = safeString(r.sourceAlias, 200);
+  const out: McpMarketList = { source: safeString(r.source, MCP_SOURCE_MAX) ?? "", items };
+  const sourceAlias = safeString(r.sourceAlias, MCP_SOURCE_MAX);
   if (sourceAlias) out.sourceAlias = sourceAlias;
-  const nextCursor = opaqueString(r.nextCursor, 500);
+  if (Array.isArray(r.sources)) {
+    const sources = r.sources.slice(0, MCP_SOURCE_LIMIT).flatMap((entry) => {
+      const option = sanitizeSourceOption(entry);
+      return option ? [option] : [];
+    });
+    if (sources.length) out.sources = sources;
+  }
+  const nextCursor = opaqueString(r.nextCursor, MCP_CURSOR_MAX);
   if (nextCursor) out.nextCursor = nextCursor;
   return out;
 }
 function sanitizeMarketDetail(raw: unknown): McpMarketDetail | undefined {
   const r = record(raw);
   if (!r) return undefined;
-  const name = safeString(r.name, 200);
-  const version = safeString(r.version, 120);
+  const name = safeString(r.name, MCP_NAME_MAX);
+  const version = safeString(r.version, MCP_VERSION_MAX);
   const installRaw = record(r.install);
   if (!name || !version || !installRaw) return undefined;
   const install: McpMarketInstall = { allowed: installRaw.allowed === true };
-  const reason = safeString(installRaw.reason, 500);
+  const reason = safeString(installRaw.reason, MCP_ERROR_MAX);
   if (reason) install.reason = reason;
-  const suggestedName = safeString(installRaw.suggestedName, 200);
+  const suggestedName = safeString(installRaw.suggestedName, MCP_LOCAL_NAME_MAX);
   if (suggestedName) install.suggestedName = suggestedName;
   const transport = safeString(installRaw.transport, 120);
   if (transport) install.transport = transport;
-  const targetDisplay = safeString(installRaw.targetDisplay, 500);
+  const targetDisplay = safeString(installRaw.targetDisplay, MCP_PLAN_URL_MAX);
   if (targetDisplay) install.targetDisplay = targetDisplay;
-  const planTag = opaqueString(installRaw.planTag, 500);
+  const planTag = opaqueString(installRaw.planTag, MCP_TAG_MAX);
   if (planTag) install.planTag = planTag;
   if (installRaw.kind === "http" || installRaw.kind === "npm") install.kind = installRaw.kind;
   const warnings = warningList(installRaw.warnings);
@@ -273,16 +201,16 @@ function sanitizeMarketDetail(raw: unknown): McpMarketDetail | undefined {
   const plan = sanitizePlan(installRaw.plan);
   if (plan) install.plan = plan;
   const out: McpMarketDetail = {
-    source: safeString(r.source, 500) ?? "",
+    source: safeString(r.source, MCP_SOURCE_MAX) ?? "",
     name,
     version,
-    description: safeString(r.description, 1200) ?? "",
+    description: safeString(r.description, MCP_DESCRIPTION_MAX) ?? "",
     status: safeString(r.status, 100) ?? "",
     install,
   };
-  const sourceAlias = safeString(r.sourceAlias, 200);
+  const sourceAlias = safeString(r.sourceAlias, MCP_SOURCE_MAX);
   if (sourceAlias) out.sourceAlias = sourceAlias;
-  const title = safeString(r.title, 300);
+  const title = safeString(r.title, MCP_DESCRIPTION_MAX);
   if (title) out.title = title;
   return out;
 }
@@ -292,20 +220,20 @@ function sanitizeCheckResult(raw: unknown): McpCheckResult | undefined {
   const items = r.items.flatMap((entry) => {
     const item = record(entry);
     if (!item) return [];
-    const localName = safeString(item.localName, 4096);
+    const localName = safeString(item.localName, MCP_LOCAL_NAME_MAX);
     const registry = sanitizeRegistry(item.registry);
     const status = item.status === "up_to_date" || item.status === "update_available" || item.status === "unavailable"
       ? item.status
       : undefined;
     if (!localName || !registry || !status) return [];
     const out: McpCheckItem = { localName, registry, status };
-    const latestVersion = safeString(item.latestVersion, 120);
+    const latestVersion = safeString(item.latestVersion, MCP_VERSION_MAX);
     if (latestVersion) out.latestVersion = latestVersion;
-    const planTag = opaqueString(item.planTag, 500);
+    const planTag = opaqueString(item.planTag, MCP_TAG_MAX);
     if (planTag) out.planTag = planTag;
     const plan = sanitizePlan(item.plan);
     if (plan) out.plan = plan;
-    const reason = safeString(item.reason, 500);
+    const reason = safeString(item.reason, MCP_ERROR_MAX);
     if (reason) out.reason = reason;
     if (typeof item.installChanged === "boolean") out.installChanged = item.installChanged;
     if (typeof item.installMethodChanged === "boolean") out.installMethodChanged = item.installMethodChanged;
@@ -314,60 +242,6 @@ function sanitizeCheckResult(raw: unknown): McpCheckResult | undefined {
     return [out];
   });
   return { observedAt: safeString(r.observedAt, 120) ?? "", items };
-}
-function sanitizeDoctorNode(raw: unknown, fallbackMode: "static" | "deep"): McpDiagnosticNode | undefined {
-  const r = record(raw);
-  if (!r) return undefined;
-  const id = safeString(r.id, 300);
-  if (!id) return undefined;
-  const status = r.status === "pass" || r.status === "warn" || r.status === "fail" ||
-      r.status === "unknown" || r.status === "skip"
-    ? r.status
-    : undefined;
-  if (!status) return undefined;
-  const mode: "static" | "deep" = r.mode === "deep" ? "deep" : r.mode === "static" ? "static" : fallbackMode;
-  const out: McpDiagnosticNode = {
-    id,
-    status,
-    blocking: r.blocking === true,
-    message: safeString(r.message, 1200) ?? "",
-    observedAt: safeString(r.observedAt, 120) ?? "",
-    mode,
-  };
-  const instance = safeString(r.instance, 300);
-  if (instance) out.instance = instance;
-  const scope = r.scope === "global" || r.scope === "project" || r.scope === "plugin" ||
-      r.scope === "builtin" || r.scope === "acp" || r.scope === "workspace_remote" ||
-      r.scope === "unknown"
-    ? r.scope
-    : undefined;
-  if (scope) out.scope = scope;
-  const transport = safeString(r.transport, 120);
-  if (transport) out.transport = transport;
-  const remediation = safeString(r.remediation, 1200);
-  if (remediation) out.remediation = remediation;
-  if (Array.isArray(r.children)) {
-    const children = r.children.flatMap((entry) => {
-      const child = sanitizeDoctorNode(entry, mode);
-      return child ? [child] : [];
-    });
-    if (children.length) out.children = children;
-  }
-  return out;
-}
-function sanitizeDoctorResult(raw: unknown): McpDoctorResult | undefined {
-  const r = record(raw);
-  if (!r || !Array.isArray(r.roots) || (r.mode !== "static" && r.mode !== "deep")) return undefined;
-  const mode: "static" | "deep" = r.mode;
-  const roots = r.roots.flatMap((entry) => {
-    const node = sanitizeDoctorNode(entry, mode);
-    return node ? [node] : [];
-  });
-  return {
-    mode,
-    observedAt: safeString(r.observedAt, 120) ?? "",
-    roots,
-  };
 }
 
 function apiErrorText(e: ApiError): string {
@@ -379,9 +253,9 @@ function apiErrorText(e: ApiError): string {
     case "invalid_input":
       return "请求参数无效，请检查输入后重试。";
     case "mcp_config_read_only":
-      return "此 Mini 的全局配置为只读，不能修改 MCP 配置。";
+      return "全局配置由环境注入或文件不可写，不能修改 MCP 配置。";
     case "mcp_session_unsupported":
-      return "当前会话不支持 MCP 运行控制。";
+      return "当前版本不提供会话内 MCP 状态，仅支持查看和管理全局持久配置。";
     case "unknown_agent":
       return "找不到对应会话，请重新打开会话后重试。";
     case "mcp_server_not_found":
@@ -389,7 +263,7 @@ function apiErrorText(e: ApiError): string {
     case "mcp_market_not_found":
       return "找不到这个 Market 服务或版本。";
     case "mcp_session_not_live":
-      return "当前会话未在线或尚未启动，无法读取其 MCP 服务。请稍后重试。";
+      return "当前会话没有运行中的宿主，无法读取其 MCP 服务状态。";
     case "mcp_name_conflict":
       return "同名服务已存在，请换一个本机名称后重试。";
     case "mcp_config_conflict":
@@ -411,7 +285,7 @@ function apiErrorText(e: ApiError): string {
     case "mcp_catalog_unavailable":
       return "无法读取 MCP 目录，请稍后重试。";
     case "mcp_config_unavailable":
-      return "无法读取或写入此 Mini 的全局配置，请稍后重试。";
+      return "无法读取全局 MCP 配置，请稍后重试。";
     case "mcp_market_disabled":
       return "Market 已被禁用，无法浏览。";
     case "mcp_market_timeout":
@@ -421,25 +295,21 @@ function apiErrorText(e: ApiError): string {
     case "mcp_write_outcome_unknown":
       return "写入结果未确认，请不要直接重复提交；先刷新并核对配置。";
     case "mcp_mini_unsupported":
-      return "当前 Mini 版本不支持此 MCP 操作，请升级 Mini 后重试。";
+      return "当前版本不支持此 MCP 操作。";
     case "mcp_mini_unavailable":
-      return "无法连接 Mini，请检查本机服务后重试。";
+      return "无法连接本机服务，请检查服务状态后重试。";
     case "mcp_mini_timeout":
-      return "Mini 响应超时，请稍后重试。";
+      return "服务响应超时，请稍后重试。";
     case "mcp_mini_auth_failed":
-      return "Mini 认证失败，请重新连接后重试。";
+      return "服务认证失败，请重新连接后重试。";
     case "mcp_mini_bad_response":
-      return "Mini 返回了无法识别的响应，请稍后重试。";
+      return "服务返回了无法识别的响应，请稍后重试。";
     case "mcp_mini_error":
-      return "Mini 暂时无法处理 MCP 请求，请稍后重试。";
+      return "服务暂时无法处理 MCP 请求，请稍后重试。";
     case "mcp_not_registry_managed":
       return "该服务不是 Registry 管理的条目，不能检查或更新。";
     case "mcp_install_method_changed":
       return "该服务的安装方式已变化，需先卸载后重新安装并确认。";
-    case "mcp_doctor_unavailable":
-      return "当前 Mini 暂不支持 Doctor 诊断，请稍后重试。";
-    case "mcp_doctor_timeout":
-      return "Doctor 诊断超时，请稍后重试。";
     case "INPUT_REJECTED":
       return "请求被拒绝，请检查输入后重试。";
     case "TURN_FAILED":
@@ -478,7 +348,7 @@ function marketErrorText(e: unknown, action: MarketAction): string {
 }
 function safeReason(value: unknown): string {
   if (typeof value !== "string") return "";
-  return value.replace(/\s+/g, " ").trim().slice(0, 240);
+  return value.replace(/\s+/g, " ").trim().slice(0, MCP_ERROR_MAX);
 }
 function writeFailureState(e: unknown): WriteState {
   if (e instanceof ApiError) {
@@ -499,7 +369,7 @@ function writeFailureState(e: unknown): WriteState {
     code: "network",
   };
 }
-function describeReceipt(raw: unknown, selectedSession: string): WriteState {
+function describeReceipt(raw: unknown): WriteState {
   const r = record(raw);
   const runtimeRaw = record(r?.runtime);
   const config = r?.config;
@@ -525,44 +395,44 @@ function describeReceipt(raw: unknown, selectedSession: string): WriteState {
     : outcome === "already_up_to_date"
     ? "；已是最新版本，无需重复更改"
     : "";
-  const fromVersion = safeString(r.fromVersion, 120);
-  const toVersion = safeString(r.toVersion, 120);
+  const fromVersion = safeString(r.fromVersion, MCP_VERSION_MAX);
+  const toVersion = safeString(r.toVersion, MCP_VERSION_MAX);
   const versionNote = fromVersion && toVersion && fromVersion !== toVersion
     ? "（" + fromVersion + " → " + toVersion + "）"
     : "";
-  const result = typeof runtimeRaw.result === "string" ? runtimeRaw.result : undefined;
   const reason = safeReason(runtimeRaw.reason);
+  if (status === "skipped") {
+    return {
+      kind: "saved",
+      title: "已保存",
+      detail:
+        "全局配置已保存" + versionNote + outcomeNote +
+        "；将在新的宿主装配时生效，当前活跃会话不会热更新" + (reason ? "：" + reason : "") +
+        "。未确认在当前会话生效，不会自动轮询或重启。",
+    };
+  }
   if (status === "applied") {
-    const resultText = result === "connected"
-      ? "当前会话已连接"
-      : result === "removed"
-      ? "当前会话已移除该服务"
-      : result === "deferred"
-      ? "当前会话稍后应用（未确认生效）"
-      : result === "needs_authorization"
-      ? "当前会话需要授权后才能使用"
-      : result === "unchanged" || result === "already_applied"
-      ? "当前会话无需变更"
-      : "";
-    const tail = resultText || (selectedSession ? "已应用到当前会话。" : "将应用于新装配和后续会话。");
-    return { kind: "saved", title: "已保存", detail: "全局配置已保存" + versionNote + outcomeNote + "；" + tail };
+    return {
+      kind: "saved",
+      title: "已保存",
+      detail: "全局配置已保存" + versionNote + outcomeNote + "；运行时报告应用成功。",
+    };
   }
   if (status === "failed") {
     return {
       kind: "partial",
       title: "部分失败",
       detail:
-        "全局配置已保存" + versionNote + outcomeNote + "，但当前会话应用失败" + (reason ? "：" + reason : "") +
-        "。不会自动回滚，可稍后刷新当前会话核对。",
+        "全局配置已保存" + versionNote + outcomeNote + "，但运行时应用失败" + (reason ? "：" + reason : "") +
+        "。不会自动回滚，请刷新核对配置。",
     };
   }
-  const what = status === "skipped" ? "当前会话未应用此变更" : "当前会话仍在应用（待生效）";
   return {
     kind: "saved",
     title: "已保存",
     detail:
-      "全局配置已保存" + versionNote + outcomeNote + "；" + what + (reason ? "：" + reason : "") +
-      "。未确认在当前会话生效，不会自动轮询或重启。",
+      "全局配置已保存" + versionNote + outcomeNote + "；运行时状态仍在等待确认" + (reason ? "：" + reason : "") +
+      "。不会自动轮询或重启。",
   };
 }
 
@@ -610,27 +480,6 @@ function detailPlan(install: McpMarketInstall): McpInstallPlan | undefined {
   };
   if (install.warnings) plan.warnings = install.warnings;
   return plan;
-}
-function sessionSummaryLine(s: McpSessionServerSummary) {
-  const parts = ["状态：" + s.status];
-  if (s.transport) parts.push("传输：" + s.transport);
-  if (s.version) parts.push("版本：" + s.version);
-  if (s.toolCount !== undefined) parts.push("工具：" + s.toolCount);
-  if (s.resourceCount !== undefined) parts.push("资源：" + s.resourceCount);
-  if (s.disabled) parts.push("已禁用");
-  if (s.registry) {
-    parts.push(
-      "Registry：" + (s.registry.sourceAlias ?? s.registry.source) + " / " + s.registry.name + " " + s.registry.version,
-    );
-  }
-  return parts.join(" · ");
-}
-function doctorStatusChinese(status: McpDiagnosticNode["status"]) {
-  if (status === "pass") return "通过";
-  if (status === "warn") return "警告";
-  if (status === "fail") return "失败";
-  if (status === "unknown") return "未知";
-  return "跳过";
 }
 
 function TabButton(p: { label: string; selected: boolean; on: () => void }) {
@@ -711,8 +560,8 @@ function WriteStatusCard(p: { state: WriteState }) {
 function PlanNotice() {
   return (
     <Explain>
-      nsh 不会执行命令或 npm；由 Mini 处理安装与运行。安装 npm/stdio 包将以本机用户权限运行，请确认来源可信；不会写入
-      headers/env/凭据。安装计划仅来自 Mini 投影的受控内容（仅无需凭据的公网 HTTPS Streamable HTTP 或 npm/stdio）。
+      nsh 不会执行命令或 npm；安装配置只写入 Peri 全局 settings，由 Peri 宿主在以后装配时运行。安装 npm/stdio 包将以本机用户权限运行，请确认来源可信；首版不接受需要认证输入的候选，也不会写入
+      headers/env/凭据。安装计划仅来自受控内容（仅无需凭据的公网 HTTPS Streamable HTTP 或 npm/stdio）。
     </Explain>
   );
 }
@@ -745,98 +594,6 @@ function PlanDetails(p: { plan: McpInstallPlan; warnings?: string[] }) {
     </View>
   );
 }
-function DoctorNode(p: {
-  node: McpDiagnosticNode;
-  path: string;
-  collapsed: () => Record<string, boolean>;
-  toggle: (key: string) => void;
-}) {
-  const key = p.path + "/" + p.node.id;
-  const children = () => p.node.children ?? [];
-  const closed = () => !!p.collapsed()[key];
-  const label = p.node.instance || p.node.id;
-  return (
-    <View style={{ marginLeft: 8, paddingLeft: 10, paddingVertical: 6, borderLeftWidth: 1, borderColor: line, gap: 3 }}>
-      <View style={{ ...row, gap: 8, alignItems: "flex-start" }}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ fontSize: 14, fontWeight: 600, color: ink }}>{label}</Text>
-          <Text style={{ fontSize: 12, color: muted }}>{"ID：" + p.node.id}</Text>
-        </View>
-        <If when={children().length > 0}>
-          <Btn
-            name={"切换诊断节点 " + label}
-            label={closed() ? "展开" : "折叠"}
-            icon={closed() ? "chevron-down" : "chevron-up"}
-            height={44}
-            click={() => p.toggle(key)}
-          />
-        </If>
-      </View>
-      <View style={{ ...row, gap: 4, flexWrap: "wrap" }}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: gray }}>状态：</Text>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: p.node.status === "fail" ? danger : p.node.status === "warn" ? warning : gray }}>
-          {doctorStatusChinese(p.node.status)}
-        </Text>
-        <Text style={{ fontSize: 12, lineHeight: 20, color: muted }}>{p.node.status}</Text>
-      </View>
-      <Text style={{ fontSize: 13, lineHeight: 20, color: gray }}>{"阻塞：" + (p.node.blocking ? "是" : "否")}</Text>
-      <If when={p.node.scope}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: gray }}>{"范围：" + p.node.scope}</Text>
-      </If>
-      <If when={p.node.transport}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: gray }}>{"传输：" + p.node.transport}</Text>
-      </If>
-      <If when={p.node.message}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: ink, userSelect: "text" }}>{p.node.message}</Text>
-      </If>
-      <If when={p.node.remediation}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: gray, userSelect: "text" }}>
-          {"修复建议：" + p.node.remediation}
-        </Text>
-      </If>
-      <If when={p.node.observedAt}>
-        <Text style={{ fontSize: 12, lineHeight: 18, color: muted }}>{"观测时间：" + p.node.observedAt}</Text>
-      </If>
-      <If when={children().length > 0 && !closed()}>
-        <Each of={children()} key={(child, i) => (child.id || "node") + ":" + i}>
-          {(child, i) => (
-            <DoctorNode node={child()} path={key + ":" + i()} collapsed={p.collapsed} toggle={p.toggle} />
-          )}
-        </Each>
-      </If>
-    </View>
-  );
-}
-function DoctorReport(p: {
-  result: McpDoctorResult;
-  collapsed: () => Record<string, boolean>;
-  toggle: (key: string) => void;
-}) {
-  return (
-    <View>
-      <Text style={{ fontSize: 13, lineHeight: 20, color: gray, marginHorizontal: 10, marginVertical: 4 }}>
-        {"诊断模式：" + (p.result.mode === "deep" ? "深度 (deep)" : "静态 (static)") + " · 观测时间：" +
-          (p.result.observedAt || "未知")}
-      </Text>
-      <If when={p.result.roots.length === 0}>
-        <Empty
-          icon="shield-check"
-          title="没有诊断结果"
-          detail={p.result.mode === "deep" ? "该实例没有返回诊断节点。" : "当前没有可诊断的 MCP 服务条目。"}
-        />
-      </If>
-      <If when={p.result.roots.length > 0}>
-        <View style={{ marginHorizontal: 4, gap: 4 }}>
-          <Each of={p.result.roots} key={(node, i) => (node.id || "root") + ":" + i}>
-            {(node, i) => (
-              <DoctorNode node={node()} path={"root:" + i()} collapsed={p.collapsed} toggle={p.toggle} />
-            )}
-          </Each>
-        </View>
-      </If>
-    </View>
-  );
-}
 
 export function Mcp() {
   const pageVisit = visit();
@@ -845,32 +602,19 @@ export function Mcp() {
 
   let scroller: ScrollRef | undefined;
   let scrollPos = 0;
-  const tabOffsets = { installed: 0, market: 0, doctor: 0 };
-  let sessionDetailReturn = 0;
+  const tabOffsets = { installed: 0, market: 0 };
   let marketDetailReturn = 0;
-  const tab = signal<"installed" | "market" | "doctor">("installed");
+  const tab = signal<"installed" | "market">("installed");
 
   const globalData = signal<McpGlobalResult | undefined>(undefined);
   const globalLoading = signal(false);
   const globalError = signal("");
   let globalSeq = 0;
   let globalController: AbortController | undefined;
-
-  const sessionList = signal<McpSessionList | undefined>(undefined);
-  const sessionLoading = signal(false);
-  const sessionError = signal("");
-  let sessionSeq = 0;
-  let sessionController: AbortController | undefined;
-  const detailName = signal("");
-  const detailData = signal<McpSessionDetail | undefined>(undefined);
-  const detailLoading = signal(false);
-  const detailError = signal("");
-  const toolsOpen = signal(false);
-  const resourcesOpen = signal(false);
-  let detailSeq = 0;
-  let detailController: AbortController | undefined;
   const uninstallTarget = signal<McpGlobalServer | null>(null);
 
+  const marketSources = signal<McpSourceOption[]>([]);
+  const marketSelectedSource = signal("");
   const marketItems = signal<McpMarketItem[]>([]);
   const marketSource = signal("");
   const marketSourceAlias = signal("");
@@ -899,25 +643,16 @@ export function Mcp() {
   const updateTarget = signal<UpdateTarget | null>(null);
   const writeState = signal<WriteState | undefined>(undefined);
 
-  const doctorResult = signal<McpDoctorResult | undefined>(undefined);
-  const doctorLoading = signal(false);
-  const doctorError = signal("");
-  let doctorSeq = 0;
-  let doctorController: AbortController | undefined;
-  let doctorRequested = false;
-  const collapsedNodes = signal<Record<string, boolean>>({});
-  const deepName = signal("");
-  const deepResult = signal<McpDoctorResult | undefined>(undefined);
-  const deepLoading = signal(false);
-  const deepError = signal("");
-  let deepSeq = 0;
-  let deepDoctorController: AbortController | undefined;
-
   const active = () => !disposed && visit() === pageVisit && instance() === bootInstance;
   const isReadOnly = () => globalData()?.writable === false;
-  const installNameValid = () => mcpLocalNameProblem(installName().trim()) === "";
+  const installNameValid = () => {
+    const value = installName().trim();
+    return value.length <= MCP_LOCAL_NAME_MAX && mcpLocalNameProblem(value) === "";
+  };
   const installNameError = () => {
-    const problem = mcpLocalNameProblem(installName().trim());
+    const value = installName().trim();
+    if (value.length > MCP_LOCAL_NAME_MAX) return "本机名称不能超过 4096 个字符。";
+    const problem = mcpLocalNameProblem(value);
     if (problem === "reserved") return "本机名称不能使用 Peri 保留名（如 peri、workspace 等）。";
     return "本机名称需为字母、数字、下划线或连字符，且不能为空。";
   };
@@ -925,14 +660,10 @@ export function Mcp() {
   cleanup(() => {
     disposed = true;
     globalController?.abort();
-    sessionController?.abort();
-    detailController?.abort();
     marketController?.abort();
     marketDetailController?.abort();
     checkControllers.forEach((controller) => controller.abort());
     checkControllers.clear();
-    doctorController?.abort();
-    deepDoctorController?.abort();
     scroller = undefined;
   });
 
@@ -970,90 +701,7 @@ export function Mcp() {
     }
   }
 
-  async function loadSession(id: string, apply = true) {
-    if (!apply) {
-      void mcpSession(id).catch(() => {});
-      return;
-    }
-    if (!active() || id !== current()) return;
-    sessionController?.abort();
-    const controller = new AbortController();
-    sessionController = controller;
-    const seq = ++sessionSeq;
-    sessionLoading.set(true);
-    sessionError.set("");
-    try {
-      const raw = await mcpSession(id, controller.signal);
-      if (controller.signal.aborted) return;
-      if (seq !== sessionSeq || !active() || id !== current()) return;
-      const safe = sanitizeSessionList(raw);
-      if (!safe) throw new BadMcpResponse();
-      sessionList.set(safe);
-    } catch (e) {
-      if (controller.signal.aborted) return;
-      if (seq !== sessionSeq || !active() || id !== current()) return;
-      sessionError.set(readError(e));
-    } finally {
-      if (seq === sessionSeq && active() && id === current()) sessionLoading.set(false);
-    }
-  }
-
-  function clearSessionDetail() {
-    detailController?.abort();
-    detailSeq++;
-    detailName.set("");
-    detailData.set(undefined);
-    detailError.set("");
-    detailLoading.set(false);
-    toolsOpen.set(false);
-    resourcesOpen.set(false);
-  }
-  function clearSessionData() {
-    sessionController?.abort();
-    sessionSeq++;
-    sessionList.set(undefined);
-    sessionError.set("");
-    sessionLoading.set(false);
-  }
-  async function fetchSessionDetail(name: string) {
-    const id = current();
-    if (!id) return;
-    detailController?.abort();
-    const controller = new AbortController();
-    detailController = controller;
-    const seq = ++detailSeq;
-    detailLoading.set(true);
-    detailError.set("");
-    try {
-      const raw = await mcpSessionDetail(id, name, controller.signal);
-      if (controller.signal.aborted) return;
-      if (seq !== detailSeq || !active() || id !== current() || detailName() !== name) return;
-      const safe = sanitizeSessionDetail(raw);
-      if (!safe) throw new BadMcpResponse();
-      detailData.set(safe);
-    } catch (e) {
-      if (controller.signal.aborted) return;
-      if (seq !== detailSeq || !active() || id !== current() || detailName() !== name) return;
-      detailError.set(readError(e));
-    } finally {
-      if (seq === detailSeq && active() && id === current() && detailName() === name) detailLoading.set(false);
-    }
-  }
-  function openSessionDetail(name: string) {
-    sessionDetailReturn = scrollPos;
-    detailName.set(name);
-    detailData.set(undefined);
-    detailError.set("");
-    detailLoading.set(false);
-    toolsOpen.set(false);
-    resourcesOpen.set(false);
-    restoreScroll(0);
-    void fetchSessionDetail(name);
-  }
-  function closeSessionDetail() {
-    clearSessionDetail();
-    restoreScroll(sessionDetailReturn);
-  }
+  const activeMarketSource = () => (marketSources().length > 1 ? marketSelectedSource() : "");
 
   async function requestMarket(action: MarketAction) {
     marketController?.abort();
@@ -1064,20 +712,31 @@ export function Mcp() {
     marketError.set("");
     marketRetry.set(null);
     try {
-      const input: { q?: string; cursor?: string } = {};
+      const input: { q?: string; cursor?: string; source?: string } = {};
       if (action.q) input.q = action.q;
       if (action.cursor) input.cursor = action.cursor;
+      const source = action.source ?? activeMarketSource();
+      if (source) input.source = source;
       const raw = await mcpMarketList(input, controller.signal);
       if (controller.signal.aborted) return;
       if (seq !== marketSeq || !active()) return;
       const safe = sanitizeMarketList(raw);
       if (!safe) throw new BadMcpResponse();
       if (action.kind === "more") {
-        marketItems.update((old) => [...old, ...safe.items]);
+        const seen = new Set(marketItems().map((item) => item.name + "@" + item.version));
+        marketItems.update((old) => [
+          ...old,
+          ...safe.items.filter((item) => !seen.has(item.name + "@" + item.version)),
+        ]);
       } else {
         marketItems.set(safe.items);
         marketAppliedQuery.set(action.q);
       }
+      const listed = safe.sources ?? (safe.source
+        ? [{ source: safe.source, ...(safe.sourceAlias ? { sourceAlias: safe.sourceAlias } : {}) }]
+        : []);
+      marketSources.set(listed);
+      marketSelectedSource.set(safe.source);
       marketSource.set(safe.source);
       marketSourceAlias.set(safe.sourceAlias ?? "");
       marketNext.set(safe.nextCursor ?? "");
@@ -1091,11 +750,32 @@ export function Mcp() {
     }
   }
   function submitMarketSearch() {
-    void requestMarket({ kind: "search", q: marketQuery().trim() });
+    const source = activeMarketSource();
+    void requestMarket({ kind: "search", q: marketQuery().trim(), ...(source ? { source } : {}) });
   }
   function loadMarketMore() {
     if (marketLoading() || !marketNext()) return;
-    void requestMarket({ kind: "more", q: marketAppliedQuery(), cursor: marketNext() });
+    const source = activeMarketSource();
+    void requestMarket({
+      kind: "more", q: marketAppliedQuery(), cursor: marketNext(),
+      ...(source ? { source } : {}),
+    });
+  }
+  function selectMarketSource(source: string) {
+    if (!source || source === marketSelectedSource()) return;
+    marketDetailController?.abort();
+    marketDetailSeq++;
+    marketDetailTarget.set(null);
+    marketDetailData.set(undefined);
+    marketDetailError.set("");
+    marketDetailLoading.set(false);
+    confirmInstall.set(false);
+    installAttempted.set(false);
+    marketNext.set("");
+    marketItems.set([]);
+    marketAppliedQuery.set("");
+    marketSelectedSource.set(source);
+    void requestMarket({ kind: "search", q: marketQuery().trim(), source });
   }
   async function fetchMarketDetail(target: MarketDetailTarget) {
     marketDetailController?.abort();
@@ -1105,7 +785,7 @@ export function Mcp() {
     marketDetailLoading.set(true);
     marketDetailError.set("");
     try {
-      const raw = await mcpMarketDetail(target.name, target.version, controller.signal);
+      const raw = await mcpMarketDetail(target.name, target.version, target.source, controller.signal);
       if (controller.signal.aborted) return;
       if (seq !== marketDetailSeq || !active()) return;
       if (marketDetailTarget()?.name !== target.name || marketDetailTarget()?.version !== target.version) return;
@@ -1129,7 +809,8 @@ export function Mcp() {
   }
   function openMarketDetail(item: McpMarketItem) {
     marketDetailReturn = scrollPos;
-    marketDetailTarget.set({ name: item.name, version: item.version });
+    const source = marketSources().length > 1 ? (marketSource() || marketSelectedSource()) : "";
+    marketDetailTarget.set({ name: item.name, version: item.version, ...(source ? { source } : {}) });
     marketDetailData.set(undefined);
     marketDetailError.set("");
     marketDetailLoading.set(false);
@@ -1137,7 +818,7 @@ export function Mcp() {
     installAttempted.set(false);
     confirmInstall.set(false);
     restoreScroll(0);
-    void fetchMarketDetail({ name: item.name, version: item.version });
+    void fetchMarketDetail({ name: item.name, version: item.version, ...(source ? { source } : {}) });
   }
   function closeMarketDetail() {
     marketDetailController?.abort();
@@ -1172,29 +853,21 @@ export function Mcp() {
       confirmInstall.set(false);
       return;
     }
-    const sessionId = current();
     const body = {
       name: d.name,
       version: d.version,
       localName: installName().trim(),
       planTag: d.install.planTag,
-    } as { name: string; version: string; localName: string; planTag: string; sessionId?: string };
-    if (sessionId) body.sessionId = sessionId;
-    void runWrite(() => mcpInstall(body), sessionId, (state) => {
+    };
+    void runWrite(() => mcpInstall(body), (state) => {
       if (state.kind !== "error" || state.code === "mcp_plan_changed") confirmInstall.set(false);
     });
   }
   function confirmUninstallNow() {
     const target = uninstallTarget();
     if (!target || !target.canUninstall || !target.entryTag || isReadOnly() || writeState()?.kind === "pending") return;
-    const sessionId = current();
-    const body = { localName: target.name, entryTag: target.entryTag } as {
-      localName: string;
-      entryTag: string;
-      sessionId?: string;
-    };
-    if (sessionId) body.sessionId = sessionId;
-    void runWrite(() => mcpUninstall(body), sessionId, (state) => {
+    const body = { localName: target.name, entryTag: target.entryTag };
+    void runWrite(() => mcpUninstall(body), (state) => {
       if (state.kind !== "error") {
         clearCheck(target.name);
         uninstallTarget.set(null);
@@ -1260,14 +933,12 @@ export function Mcp() {
   function confirmUpdateNow() {
     const target = updateTarget();
     if (!target || writeState()?.kind === "pending") return;
-    const sessionId = current();
     const body = {
       localName: target.localName,
       version: target.version,
       planTag: target.planTag,
-    } as { localName: string; version: string; planTag: string; sessionId?: string };
-    if (sessionId) body.sessionId = sessionId;
-    void runWrite(() => mcpUpdate(body), sessionId, (state) => {
+    };
+    void runWrite(() => mcpUpdate(body), (state) => {
       if (state.kind === "error") {
         if (state.code === "mcp_plan_changed" || state.code === "mcp_install_method_changed") updateTarget.set(null);
       } else {
@@ -1276,60 +947,8 @@ export function Mcp() {
     });
   }
 
-  async function runStaticDoctor() {
-    doctorController?.abort();
-    const controller = new AbortController();
-    doctorController = controller;
-    const seq = ++doctorSeq;
-    doctorLoading.set(true);
-    doctorError.set("");
-    try {
-      const raw = await mcpDoctor({}, controller.signal);
-      if (controller.signal.aborted) return;
-      if (seq !== doctorSeq || !active()) return;
-      const safe = sanitizeDoctorResult(raw);
-      if (!safe) throw new BadMcpResponse();
-      doctorResult.set(safe);
-    } catch (e) {
-      if (controller.signal.aborted) return;
-      if (seq !== doctorSeq || !active()) return;
-      doctorError.set(readError(e));
-    } finally {
-      if (seq === doctorSeq && active()) doctorLoading.set(false);
-    }
-  }
-  async function runDeepDoctor(localName: string) {
-    if (!localName) return;
-    deepDoctorController?.abort();
-    const controller = new AbortController();
-    deepDoctorController = controller;
-    const seq = ++deepSeq;
-    deepName.set(localName);
-    deepResult.set(undefined);
-    deepError.set("");
-    deepLoading.set(true);
-    try {
-      const raw = await mcpDoctor({ localName, deep: true }, controller.signal);
-      if (controller.signal.aborted) return;
-      if (seq !== deepSeq || !active() || deepName() !== localName) return;
-      const safe = sanitizeDoctorResult(raw);
-      if (!safe) throw new BadMcpResponse();
-      deepResult.set(safe);
-    } catch (e) {
-      if (controller.signal.aborted) return;
-      if (seq !== deepSeq || !active() || deepName() !== localName) return;
-      deepError.set(readError(e));
-    } finally {
-      if (seq === deepSeq && active() && deepName() === localName) deepLoading.set(false);
-    }
-  }
-  function toggleDoctorNode(key: string) {
-    collapsedNodes.update((old) => ({ ...old, [key]: !old[key] }));
-  }
-
   async function runWrite(
     request: () => Promise<McpReceipt>,
-    selectedSession: string,
     onFinished: (state: WriteState) => void,
   ) {
     if (writeState()?.kind === "pending") return;
@@ -1337,7 +956,7 @@ export function Mcp() {
     let state: WriteState;
     try {
       const receipt = await request();
-      state = describeReceipt(receipt, selectedSession);
+      state = describeReceipt(receipt);
     } catch (e) {
       state = writeFailureState(e);
     }
@@ -1347,12 +966,9 @@ export function Mcp() {
       onFinished(state);
     }
     void reloadGlobal(stillActive);
-    if (selectedSession && current() === selectedSession) {
-      void loadSession(selectedSession, stillActive);
-    }
   }
 
-  function chooseTab(next: "installed" | "market" | "doctor") {
+  function chooseTab(next: "installed" | "market") {
     if (next === tab()) return;
     tabOffsets[tab()] = scrollPos;
     tab.set(next);
@@ -1361,27 +977,8 @@ export function Mcp() {
       marketRequested = true;
       void requestMarket({ kind: "first", q: "" });
     }
-    if (next === "doctor" && !doctorRequested) {
-      doctorRequested = true;
-      void runStaticDoctor();
-    }
     restoreScroll(tabOffsets[next]);
   }
-
-  let boundSession: string | undefined;
-  effect(() => {
-    const id = current();
-    if (boundSession === undefined) {
-      boundSession = id;
-      if (id) void loadSession(id);
-      return;
-    }
-    if (id === boundSession) return;
-    boundSession = id;
-    clearSessionData();
-    clearSessionDetail();
-    if (id) void loadSession(id);
-  });
 
   void reloadGlobal();
 
@@ -1390,7 +987,6 @@ export function Mcp() {
       <View style={{ ...row, gap: 6, paddingHorizontal: 8, paddingBottom: 6 }}>
         <TabButton label="Installed" selected={tab() === "installed"} on={() => chooseTab("installed")} />
         <TabButton label="Market" selected={tab() === "market"} on={() => chooseTab("market")} />
-        <TabButton label="Doctor" selected={tab() === "doctor"} on={() => chooseTab("doctor")} />
       </View>
       <If when={writeState()}>{(state) => <WriteStatusCard state={state()} />}</If>
       <Scroll
@@ -1402,7 +998,7 @@ export function Mcp() {
         <If when={tab() === "installed"}>
           <View>
             <View style={{ ...row, paddingLeft: 12, paddingRight: 8, marginTop: 10, gap: 8 }}>
-              <Text style={{ flex: 1, fontSize: 12, fontWeight: 500, color: muted }}>已保存到此 Mini</Text>
+              <Text style={{ flex: 1, fontSize: 12, fontWeight: 500, color: muted }}>Peri 全局配置</Text>
               <Btn
                 name="刷新已保存"
                 label="刷新"
@@ -1426,7 +1022,7 @@ export function Mcp() {
               {(g) => (
                 <View>
                   <If when={!g().writable}>
-                    <Explain>当前 Mini 的全局配置为只读（例如注入模式），不能在此安装或卸载 MCP 服务。</Explain>
+                    <Explain>全局配置由环境注入或文件不可写，当前只能查看，不能在此安装、卸载或更新 MCP 服务。</Explain>
                   </If>
                   <If when={g().servers.length === 0}>
                     <Empty
@@ -1552,34 +1148,6 @@ export function Mcp() {
                                             更新信息不完整，请重新检查更新。
                                           </Text>
                                         </If>
-                                        <If when={updateTarget()?.localName === s().name}>
-                                          <View style={{ gap: 4, paddingTop: 6 }}>
-                                            <Explain>
-                                              {"将更新全局配置中的「" + s().name + "」到版本 " +
-                                                (updateTarget()?.version ?? "") +
-                                                "。影响新装配和后续会话；仅当前在线且选中的会话可能热应用，其他会话不会轮询、不会自动重启或新开；保留本地策略/配置由 Mini 合并。nsh 只提交受控计划，不会执行命令或 npm；npm/stdio 包以本机用户权限运行，请确认来源可信；不会写入 headers/env/凭据。关闭面板不会撤回已提交的写入。"}
-                                            </Explain>
-                                            <If when={updateTarget()?.plan}>
-                                              {(plan) => (
-                                                <View>
-                                                  <PlanDetails plan={plan()} warnings={updateTarget()?.warnings} />
-                                                  <PlanNotice />
-                                                </View>
-                                              )}
-                                            </If>
-                                            <Primary
-                                              label={writeState()?.kind === "pending" ? "提交中" : "确认更新"}
-                                              disabled={writeState()?.kind === "pending" || !g().writable}
-                                              on={confirmUpdateNow}
-                                            />
-                                            <Action
-                                              label="取消更新"
-                                              icon="x"
-                                              disabled={writeState()?.kind === "pending"}
-                                              on={() => updateTarget.set(null)}
-                                            />
-                                          </View>
-                                        </If>
                                       </View>
                                     </If>
                                   </View>
@@ -1588,6 +1156,34 @@ export function Mcp() {
                             </View>
                           )}
                         </If>
+                          <If when={updateTarget()?.localName === s().name}>
+                            <View style={{ gap: 4, paddingTop: 6 }}>
+                              <Explain>
+                                {"将更新全局配置中的「" + s().name + "」到版本 " +
+                                  (updateTarget()?.version ?? "") +
+                                  "。仅写入 Peri 全局配置，影响新的宿主装配；当前活跃会话不会热更新，不会自动重启；更新时保留本地策略、未知字段及已有 env/headers。nsh 只写配置，不会执行命令或 npm；npm/stdio 包以本机用户权限运行，请确认来源可信；不会新增 headers/env/凭据。关闭面板不会撤回已提交的写入。"}
+                              </Explain>
+                              <If when={updateTarget()?.plan}>
+                                {(plan) => (
+                                  <View>
+                                    <PlanDetails plan={plan()} warnings={updateTarget()?.warnings} />
+                                    <PlanNotice />
+                                  </View>
+                                )}
+                              </If>
+                              <Primary
+                                label={writeState()?.kind === "pending" ? "提交中" : "确认更新"}
+                                disabled={writeState()?.kind === "pending" || !g().writable}
+                                on={confirmUpdateNow}
+                              />
+                              <Action
+                                label="取消更新"
+                                icon="x"
+                                disabled={writeState()?.kind === "pending"}
+                                on={() => updateTarget.set(null)}
+                              />
+                            </View>
+                          </If>
                         <If when={!s().canUninstall || !s().entryTag}>
                           <Text style={{ fontSize: 12, lineHeight: 18, color: muted }}>
                             {s().registry
@@ -1611,8 +1207,8 @@ export function Mcp() {
                         <If when={uninstallTarget()?.name === s().name}>
                           <View style={{ gap: 4, paddingTop: 4 }}>
                             <Explain>
-                              {"将从本机 Mini 的全局配置移除「" + s().name +
-                                "」。影响所有新装配的会话和后续会话；已打开的会话不保证立即变化，不会自动重启，也不会向其他会话扇出。仅限 Mini 投影的受控安装计划（仅无需凭据的公网 HTTPS Streamable HTTP 或 npm/stdio）；不会写入 headers/env/凭据，也不会处理手工或内置条目。"}
+                              {"将从 Peri 全局配置移除「" + s().name +
+                                "」。仅影响新的宿主装配；当前活跃会话不会热更新，不会自动重启。仅限 Registry 管理的受控安装条目（无凭据的公网 HTTPS Streamable HTTP 或 npm/stdio）；不会修改本地 env/headers，也不会处理手工或内置条目。"}
                             </Explain>
                             <Primary
                               label={writeState()?.kind === "pending" ? "提交中" : "确认卸载"}
@@ -1635,216 +1231,12 @@ export function Mcp() {
               )}
             </If>
             <Rule />
-            <View style={{ ...row, paddingLeft: 12, paddingRight: 8, marginTop: 12, gap: 8 }}>
-              <Text style={{ flex: 1, fontSize: 12, fontWeight: 500, color: muted }}>当前会话</Text>
-              <If when={current()}>
-                <Btn
-                  name="刷新当前会话"
-                  label="刷新"
-                  icon="refresh-cw"
-                  size={14}
-                  font={12}
-                  height={44}
-                  style={{ paddingHorizontal: 8 }}
-                  disabled={sessionLoading()}
-                  click={() => { const id = current(); if (id) void loadSession(id); }}
-                />
-              </If>
+            <View style={{ paddingLeft: 12, paddingRight: 8, marginTop: 12, gap: 4 }}>
+              <Text style={{ fontSize: 12, fontWeight: 500, color: muted }}>当前会话</Text>
+              <Explain>
+                当前版本不提供会话内 MCP 视图：无法查看在线工具、连接状态或热应用。这里只能查看和管理 Peri 全局持久配置，写入会在新的宿主装配时生效。
+              </Explain>
             </View>
-            <If when={!current()}>
-              <Explain>未选择会话。打开一个会话后可查看其 MCP 服务；已保存配置与 Market 仍可使用。</Explain>
-            </If>
-            <If when={current()}>
-              <If when={detailName()}>
-                <View>
-                  <View style={{ ...row, gap: 8, paddingHorizontal: 8, paddingTop: 4 }}>
-                    <Btn name="返回会话列表" label="返回" icon="chevron-left" height={44} click={closeSessionDetail} />
-                    <Text style={{ flex: 1, fontSize: 15, fontWeight: 600, color: ink }}>{detailName()}</Text>
-                  </View>
-                  <If when={detailLoading()}>
-                    <Explain>正在读取服务详情…</Explain>
-                  </If>
-                  <If when={detailError()}>
-                    <ErrorNote text={detailError()} />
-                    <RetryBtn name="重试读取详情" on={() => void fetchSessionDetail(detailName())} />
-                  </If>
-                  <If when={detailData()}>
-                    {(d) => (
-                      <View style={{ gap: 2 }}>
-                        <Info label="状态" value={d().server.status} />
-                        <Info label="传输" value={d().server.transport ?? "未知"} />
-                        <If when={d().server.version}>
-                          <Info label="版本" value={d().server.version || ""} />
-                        </If>
-                        <If when={d().server.toolCount !== undefined}>
-                          <Info label="工具数量" value={String(d().server.toolCount ?? 0)} />
-                        </If>
-                        <If when={d().server.resourceCount !== undefined}>
-                          <Info label="资源数量" value={String(d().server.resourceCount ?? 0)} />
-                        </If>
-                        <If when={d().server.disabled}>
-                          <Info label="禁用状态" value="已禁用" />
-                        </If>
-                        <If when={d().server.protocolVersion}>
-                          <Info label="协议版本" value={d().server.protocolVersion || ""} />
-                        </If>
-                        <If when={d().server.connectedAt}>
-                          <Info label="连接时间" value={d().server.connectedAt || ""} />
-                        </If>
-                        <If when={d().server.cached !== undefined}>
-                          <Info label="缓存" value={d().server.cached ? "已缓存" : "未缓存"} />
-                        </If>
-                        <If when={d().server.endpoint}>
-                          <Info label="端点" value={d().server.endpoint || ""} />
-                        </If>
-                        <If when={d().server.registry}>
-                          {(reg) => (
-                            <Info
-                              label="Registry"
-                              value={(reg().sourceAlias ?? reg().source) + " / " + reg().name + " · " + reg().version}
-                            />
-                          )}
-                        </If>
-                        <If when={d().server.error}>
-                          <Info label="错误摘要" value={d().server.error || ""} />
-                        </If>
-                        <Rule />
-                        <If when={(d().server.tools?.length ?? 0) > 0 || !!d().server.toolsTruncated}>
-                          <View>
-                            <Btn
-                              name="工具"
-                              label={"工具 (" + (d().server.tools?.length ?? 0) + ")" +
-                                (d().server.toolsTruncated ? " · 已截断" : "")}
-                              icon={toolsOpen() ? "chevron-up" : "chevron-down"}
-                              height={44}
-                              click={() => toolsOpen.update((v) => !v)}
-                            />
-                            <If when={d().server.toolsTruncated}>
-                              <Explain>工具列表已截断，仅显示部分条目。</Explain>
-                            </If>
-                            <If when={toolsOpen()}>
-                              <Each of={d().server.tools ?? []} key={(t, i) => t.name + ":" + i}>
-                                {(t) => (
-                                  <View style={{ paddingHorizontal: 12, paddingVertical: 4, gap: 2 }}>
-                                    <Text style={{ fontSize: 14, color: ink, userSelect: "text" }}>{t().name}</Text>
-                                    <If when={t().description}>
-                                      <Text style={{ fontSize: 13, lineHeight: 20, color: gray, userSelect: "text" }}>
-                                        {t().description || ""}
-                                      </Text>
-                                    </If>
-                                  </View>
-                                )}
-                              </Each>
-                              <If when={(d().server.tools?.length ?? 0) === 0}>
-                                <Explain>没有可显示的工具。</Explain>
-                              </If>
-                            </If>
-                          </View>
-                        </If>
-                        <If when={(d().server.resources?.length ?? 0) > 0 || !!d().server.resourcesTruncated}>
-                          <View>
-                            <Btn
-                              name="资源"
-                              label={"资源 (" + (d().server.resources?.length ?? 0) + ")" +
-                                (d().server.resourcesTruncated ? " · 已截断" : "")}
-                              icon={resourcesOpen() ? "chevron-up" : "chevron-down"}
-                              height={44}
-                              click={() => resourcesOpen.update((v) => !v)}
-                            />
-                            <If when={d().server.resourcesTruncated}>
-                              <Explain>资源列表已截断，仅显示部分条目。</Explain>
-                            </If>
-                            <If when={resourcesOpen()}>
-                              <Each of={d().server.resources ?? []} key={(r, i) => (r.name || "resource") + ":" + i}>
-                                {(r) => (
-                                  <View style={{ paddingHorizontal: 12, paddingVertical: 4, gap: 2 }}>
-                                    <If when={r().name}>
-                                      <Text style={{ fontSize: 14, color: ink, userSelect: "text" }}>{r().name || ""}</Text>
-                                    </If>
-                                    <If when={r().description}>
-                                      <Text style={{ fontSize: 13, lineHeight: 20, color: gray, userSelect: "text" }}>
-                                        {r().description || ""}
-                                      </Text>
-                                    </If>
-                                  </View>
-                                )}
-                              </Each>
-                              <If when={(d().server.resources?.length ?? 0) === 0}>
-                                <Explain>没有可显示的资源。</Explain>
-                              </If>
-                            </If>
-                          </View>
-                        </If>
-                      </View>
-                    )}
-                  </If>
-                </View>
-              </If>
-              <If when={!detailName()}>
-                <View>
-                  <If when={sessionLoading() && !sessionList()}>
-                    <Explain>正在读取当前会话的 MCP 服务…</Explain>
-                  </If>
-                  <If when={sessionError()}>
-                    <ErrorNote text={sessionError()} />
-                    <RetryBtn
-                      name="重试读取当前会话"
-                      on={() => { const id = current(); if (id) void loadSession(id); }}
-                    />
-                  </If>
-                  <If when={sessionList()}>
-                    {(list) => (
-                      <View>
-                        <If when={list().truncated}>
-                          <Explain>当前会话的 MCP 服务列表已截断，仅显示部分条目。</Explain>
-                        </If>
-                        <If when={list().servers.length === 0 && !sessionError()}>
-                          <Empty
-                            icon="plug"
-                            title="当前会话没有 MCP 服务"
-                            detail="会话尚未连接任何 MCP 服务，或仍在初始化。"
-                          />
-                        </If>
-                        <Each of={list().servers} key={(s) => s.name}>
-                          {(s) => (
-                            <View
-                              role="button"
-                              accessibilityLabel={s().name}
-                              onPress={() => openSessionDetail(s().name)}
-                              class={hover}
-                              style={{
-                                marginHorizontal: 4,
-                                marginVertical: 1,
-                                paddingHorizontal: 12,
-                                paddingVertical: 10,
-                                minHeight: 46,
-                                borderRadius: 10,
-                                gap: 3,
-                              }}
-                            >
-                              <Text style={{ fontSize: 15, lineHeight: 21, color: ink, fontWeight: 500 }}>
-                                {s().name}
-                              </Text>
-                              <Text style={{ fontSize: 13, lineHeight: 20, color: gray, userSelect: "text" }}>
-                                {sessionSummaryLine(s())}
-                              </Text>
-                              <If when={s().error}>
-                                <Text style={{ fontSize: 13, lineHeight: 20, color: danger, userSelect: "text" }}>
-                                  {"错误摘要：" + (s().error || "")}
-                                </Text>
-                              </If>
-                            </View>
-                          )}
-                        </Each>
-                        <If when={sessionLoading() && !!sessionList()}>
-                          <Explain>正在刷新当前会话…</Explain>
-                        </If>
-                      </View>
-                    )}
-                  </If>
-                </View>
-              </If>
-            </If>
           </View>
         </If>
 
@@ -1914,7 +1306,7 @@ export function Mcp() {
                               />
                               <Explain>
                                 本机名称仅允许字母、数字、下划线或连字符（A–Z、a–z、0–9、_、-），不能为空，也不能使用
-                                Peri 保留名（如 peri、workspace 等）；不限制长度。
+                                Peri 保留名（如 peri、workspace 等）；最多 4096 个字符。
                               </Explain>
                               <If when={!d().install.suggestedName}>
                                 <Explain>详情缺少建议本机名称（suggestedName），请返回后重新打开详情。</Explain>
@@ -1937,11 +1329,11 @@ export function Mcp() {
                               <Explain>
                                 {"将把「" + d().name + "」版本 " + d().version + " 安装为全局配置中的「" +
                                   installName().trim() +
-                                  "」。将写入此 Mini 的全局配置，影响新装配和后续会话；当前在线且选中的会话可能热应用，其他会话不会轮询、不会自动重启或自动新开；关闭面板不会撤回已提交的写入。"}
+                                  "」。仅写入 Peri 全局配置，影响新的宿主装配；当前活跃会话不会热更新，不会自动重启；关闭面板不会撤回已提交的写入。"}
                               </Explain>
                               <Explain>
-                                nsh 不会执行命令或 npm；由 Mini 处理安装与运行。安装 npm/stdio 包将以本机用户权限运行，请确认来源可信；不会写入
-                                headers/env/凭据。仅展示 Mini 投影的受控安装计划（仅无需凭据的公网 HTTPS Streamable HTTP 或
+                                nsh 不会执行命令或 npm；安装配置只写入 Peri 全局 settings，由 Peri 宿主在以后装配时运行。安装 npm/stdio 包将以本机用户权限运行，请确认来源可信；首版不接受需要认证输入的候选，也不会写入
+                                headers/env/凭据。仅展示受控安装计划（仅无需凭据的公网 HTTPS Streamable HTTP 或
                                 npm/stdio）。
                               </Explain>
                               <If when={detailPlan(d().install)}>
@@ -1972,7 +1364,7 @@ export function Mcp() {
                         <Primary label="安装" disabled on={() => {}} />
                       </If>
                       <If when={d().install.allowed && isReadOnly()}>
-                        <Explain>此 Mini 的全局配置为只读，不能安装 MCP 服务。</Explain>
+                        <Explain>全局配置由环境注入或文件不可写，不能安装 MCP 服务。</Explain>
                         <Primary label="安装" disabled on={() => {}} />
                       </If>
                     </View>
@@ -2008,8 +1400,28 @@ export function Mcp() {
                   />
                 </View>
                 <Explain>
-                  非空搜索至少需要 3 个字符；留空提交可浏览全部服务。Market 内容来自 Mini 投影，nsh 不直连 Registry。
+                  非空搜索至少需要 3 个字符；留空提交可浏览全部服务。Market 内容由 nsh 后端直接读取已配置的 Peri Registry；安装配置写入 Peri 全局 settings，由 Peri 宿主在以后装配时运行服务。
                 </Explain>
+                <If when={marketSources().length > 1}>
+                  <View style={{ ...row, gap: 6, paddingHorizontal: 8, paddingBottom: 4, flexWrap: "wrap" }}>
+                    <Each of={marketSources()} key={(item) => item.source}>
+                      {(item) => (
+                        <Btn
+                          name={"切换 Market 来源 " + (item().sourceAlias ?? item().source)}
+                          label={item().sourceAlias ?? item().source}
+                          icon={marketSelectedSource() === item().source ? "check" : "globe"}
+                          height={44}
+                          style={{
+                            borderWidth: 1,
+                            borderColor: line,
+                            backgroundColor: marketSelectedSource() === item().source ? rail : paper,
+                          }}
+                          click={() => selectMarketSource(item().source)}
+                        />
+                      )}
+                    </Each>
+                  </View>
+                </If>
                 <If when={marketSourceLabel(marketSourceAlias(), marketSource())}>
                   <Explain>{"Market 来源：" + marketSourceLabel(marketSourceAlias(), marketSource())}</Explain>
                 </If>
@@ -2087,89 +1499,6 @@ export function Mcp() {
                   />
                 </If>
               </View>
-            </If>
-          </View>
-        </If>
-
-        <If when={tab() === "doctor"}>
-          <View>
-            <Section title="静态诊断" />
-            <View style={{ ...row, gap: 8, paddingHorizontal: 8, paddingBottom: 4 }}>
-              <Btn
-                name="运行静态诊断"
-                label={doctorResult() ? "重新检查" : "运行静态诊断"}
-                icon="refresh-cw"
-                height={44}
-                style={{ borderWidth: 1, borderColor: line, backgroundColor: paper }}
-                disabled={doctorLoading()}
-                click={() => void runStaticDoctor()}
-              />
-            </View>
-            <If when={doctorLoading()}>
-              <Explain>正在运行静态诊断…</Explain>
-            </If>
-            <If when={doctorError()}>
-              <ErrorNote text={doctorError()} />
-              <RetryBtn name="重试运行静态诊断" on={() => void runStaticDoctor()} />
-            </If>
-            <If when={doctorResult()}>
-              {(report) => <DoctorReport result={report()} collapsed={collapsedNodes} toggle={toggleDoctorNode} />}
-            </If>
-            <Rule />
-            <Section title="深度诊断" />
-            <Explain>
-              深度诊断可能主动连接或探测所选服务器，仅针对单个已保存的本机实例；不会自动运行，需要你选择实例后触发。
-            </Explain>
-            <If when={globalData()}>
-              {(g) => (
-                <View>
-                  <If when={g().servers.length === 0}>
-                    <Explain>已保存列表中还没有可深度诊断的实例。</Explain>
-                  </If>
-                  <Each of={g().servers} key={(s) => s.name}>
-                    {(s) => (
-                      <View style={{ ...row, gap: 8, marginHorizontal: 6, marginVertical: 1, paddingHorizontal: 6, minHeight: 48 }}>
-                        <Text style={{ flex: 1, fontSize: 14, color: ink }}>{s().name}</Text>
-                        <Btn
-                          name={"深度诊断 " + s().name}
-                          label="深度诊断"
-                          icon="shield-check"
-                          height={44}
-                          style={{ borderWidth: 1, borderColor: line, backgroundColor: paper }}
-                          disabled={deepLoading() && deepName() === s().name}
-                          click={() => void runDeepDoctor(s().name)}
-                        />
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              )}
-            </If>
-            <If when={!globalData()}>
-              <If when={globalLoading()}>
-                <Explain>正在读取已保存的服务以选择深度诊断实例…</Explain>
-              </If>
-              <If when={globalError()}>
-                <ErrorNote text={globalError()} />
-                <RetryBtn name="重试读取已保存" on={() => void reloadGlobal()} />
-              </If>
-            </If>
-            <If when={deepName()}>
-              <Rule />
-              <Section title={"深度诊断结果 · " + deepName()} />
-              <If when={deepLoading()}>
-                <Explain>{"正在深度诊断 " + deepName() + "…"}</Explain>
-              </If>
-              <If when={deepError()}>
-                <ErrorNote text={deepError()} />
-                <RetryBtn
-                  name="重试深度诊断"
-                  on={() => { const name = deepName(); if (name) void runDeepDoctor(name); }}
-                />
-              </If>
-              <If when={deepResult()}>
-                {(report) => <DoctorReport result={report()} collapsed={collapsedNodes} toggle={toggleDoctorNode} />}
-              </If>
             </If>
           </View>
         </If>

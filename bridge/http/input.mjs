@@ -1,6 +1,10 @@
 import { timingSafeEqual } from 'node:crypto'
 import { fitsInput } from '../../shared/input-size.mjs'
 import { mcpLocalNameProblem } from '../../shared/mcp-name.mjs'
+import {
+  MCP_CURSOR_MAX, MCP_LOCAL_NAME_MAX, MCP_NAME_MAX, MCP_QUERY_MAX, MCP_SOURCE_MAX, MCP_TAG_MAX,
+  MCP_VERSION_MAX,
+} from '../../shared/mcp-limits.mjs'
 import { cleanWorkspace } from '../../shared/workspace.mjs'
 import { HttpError } from '../errors.mjs'
 
@@ -97,8 +101,8 @@ const schemas = new Map([
   ['workspace', []],
   ['workspace/save', ['baseRevision', 'workspace']],
   ['mcp', ['sessionId', 'serverName']],
-  ['mcp/market/list', ['q', 'cursor']],
-  ['mcp/market/detail', ['name', 'version']],
+  ['mcp/market/list', ['q', 'cursor', 'source']],
+  ['mcp/market/detail', ['name', 'version', 'source']],
   ['mcp/check', ['localName']],
   ['mcp/doctor', ['localName', 'deep']],
   ['mcp/install', ['name', 'version', 'localName', 'planTag', 'sessionId']],
@@ -130,6 +134,7 @@ function mcpString(value, key, max, { allowEmpty = false, noWhitespace = false }
 }
 
 function mcpLocalName(value) {
+  if (typeof value === 'string' && value.length > MCP_LOCAL_NAME_MAX) invalidMcp('请检查 localName')
   const problem = mcpLocalNameProblem(value)
   if (problem === 'reserved') invalidMcp('本机名称不能使用 Peri 保留名')
   if (problem) invalidMcp('请检查 localName')
@@ -154,18 +159,20 @@ function validateMcp(method, body) {
   switch (method) {
     case 'mcp':
       if ('serverName' in body) {
-        mcpString(body.serverName, 'serverName', 256)
+        mcpString(body.serverName, 'serverName', MCP_NAME_MAX)
         if (!('sessionId' in body)) invalidMcp('指定 MCP 服务时需要提供会话标识')
       }
       break
     case 'mcp/market/list':
-      if ('q' in body) mcpString(body.q, 'q', 256, { allowEmpty: true })
-      if ('cursor' in body) mcpString(body.cursor, 'cursor', 8192)
+      if ('q' in body) mcpString(body.q, 'q', MCP_QUERY_MAX, { allowEmpty: true })
+      if ('cursor' in body) mcpString(body.cursor, 'cursor', MCP_CURSOR_MAX)
+      if ('source' in body) mcpString(body.source, 'source', MCP_SOURCE_MAX)
       break
     case 'mcp/market/detail':
-      mcpString(body.name, 'name', 256)
-      mcpString(body.version, 'version', 128, { noWhitespace: true })
+      mcpString(body.name, 'name', MCP_NAME_MAX)
+      mcpString(body.version, 'version', MCP_VERSION_MAX, { noWhitespace: true })
       if (body.version.toLowerCase() === 'latest') invalidMcp('请提供精确版本号，不支持 latest')
+      if ('source' in body) mcpString(body.source, 'source', MCP_SOURCE_MAX)
       break
     case 'mcp/check':
       if ('localName' in body) mcpLocalName(body.localName)
@@ -178,21 +185,21 @@ function validateMcp(method, body) {
       }
       break
     case 'mcp/install':
-      mcpString(body.name, 'name', 256)
-      mcpString(body.version, 'version', 128, { noWhitespace: true })
+      mcpString(body.name, 'name', MCP_NAME_MAX)
+      mcpString(body.version, 'version', MCP_VERSION_MAX, { noWhitespace: true })
       if (body.version.toLowerCase() === 'latest') invalidMcp('请提供精确版本号，不支持 latest')
       mcpLocalName(body.localName)
-      mcpString(body.planTag, 'planTag', 512)
+      mcpString(body.planTag, 'planTag', MCP_TAG_MAX)
       break
     case 'mcp/uninstall':
       mcpLocalName(body.localName)
-      mcpString(body.entryTag, 'entryTag', 512)
+      mcpString(body.entryTag, 'entryTag', MCP_TAG_MAX)
       break
     case 'mcp/update':
       mcpLocalName(body.localName)
-      mcpString(body.version, 'version', 128, { noWhitespace: true })
+      mcpString(body.version, 'version', MCP_VERSION_MAX, { noWhitespace: true })
       if (body.version.toLowerCase() === 'latest') invalidMcp('请提供精确版本号，不支持 latest')
-      mcpString(body.planTag, 'planTag', 512)
+      mcpString(body.planTag, 'planTag', MCP_TAG_MAX)
       break
   }
 }

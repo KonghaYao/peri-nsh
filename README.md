@@ -69,20 +69,19 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 
 ### MCP 管理
 
-MCP 管理面板由 Sidebar 的 plug 入口、「更多」中的「MCP 管理」和 `/mcp` 打开，无会话时也可使用。面板包含「Installed（默认）」「Market」「Doctor」三个页签；默认只读取已保存到此 Mini 的全局配置和当前会话的只读视图，不预取 Market 或 Doctor，也不轮询。全局区域与当前会话区域各自加载、报错和重试，互不阻塞；当前会话错误（不在线、不归属当前工作区、会话不支持、旧 Mini 不支持、离线等）会显示明确提示，不会伪装成空列表。展示、展开或查看详情只展示白名单字段，不渲染 headers、env、凭据、未知原始字段或原始 JSON。
+MCP 管理面板由 Sidebar 的 plug 入口、「更多」中的「MCP 管理」和 `/mcp` 打开，无会话时也可使用。面板包含「Installed（默认）」「Market」两个页签；默认只读取 Peri 全局持久配置，不预取 Market，也不轮询。所有 MCP 读写由 nsh 的 Node 后端直接完成：读取/原子写入 Peri 全局 settings 中 `mcpServers`（兼容嵌套/顶层/Dual 布局并在首次写入时迁移顶层布局），并直接访问本机 settings 配置的 Peri Registry（默认 `peri-market` / `https://mcp-market.netlify.app`）；Mini 只负责聊天与历史，不参与 MCP。展示、展开或查看详情只展示白名单字段，不渲染 headers、env、凭据、未知原始字段或原始 JSON。
 
-- **已保存到此 Mini（Installed）**：展示名称、传输、启用/禁用状态、Registry 来源别名（`sourceAlias`，缺失时回退 `source`）、版本、本机名与可卸载项。`writable=false`（例如注入配置）时显示只读提示并禁用安装/卸载。卸载前需确认，并明确这是全局配置变更：影响新装配和后续会话，已打开的会话不保证立即变化，不会自动重启或向其他会话扇出；手工配置或内置项不能在此卸载。
-- **当前会话**：按当前选中的会话读取在线 MCP 摘要与详情（状态、传输、版本、计数、协议版本、端点、错误摘要），工具与资源可折叠并标记截断；返回列表保留状态与滚动位置。
-- **Market**：只有进入 Market 页签才首次联网，展示来源别名（默认由 Mini 投影为 `peri-market`，官方部署为 Peri MCP Market，地址 `https://mcp-market.netlify.app`；nsh 不硬编码其他 Registry，也不允许输入 Registry URL）、标题/名称、描述、版本与状态（`deprecated` 显示警告）。支持搜索（非空搜索至少 3 个字符，短搜索错误可重试；分页游标失效与短搜索错误分别提示）、原样回传游标的分页加载和按精确 `name + version` 的详情请求；搜索、翻页、详情失败均可重试并保留已有列表，返回保留搜索词与列表。已安装徽标按全局规范化 `(source, registry.name)` 匹配 Market `(source, name)`，显示已安装版本与本机名，不根据会话连接态推断。
-- **安装计划与写入**：Market 详情展示安全安装计划（`kind`、`transport`、`targetDisplay`、`registryType`、`registryBaseUrl`、`identifier`、`version`、`runtimeHint`、`warnings`）。可安装候选包括无需凭据的公网 HTTPS Streamable HTTP 与 npm/stdio 包；计划中的 URL userinfo/query/fragment 会脱敏，且拒绝明文 `http://`、带凭据/查询的 URL、不支持的 transport（不含 SSE）与计划/顶层字段不一致；nsh 只展示 Mini 投影的计划并提交受控写入，不执行命令或 npm，不直连 Registry，不直接读写本地 settings 文件，也不调用 CLI；不会写入 headers、env 或凭据。npm/stdio 包由 Mini 安装和运行，将以本机用户权限运行，需要用户确认来源可信。本机名称遵循 Peri 配置权威规则（非空、ASCII 字母数字/下划线/连字符、无长度上限、不能使用 `peri`/`workspace` 等保留名）。缺 `suggestedName`/`planTag` 或 `allowed=false` 时禁用安装并说明原因。安装/更新先进入确认步骤，明确全局影响、仅当前选中的在线会话可能热应用、其他会话不轮询也不自动新开。提交中防重复，写结果区分「提交中」「已保存」「部分失败」「提交未确认」：写后重读全局配置，并仅在提交时选中的会话仍为当前会话时重读该会话；结果未知（504/超时/网络）时停止自动重试并提示先核对配置。关闭弹窗不会中止已发送写入，也不代表撤回。
-- **检查更新与更新**：Registry 受管的全局条目可检查更新，显示已是最新版本（含同版本安装声明变化提示）、可更新版本与安全更新计划，或不可用原因；`installMethodChanged:true` 时禁用/隐藏直接更新按钮并提示先卸载后重新安装。更新需确认并调用受控更新写入。`mcp_plan_changed` 提示重新检查，`mcp_install_method_changed` 提示需先卸载后重新安装；未知写入结果不盲目重试。
-- **Doctor**：进入 Doctor 页签才首次运行静态诊断，可手动重新检查，不自动深度探测，不写配置。报告按服务器根节点展示诊断树，含中文状态（通过/警告/失败/未知/跳过）、阻塞标识、范围、传输、消息、修复建议、观测时间与可折叠子节点。深度诊断仅允许选定单个已保存的本机实例，明确提示可能主动连接或探测所选服务器，请求必须带 `localName`；结果区分静态与深度模式。错误可重试且不伪装空报告，长文本换行，交互项满足触控尺寸。
+- **Peri 全局配置（Installed）**：展示名称、传输、启用/禁用状态、Registry 来源别名（`sourceAlias`，缺失时回退 `source`）、版本、本机名与可卸载项。`writable=false`（环境注入或文件不可写）时显示只读提示并禁用安装/卸载/更新；写请求返回 `403 mcp_config_read_only`。卸载需确认，仅限 Registry 管理的受控条目，保留空映射，不处理手工/内置项；写入只影响新的宿主装配，当前活跃会话不会热更新，不会自动重启。
+- **当前会话**：明确显示不可用说明——当前版本不提供会话内 MCP 视图，无法查看在线工具、连接状态或热应用；这里只管理全局持久配置。面板不请求会话 MCP 接口，旧客户端带 `sessionId` 的读取会收到 `403 mcp_session_unsupported`，写入仍提交但回执固定为 `runtime.status="skipped"`。
+- **Market**：进入页签才加载，展示来源别名/地址、标题/名称、描述、版本与状态（`deprecated` 显示警告）。支持搜索（非空至少 3 个 Unicode 字符，短搜索错误可重试）、短游标分页和精确 `name + version` 详情；多来源配置显示选择器且切换时清空游标与详情，单来源不增加控件。已安装徽标按规范化 `(source, registry.name)` 匹配；URL 只来自本机配置，不能输入任意 Registry URL。
+- **安装计划与写入**：Market 详情展示安全安装计划（`kind`、`transport`、`targetDisplay`、`registryType`、`registryBaseUrl`、`identifier`、`version`、`runtimeHint`、`warnings`）。可安装候选为无需凭据的公网 HTTPS Streamable HTTP（或真实回环 HTTP）与严格 npm/stdio 包；拒绝明文公网 HTTP、userinfo/query/fragment、不支持的 transport、非精确版本、需要必需 env/secret/header 输入的候选。nsh 只写全局 settings，不执行命令或 npm，不接收请求中的配置/来源/命令，也不会写入 headers、env 或凭据；npm/stdio 包由 Peri 宿主在以后装配时以本机用户权限运行。本机名称规则与后端一致（非空、ASCII 字母数字/下划线/连字符、最多 4096 字符、拒绝 `peri`/`workspace` 等保留名；前后端共用上限常量，不预先截断名称/版本/标签/游标）。安装/更新先确认，文案明确仅写入 Peri 全局配置、当前活跃会话不会热更新；写回执如实显示 `skipped`，不显示“已应用”或“当前会话已连接”。提交中防重复，写后重读全局；结果未知（504/超时/网络）不自动重试并提示先核对配置。关闭弹窗不会中止已发送写入，也不代表撤回。
+- **检查更新与更新**：Registry 受管条目可检查更新，显示最新（含同版本安装指纹变化）、可更新版本与计划或不可用原因；`installMethodChanged:true` 时隐藏更新按钮并提示先卸载后重新安装。更新需确认并提交受审阅计划；保留本地策略、未知字段与已有 env/headers；安装方式变化返回 `409 mcp_install_method_changed`，配置被其他窗口修改返回 `409 mcp_config_conflict`，计划失效返回 `409 mcp_plan_changed`。
 
-MCP 管理不包含 Registry 源编辑、OAuth 授权流程、会话级 stop/restart、重启或停止 Mini、Doctor 修复执行或任意扩展字段渲染。**契约状态**：真实 Mini 的 `/v1/peri/mcp` 路由尚未实现；Market、`check`、`update`、`doctor` 属于拟议契约扩展，当前界面仅以 Mock/fixture 验证，不应视为已在真实 Mini 上可用。
+MCP 管理不包含 Registry 源编辑、OAuth/凭据管理、执行/修复、会话在线 MCP 或热应用、重启/停止 Mini 或任意扩展字段渲染。nsh 与官方 Peri 同时写 settings 时因无法共享跨进程文件锁，仍存在“比较与 rename”之间的极短竞态窗口，详见 [本机服务说明](bridge/README.md)；写入失败不自动备份或回滚已提交配置。
 
 ### 能力边界
 
-当前以会话主流程为范围。模型接收文本，图片输入会明确报错。聊天工具卡展示已调用的工具与服务声明的 MCP；MCP 管理面板只提供上述受控的全局配置查看、安装/卸载/更新与诊断，不承担任意插件管理、凭据管理、Registry 源编辑或完整配置中心职责。没有将终端专用按键、子 Agent 管理、工作流控制、GenUI、Mermaid 图形渲染和主题切换移植成完整面板。思考力度、会话内切换模型等缺少当前 Mini 契约支持的设置不提供虚假入口。每个本机服务同时读取一个前台回合，生成中可浏览已存在的会话。
+当前以会话主流程为范围。模型接收文本，图片输入会明确报错。聊天工具卡展示已调用的工具与服务声明的 MCP；MCP 管理面板只提供上述受控的全局配置查看、安装/卸载/更新，不承担任意插件管理、凭据管理、Registry 源编辑或完整配置中心职责。没有将终端专用按键、子 Agent 管理、工作流控制、GenUI、Mermaid 图形渲染和主题切换移植成完整面板。思考力度、会话内切换模型等缺少当前 Mini 契约支持的设置不提供虚假入口。每个本机服务同时读取一个前台回合，生成中可浏览已存在的会话。
 
 ## 代码组织
 

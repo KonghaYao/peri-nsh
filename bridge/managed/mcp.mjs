@@ -1,46 +1,57 @@
 import { HttpError } from '../errors.mjs'
+import {
+  MCP_NAME_MAX as NAME_MAX,
+  MCP_LOCAL_NAME_MAX as LOCAL_NAME_MAX,
+  MCP_VERSION_MAX as VERSION_MAX,
+  MCP_SOURCE_MAX as SOURCE_MAX,
+  MCP_PLAN_URL_MAX as PLAN_URL_MAX,
+  MCP_DESCRIPTION_MAX as DESCRIPTION_MAX,
+  MCP_ERROR_MAX as ERROR_MAX,
+  MCP_TAG_MAX as TAG_MAX,
+  MCP_CURSOR_MAX as CURSOR_MAX,
+  MCP_SERVER_LIMIT as SERVER_LIMIT,
+  MCP_PREVIEW_LIMIT as PREVIEW_LIMIT,
+  MCP_WARNING_MAX as WARNING_MAX,
+  MCP_WARNINGS_MAX as WARNINGS_MAX,
+  MCP_SOURCE_LIMIT as SOURCE_LIMIT,
+  MCP_DOCTOR_MAX_DEPTH as DOCTOR_MAX_DEPTH,
+  MCP_DOCTOR_MAX_NODES as DOCTOR_MAX_NODES,
+} from '../../shared/mcp-limits.mjs'
+import {
+  hasForbiddenV01Path, hasUnsafeUrlParts, isLoopbackHost,
+} from '../../shared/mcp-url.mjs'
 
 export class McpSchemaError extends Error {}
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g
-const NAME_MAX = 256
-const LOCAL_NAME_MAX = 4096
-const VERSION_MAX = 128
-const TAG_MAX = 512
-const PLAN_URL_MAX = 1024
-const DESCRIPTION_MAX = 4096
-const ERROR_MAX = 1024
-const CURSOR_MAX = 8192
-const SERVER_LIMIT = 256
-const PREVIEW_LIMIT = 64
 const PLAN_URL_TOKEN = /[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^\s"'<>]+/g
 const SHELL_UNSAFE = /[;&|`$(){}<>\u0000-\u001f\u007f]/
 
 const messages = {
-  invalid_input: 'Mini 拒绝了请求，请检查输入内容',
-  mcp_config_read_only: 'Mini 当前使用注入配置，不能修改 MCP 配置',
-  mcp_session_unsupported: 'Mini 当前不支持会话 MCP 查看',
-  unknown_agent: '找不到这个 Mini 会话',
+  invalid_input: '请检查输入内容',
+  mcp_config_read_only: '全局 MCP 配置由环境注入或文件不可写，不能修改',
+  mcp_session_unsupported: '当前版本不提供会话内 MCP 状态，仅支持查看和管理全局持久配置',
+  unknown_agent: '找不到这个会话',
   mcp_server_not_found: '找不到这个 MCP 服务',
   mcp_market_not_found: 'Market 中找不到这个 MCP 服务版本',
-  mcp_session_not_live: '该会话当前没有运行中的 Mini 宿主，无法查看运行时 MCP',
+  mcp_session_not_live: '该会话当前没有运行中的宿主，无法查看运行时 MCP',
   mcp_name_conflict: 'MCP 名称已存在或与其他配置冲突，请更换名称',
   mcp_config_conflict: 'MCP 配置已变化，请重新读取后确认',
   mcp_plan_changed: 'Market 候选已变化，请重新查看详情后确认安装',
-  mcp_write_busy: 'Mini 正在处理另一项 MCP 配置变更，请稍后重试',
+  mcp_write_busy: '正在处理另一项 MCP 配置变更，请稍后重试',
   mcp_not_installable: '此 MCP 服务当前不可安装，请查看详情中的原因',
   mcp_market_rate_limited: 'Market 请求过于频繁，请稍后重试',
   mcp_market_unavailable: 'MCP Market 当前不可用，请稍后重试',
   mcp_market_bad_response: 'MCP Market 返回的数据无效',
   mcp_catalog_unavailable: 'MCP 目录当前不可用，请稍后重试',
-  mcp_config_unavailable: 'Mini 无法读取全局 MCP 配置，请稍后重试',
-  mcp_market_disabled: 'MCP Market 已在 Mini 配置中禁用',
+  mcp_config_unavailable: '无法读取全局 MCP 配置，请稍后重试',
+  mcp_market_disabled: 'MCP Market 已在全局配置中禁用',
   mcp_market_timeout: 'MCP Market 请求超时，请稍后重试',
   mcp_catalog_timeout: 'MCP 目录请求超时，请稍后重试',
   mcp_write_outcome_unknown: 'MCP 配置写入结果未确认，请先重新读取配置再决定是否重试',
   mcp_not_registry_managed: '此 MCP 服务不是由全局 Registry 管理的条目，无法执行该操作',
   mcp_install_method_changed: '该服务的安装方式已变化，请重新查看详情后确认',
-  mcp_doctor_unavailable: 'Mini 当前无法提供 MCP 诊断，请稍后重试',
+  mcp_doctor_unavailable: '当前无法提供 MCP 诊断，请稍后重试',
   mcp_doctor_timeout: 'MCP 诊断请求超时，请稍后重试',
   mcp_mini_unsupported: '当前 Mini 版本不支持 MCP 管理（mini-mcp-v1），请升级 Mini 后重试',
   mcp_mini_auth_failed: 'Mini 鉴权失败，请检查服务端密钥',
@@ -51,7 +62,7 @@ const messages = {
 }
 
 const failures = new Map(Object.entries({
-  invalid_input: [400, 'Mini 拒绝了请求，请检查输入内容'],
+  invalid_input: [400, messages.invalid_input],
   mcp_config_read_only: [403, messages.mcp_config_read_only],
   mcp_session_unsupported: [403, messages.mcp_session_unsupported],
   unknown_agent: [404, messages.unknown_agent],
@@ -84,6 +95,12 @@ export const mcpErrorCodes = new Set([
   'mcp_mini_unsupported', 'mcp_mini_auth_failed', 'mcp_mini_unavailable',
   'mcp_mini_timeout', 'mcp_mini_bad_response', 'mcp_mini_error',
 ])
+
+export function mcpError(code, options) {
+  const entry = failures.get(code)
+  if (!entry) throw new Error('unknown MCP error code: ' + code)
+  return new HttpError(entry[0], entry[1], code, options)
+}
 
 export function parseRetryAfter(value) {
   if (typeof value !== 'string') return undefined
@@ -213,12 +230,14 @@ function enumValue(value, values) {
 }
 
 function normalizedSource(value) {
-  const raw = string(value, NAME_MAX)
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(raw)) {
-    const url = parsePlanUrl(raw)
-    return (url.origin + (url.pathname || '')).replace(/\/+$/, '').slice(0, PLAN_URL_MAX)
-  }
-  return raw
+  const raw = string(value, SOURCE_MAX).trim()
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(raw)) fail()
+  const url = parsePlanUrl(raw)
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHost(url.hostname))) fail()
+  if (hasUnsafeUrlParts(url, raw)) fail()
+  const path = (url.pathname || '').replace(/\/+$/, '')
+  if (hasForbiddenV01Path(path)) fail()
+  return (url.origin + path).slice(0, SOURCE_MAX)
 }
 
 function registry(value) {
@@ -227,7 +246,7 @@ function registry(value) {
   const result = {
     source: normalizedSource(rawSource),
   }
-  const sourceAlias = optional(row, 'sourceAlias', NAME_MAX)
+  const sourceAlias = optional(row, 'sourceAlias', SOURCE_MAX)
   if (sourceAlias !== undefined) result.sourceAlias = sourceAlias
   result.name = field(row, 'name', NAME_MAX)
   result.version = field(row, 'version', VERSION_MAX)
@@ -293,11 +312,6 @@ function parsePlanUrl(raw) {
   return url
 }
 
-function hasUnsafeUrlParts(url, raw) {
-  return url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '' ||
-    raw.includes('?') || raw.includes('#')
-}
-
 // Display-safe form: keep origin and path, drop userinfo/query/fragment.
 function displayUrl(url) {
   return (url.origin + (url.pathname || '/')).slice(0, PLAN_URL_MAX)
@@ -306,14 +320,18 @@ function displayUrl(url) {
 function strictPlanUrl(raw, max = PLAN_URL_MAX) {
   const text = string(raw, max).trim()
   const url = parsePlanUrl(text)
-  if (url.protocol !== 'https:' || hasUnsafeUrlParts(url, text)) fail()
+  if (hasUnsafeUrlParts(url, text)) fail()
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHost(url.hostname))) fail()
   return displayUrl(url)
 }
 
 function planBaseUrl(value, { validate = false } = {}) {
   const text = string(value, PLAN_URL_MAX).trim()
   const url = parsePlanUrl(text)
-  if (validate && (url.protocol !== 'https:' || hasUnsafeUrlParts(url, text))) fail()
+  if (validate) {
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHost(url.hostname))) fail()
+    if (hasUnsafeUrlParts(url, text)) fail()
+  }
   return displayUrl(url)
 }
 
@@ -323,7 +341,10 @@ function planDisplay(value, { validate = false } = {}) {
   const raw = string(input, PLAN_URL_MAX)
   return raw.replace(PLAN_URL_TOKEN, (token) => {
     const url = parsePlanUrl(token)
-    if (validate && (url.protocol !== 'https:' || hasUnsafeUrlParts(url, token))) fail()
+    if (validate) {
+      if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHost(url.hostname))) fail()
+      if (hasUnsafeUrlParts(url, token)) fail()
+    }
     return displayUrl(url)
   }).slice(0, PLAN_URL_MAX)
 }
@@ -333,7 +354,10 @@ function planIdentifier(value, { validate = false, kind } = {}) {
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(raw)) {
     if (validate && kind === 'npm') fail()
     const url = parsePlanUrl(raw)
-    if (validate && (url.protocol !== 'https:' || hasUnsafeUrlParts(url, raw))) fail()
+    if (validate) {
+      if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHost(url.hostname))) fail()
+      if (hasUnsafeUrlParts(url, raw)) fail()
+    }
     return displayUrl(url)
   }
   if (validate) {
@@ -345,9 +369,9 @@ function planIdentifier(value, { validate = false, kind } = {}) {
 
 function warnings(value) {
   if (!Array.isArray(value)) fail()
-  return value.slice(0, 16).map((item) => {
+  return value.slice(0, WARNINGS_MAX).map((item) => {
     if (typeof item !== 'string') fail()
-    return clean(item, 512)
+    return clean(item, WARNING_MAX)
   })
 }
 
@@ -486,11 +510,23 @@ export function projectSession(data, { logicalId, serverName } = {}) {
   }
 }
 
+function sourceEntry(value) {
+  const row = object(value)
+  const result = { source: normalizedSource(row.source) }
+  const sourceAlias = optional(row, 'sourceAlias', SOURCE_MAX)
+  if (sourceAlias !== undefined) result.sourceAlias = sourceAlias
+  return result
+}
+
 export function projectMarketList(data) {
   const row = object(data)
   const result = { source: normalizedSource(row.source) }
-  const sourceAlias = optional(row, 'sourceAlias', NAME_MAX)
+  const sourceAlias = optional(row, 'sourceAlias', SOURCE_MAX)
   if (sourceAlias !== undefined) result.sourceAlias = sourceAlias
+  if ('sources' in row) {
+    if (!Array.isArray(row.sources)) fail()
+    result.sources = row.sources.slice(0, SOURCE_LIMIT).map(sourceEntry)
+  }
   if (!Array.isArray(row.items)) fail()
   result.items = row.items.map((value) => {
     const item = object(value)
@@ -561,7 +597,7 @@ export function projectMarketDetail(data) {
     status: field(row, 'status', 64),
     install: projectedInstall,
   }
-  const sourceAlias = optional(row, 'sourceAlias', NAME_MAX)
+  const sourceAlias = optional(row, 'sourceAlias', SOURCE_MAX)
   if (sourceAlias !== undefined) result.sourceAlias = sourceAlias
   const title = optional(row, 'title', DESCRIPTION_MAX, { allowEmpty: true })
   if (title !== undefined) result.title = title
@@ -642,8 +678,6 @@ export function projectCheck(data) {
 const DIAGNOSTIC_SCOPES = ['global', 'project', 'plugin', 'builtin', 'acp', 'workspace_remote', 'unknown']
 const DIAGNOSTIC_STATUSES = ['pass', 'warn', 'fail', 'unknown', 'skip']
 const DIAGNOSTIC_MODES = ['static', 'deep']
-const DOCTOR_MAX_DEPTH = 8
-const DOCTOR_MAX_NODES = 256
 
 function diagnosticNode(value, depth, state) {
   if (depth > DOCTOR_MAX_DEPTH || state.count >= DOCTOR_MAX_NODES) return undefined
@@ -657,7 +691,7 @@ function diagnosticNode(value, depth, state) {
     observedAt: field(row, 'observedAt', 64),
     mode: enumValue(row.mode, DIAGNOSTIC_MODES),
   }
-  const instance = optional(row, 'instance', 256)
+  const instance = optional(row, 'instance', LOCAL_NAME_MAX)
   if (instance !== undefined) result.instance = instance
   if ('scope' in row) result.scope = enumValue(row.scope, DIAGNOSTIC_SCOPES)
   const transport = optional(row, 'transport', 64)

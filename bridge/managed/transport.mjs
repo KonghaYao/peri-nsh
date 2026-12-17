@@ -3,6 +3,10 @@ import { createAgentClient, protocolError } from './agents.mjs'
 import { events, observeTurn } from './events.mjs'
 import { HttpError } from '../errors.mjs'
 import { createHistory } from './history.mjs'
+import {
+  McpSchemaError, mcpError, projectCheck, projectDoctor, projectInstalled, projectMarketDetail,
+  projectMarketList, projectReceipt,
+} from './mcp.mjs'
 import { assistant, isActive, turnCursor, usageOf } from './projection.mjs'
 
 function input(text) {
@@ -141,8 +145,22 @@ async function run(client, resume, { sessionId, turnId: token, text, onEvent, on
   }
 }
 
+function project(kind, data, fn) {
+  try {
+    return fn(data)
+  } catch (error) {
+    if (error instanceof McpSchemaError) {
+      if (kind === 'market') throw mcpError('mcp_market_bad_response')
+      throw new HttpError(502, 'MCP 数据格式无效')
+    }
+    throw error
+  }
+}
+
 export function createTransport(config) {
-  const client = createAgentClient(config)
+  const { mcp: service, ...clientConfig } = config
+  if (!service) throw new Error('缺少 MCP 服务')
+  const client = createAgentClient(clientConfig)
   const history = createHistory(client)
   return {
     prepare: client.prepare,
@@ -152,15 +170,22 @@ export function createTransport(config) {
     contains: history.contains,
     export: history.export,
     mcp: {
-      installed: (signal) => client.mcp.installed(signal),
-      session: (body, signal) => client.mcp.session(body, signal),
-      marketList: (body, signal) => client.mcp.marketList(body, signal),
-      marketDetail: (body, signal) => client.mcp.marketDetail(body, signal),
-      check: (body, signal) => client.mcp.check(body, signal),
-      doctor: (body, signal) => client.mcp.doctor(body, signal),
-      install: (body) => client.mcp.install(body),
-      uninstall: (body) => client.mcp.uninstall(body),
-      update: (body) => client.mcp.update(body),
+      installed: async (signal) => project('config', await service.installed(signal), projectInstalled),
+      session: (body, signal) => service.session(body, signal),
+      marketList: async (body, signal) =>
+        project('market', await service.marketList(body, signal), projectMarketList),
+      marketDetail: async (body, signal) =>
+        project('market', await service.marketDetail(body, signal), projectMarketDetail),
+      check: async (body, signal) =>
+        project('config', await service.check(body, signal), projectCheck),
+      doctor: async (body, signal) =>
+        project('config', await service.doctor(body, signal), projectDoctor),
+      install: async (body) =>
+        project('config', await service.install(body), (data) => projectReceipt(data, 'install')),
+      uninstall: async (body) =>
+        project('config', await service.uninstall(body), (data) => projectReceipt(data, 'uninstall')),
+      update: async (body) =>
+        project('config', await service.update(body), (data) => projectReceipt(data, 'update')),
     },
     send: (prompt) => run(client, false, prompt),
     resume: (prompt) => run(client, true, prompt),

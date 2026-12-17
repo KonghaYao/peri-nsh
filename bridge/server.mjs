@@ -13,6 +13,10 @@ import { connectMini, failStartup } from './mini.mjs'
 import { createTurns } from './http/turn.mjs'
 import { createDot, defaultConfigFile } from './dot.mjs'
 import { createWorkspaceStore, defaultWorkspaceFile } from './workspace.mjs'
+import { resolveSettingsSource, createSettingsStore } from './mcp/settings.mjs'
+import { createRegistryClient } from './mcp/registry.mjs'
+import { createTags } from './mcp/tags.mjs'
+import { createMcpService } from './mcp/service.mjs'
 import { WORKSPACE_LIMIT_BYTES } from '../shared/workspace.mjs'
 
 // The wrapper carries baseRevision and field names around a valid workspace.
@@ -194,6 +198,8 @@ export async function startBridge({
   desktop,
   dotFile,
   workspaceFile,
+  mcpSettingsFile,
+  mcpService,
   transport,
 } = {}) {
   cwd = await realpath(cwd)
@@ -209,7 +215,7 @@ export async function startBridge({
   const webSession = randomBytes(32).toString('base64url')
   const instanceId = randomUUID()
   const launch = launcher(desktop, env, onDesktopExit)
-  let host, origin, shutdown, mini, turns, api
+  let host, origin, shutdown, mini, turns, api, localMcpService
 
   const server = createServer(
     {
@@ -257,6 +263,7 @@ export async function startBridge({
     server.closeAllConnections()
     try {
       await Promise.all([stopped, transport?.close()])
+      localMcpService?.close()
     } finally {
       await mini?.close()
     }
@@ -270,8 +277,22 @@ export async function startBridge({
     origin = 'http://' + host
     if (!transport) {
       const { createTransport } = await import('./managed/transport.mjs')
+      let mcp = mcpService
+      if (!mcp) {
+        const source = resolveSettingsSource({
+          ...(mcpSettingsFile !== undefined ? { settingsFile: mcpSettingsFile } : {}),
+          env,
+        })
+        const store = createSettingsStore(source, { env })
+        mcp = createMcpService({
+          store,
+          registry: createRegistryClient(),
+          tags: createTags(),
+        })
+        localMcpService = mcp
+      }
       mini = await connectMini({ env, offline, signal })
-      transport = createTransport({ cwd, baseUrl: mini.baseUrl, apiKey: mini.apiKey, fetch: mini.fetch })
+      transport = createTransport({ cwd, baseUrl: mini.baseUrl, apiKey: mini.apiKey, fetch: mini.fetch, mcp })
     }
     signal?.throwIfAborted()
     turns = createTurns(transport)

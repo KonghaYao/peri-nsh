@@ -13,6 +13,9 @@ async function bridge(t, gateway) {
   const transport = createTransport({
     cwd: process.cwd(), apiKey: randomUUID(), baseUrl: 'http://127.0.0.1:8008',
     fetch: (url, options) => gateway(new URL(url).pathname, options),
+    mcp: new Proxy({}, {
+      get: () => async () => { throw new Error('MCP service is not used in delivery tests') },
+    }),
   })
   const server = await startBridge({
     port: 0, transport, dotFile: join(process.cwd(), randomUUID() + '.json'),
@@ -109,31 +112,3 @@ test('closing prepare releases the foreground slot and reattaches the same commi
     assert.equal(ids.size, 1)
     assert.equal((await post('prepare', {}, undefined, { 'Idempotency-Key': 'bad' })).status, 400)
   })
-
-for (const phase of ['scope lookup', 'MCP session']) {
-  test('closing MCP read interrupts Mini ' + phase, { timeout: 5000 }, async (t) => {
-    const entered = Promise.withResolvers(), aborted = Promise.withResolvers()
-    let row
-    const post = await bridge(t, (path, { body, signal }) => {
-      if (path === sessions) {
-        const fields = JSON.parse(body)
-        row = { ...fields, id: fields.logicalId }
-        return json(row, 201)
-      }
-      if (phase === 'MCP session' && path === sessions + '/' + row.id) return json(row)
-      if (phase === 'MCP session' && !path.startsWith('/v1/peri/mcp/sessions/')) throw new Error('unexpected route')
-      entered.resolve()
-      return new Promise((_, reject) => signal.addEventListener('abort', () => {
-        reject(signal.reason)
-        aborted.resolve()
-      }, { once: true }))
-    })
-    const { sessionId } = await (await post('prepare', {})).json()
-    const controller = new AbortController()
-    const reading = post('mcp', { sessionId, serverName: 'docs' }, controller.signal)
-    await entered.promise
-    controller.abort()
-    await assert.rejects(reading, { name: 'AbortError' })
-    await aborted.promise
-  })
-}

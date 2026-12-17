@@ -85,6 +85,9 @@ for (const method of ['resume', 'send']) {
     let posts = 0
     const api = createTransport({
       cwd: '/test', apiKey: randomUUID(), baseUrl: 'http://127.0.0.1:1234',
+      mcp: new Proxy({}, {
+        get: () => async () => { throw new Error('MCP service is not used in history tests') },
+      }),
       async fetch(url, options) {
         const { pathname, searchParams } = new URL(url)
         if (pathname.endsWith('/sessions')) {

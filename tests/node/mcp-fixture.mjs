@@ -128,9 +128,11 @@ function officialReply(res, req, status, value, extra = {}) {
 
 // Mock of the official Peri MCP Market /v0.1 read-only registry API.
 export async function marketRegistry(t, options = {}) {
+  const records = options.records ?? catalogRecords
   const state = {
     unavailable: options.unavailable === true,
     requests: [],
+    connections: 0,
   }
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1')
@@ -138,6 +140,7 @@ export async function marketRegistry(t, options = {}) {
       method: req.method,
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
+      headers: { ...req.headers },
     })
     const reply = (status, value, extra) => officialReply(res, req, status, value, extra)
     const invalid = (error) => reply(422, { error })
@@ -171,7 +174,7 @@ export async function marketRegistry(t, options = {}) {
       } catch {
         return reply(400, { error: 'Invalid URL encoding' })
       }
-      const rows = catalogRecords.filter((record) => record.server.name === name)
+      const rows = records.filter((record) => record.server.name === name)
       if (!rows.length) return missing()
       if (!version) {
         return list(rows.toSorted((a, b) =>
@@ -200,7 +203,7 @@ export async function marketRegistry(t, options = {}) {
       last = decoded
     }
     const needle = search.trim().toLowerCase()
-    const rows = catalogRecords
+    const rows = records
       .filter((record) => record.server.name.toLowerCase().includes(needle))
       .filter((record) => !version || (version === 'latest'
         ? record._meta[OFFICIAL_META].isLatest
@@ -212,6 +215,7 @@ export async function marketRegistry(t, options = {}) {
     const next = rows.length > limit ? encodeCursor(page.at(-1).key) : undefined
     return list(page.map(({ record }) => record), next)
   })
+  server.on('connection', () => { state.connections++ })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => {

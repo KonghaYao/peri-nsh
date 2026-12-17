@@ -61,6 +61,7 @@ export type McpSessionDetail = {
   initPhase: string;
   server: McpSessionServerDetail;
 };
+export type McpSourceOption = { source: string; sourceAlias?: string };
 export type McpMarketItem = {
   name: string;
   version: string;
@@ -71,6 +72,7 @@ export type McpMarketItem = {
 export type McpMarketList = {
   source: string;
   sourceAlias?: string;
+  sources?: McpSourceOption[];
   items: McpMarketItem[];
   nextCursor?: string;
 };
@@ -141,21 +143,6 @@ export type McpCheckItem = {
   checkedAt?: string;
 };
 export type McpCheckResult = { observedAt: string; items: McpCheckItem[] };
-export type McpDoctorStatus = "pass" | "warn" | "fail" | "unknown" | "skip";
-export type McpDiagnosticNode = {
-  id: string;
-  instance?: string;
-  scope?: "global" | "project" | "plugin" | "builtin" | "acp" | "workspace_remote" | "unknown";
-  transport?: string;
-  status: McpDoctorStatus;
-  blocking: boolean;
-  message: string;
-  remediation?: string;
-  observedAt: string;
-  mode: "static" | "deep";
-  children?: McpDiagnosticNode[];
-};
-export type McpDoctorResult = { mode: "static" | "deep"; observedAt: string; roots: McpDiagnosticNode[] };
 export type HistoryPage = DotMapping & { sessions: SessionInfo[]; nextCursor?: string };
 export async function launchDesktop() {
   if (!desktopAvailable() || !instance()) throw Error("本机服务未配置桌面应用");
@@ -293,35 +280,36 @@ export function mcpSession(sessionId: string, signal?: AbortSignal) {
 export function mcpSessionDetail(sessionId: string, serverName: string, signal?: AbortSignal) {
   return readMcp<McpSessionDetail>("mcp", { sessionId, serverName }, signal);
 }
-export function mcpMarketList(input: { q?: string; cursor?: string } = {}, signal?: AbortSignal) {
-  const body: { q?: string; cursor?: string } = {};
+export function mcpMarketList(
+  input: { q?: string; cursor?: string; source?: string } = {},
+  signal?: AbortSignal,
+) {
+  const body: { q?: string; cursor?: string; source?: string } = {};
   if (input.q) body.q = input.q;
   if (input.cursor) body.cursor = input.cursor;
+  if (input.source) body.source = input.source;
   return readMcp<McpMarketList>("mcp/market/list", body, signal);
 }
-export function mcpMarketDetail(name: string, version: string, signal?: AbortSignal) {
-  return readMcp<McpMarketDetail>("mcp/market/detail", { name, version }, signal);
+export function mcpMarketDetail(name: string, version: string, source?: string, signal?: AbortSignal) {
+  const body: { name: string; version: string; source?: string } = { name, version };
+  if (source) body.source = source;
+  return readMcp<McpMarketDetail>("mcp/market/detail", body, signal);
 }
 export function mcpInstall(input: {
   name: string;
   version: string;
   localName: string;
   planTag: string;
-  sessionId?: string;
 }) {
-  const body: Record<string, string> = {
+  return writeMcp<McpReceipt>("mcp/install", {
     name: input.name,
     version: input.version,
     localName: input.localName,
     planTag: input.planTag,
-  };
-  if (input.sessionId) body.sessionId = input.sessionId;
-  return writeMcp<McpReceipt>("mcp/install", body);
+  });
 }
-export function mcpUninstall(input: { localName: string; entryTag: string; sessionId?: string }) {
-  const body: Record<string, string> = { localName: input.localName, entryTag: input.entryTag };
-  if (input.sessionId) body.sessionId = input.sessionId;
-  return writeMcp<McpReceipt>("mcp/uninstall", body);
+export function mcpUninstall(input: { localName: string; entryTag: string }) {
+  return writeMcp<McpReceipt>("mcp/uninstall", { localName: input.localName, entryTag: input.entryTag });
 }
 export function mcpCheck(input: { localName?: string } = {}, signal?: AbortSignal) {
   const body: { localName?: string } = {};
@@ -332,22 +320,12 @@ export function mcpUpdate(input: {
   localName: string;
   version: string;
   planTag: string;
-  sessionId?: string;
 }) {
-  const body: Record<string, string> = {
+  return writeMcp<McpReceipt>("mcp/update", {
     localName: input.localName,
     version: input.version,
     planTag: input.planTag,
-  };
-  if (input.sessionId) body.sessionId = input.sessionId;
-  return writeMcp<McpReceipt>("mcp/update", body);
-}
-export function mcpDoctor(input: { localName?: string; deep?: boolean } = {}, signal?: AbortSignal) {
-  if (input.deep && !input.localName) return Promise.reject(new Error("deep doctor requires localName"));
-  const body: { localName?: string; deep?: boolean } = {};
-  if (input.localName) body.localName = input.localName;
-  if (input.deep) body.deep = true;
-  return readMcp<McpDoctorResult>("mcp/doctor", body, signal);
+  });
 }
 
 export async function ensureSession(

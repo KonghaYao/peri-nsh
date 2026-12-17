@@ -30,12 +30,16 @@ function stream(frames) {
   }), { headers: { ...contract, 'content-type': 'text/event-stream' } })
 }
 
+const mcpStub = new Proxy({}, {
+  get: () => async () => { throw new Error('MCP service is not used in transport tests') },
+})
+
 // A strict fetch fixture speaks only the public Managed Agents routes.
 async function setup(t) {
   const state = { calls: [], events: [], token: randomUUID() }
   state.turnId = 'turn_input_' + state.token
   const api = createTransport({
-    baseUrl, apiKey, cwd: '/nsh-workspace',
+    baseUrl, apiKey, cwd: '/nsh-workspace', mcp: mcpStub,
     async fetch(url, options) {
       const endpoint = new URL(url)
       assert.equal(endpoint.origin, baseUrl)
@@ -108,14 +112,13 @@ test('create and list preserve server metadata, model, paging and workspace scop
   }
   assert.equal(state.calls.length, calls)
   state.session.metadata.nsh_workspace = 'moved'
-  await assert.rejects(api.mcp.session({ sessionId }), { code: 'PERI_SCOPE' })
   await assert.rejects(api.list(), { code: 'PERI_SCOPE' })
 })
 
 test('unexpected routes, leaked credentials, raw gateway errors and redirects fail closed', async (t) => {
   const { api, state, sessionId } = await setup(t)
   for (const url of ['https://upstream.test', 'http://127.0.0.1:8080/?x', 'http://user@127.0.0.1:8080']) {
-    assert.throws(() => createTransport({ baseUrl: url, apiKey, cwd: '/' }))
+    assert.throws(() => createTransport({ baseUrl: url, apiKey, cwd: '/', mcp: mcpStub }))
   }
   state.get = () => json({ error: { code: 'other_error', message: apiKey } }, 503)
   await assert.rejects(api.prepare(sessionId), (error) => !error.message.includes(apiKey))
