@@ -1,8 +1,9 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { HttpError } from './errors.mjs'
+import { withDirectoryLock, writeAtomic } from './file-store.mjs'
 
 // Only the dot session id per working directory is stored here. Conversation
 // text, tool output and titles stay in Peri, never in this file.
@@ -65,86 +66,11 @@ export async function readConfig(file) {
   return validate(data, file)
 }
 
-async function writeAtomic(file, data) {
-  await mkdir(dirname(file), { recursive: true, mode: 0o700 })
-  const temp = file + '.' + process.pid + '.' + randomBytes(6).toString('hex') + '.tmp'
-  try {
-    await writeFile(temp, JSON.stringify(data, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
-    await rename(temp, file)
-  } catch (error) {
-    await rm(temp, { force: true }).catch(() => {})
-    throw error
-  }
-}
-
-// Publish a nonempty directory by rename. A delayed reaper can only unlink
-// the exact dead owner's marker. An empty-directory removal cannot evict a
-// replacement owner, even when two processes recover the same crashed writer.
-async function release(lock, owner) {
-  if (owner) await rm(join(lock, owner), { force: true })
-  try {
-    await rmdir(lock)
-  } catch (error) {
-    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error
-  }
-}
-
-async function occupied(lock) {
-  let names
-  try {
-    names = await readdir(lock)
-  } catch (error) {
-    if (error.code === 'ENOENT') return false
-    throw error
-  }
-  const [owner] = names
-  if (!owner) {
-    await release(lock)
-    return false
-  }
-  const match = /^(\d+)-[0-9a-f]{32}$/.exec(owner)
-  if (names.length !== 1 || !match) throw new Error('dot 写入锁格式无效')
-  try {
-    process.kill(Number(match[1]), 0)
-  } catch (error) {
-    if (error.code !== 'ESRCH') throw error
-    await release(lock, owner)
-    return false
-  }
-  return true
-}
-
-async function withLock(file, lock, wait, task) {
-  const owner = process.pid + '-' + randomBytes(16).toString('hex')
-  const staging = lock + '.' + owner
-  const deadline = performance.now() + wait
-  let staged = false
-  try {
-    await mkdir(dirname(file), { recursive: true, mode: 0o700 })
-    await mkdir(staging, { mode: 0o700 })
-    staged = true
-    await writeFile(join(staging, owner), '', { flag: 'wx', mode: 0o600 })
-    for (;;) {
-      try {
-        await rename(staging, lock)
-        break
-      } catch (error) {
-        if (!['EEXIST', 'ENOTEMPTY', 'EPERM'].includes(error.code)) throw error
-        if (performance.now() >= deadline) throw new Error('等待 dot 写入锁超时')
-        if (await occupied(lock) || error.code === 'EPERM') {
-          await new Promise((resolve) => setTimeout(resolve, 25))
-        }
-      }
-    }
-  } catch (error) {
-    if (staged) await release(staging, owner).catch(() => {})
-    throw configError(file, error.message)
-  }
-  try {
-    return await task()
-  } finally {
-    await release(lock, owner)
-  }
+function withLock(file, lock, wait, task) {
+  return withDirectoryLock(file, lock, wait, task, {
+    label: 'dot',
+    onError: (error) => configError(file, error.message),
+  })
 }
 
 export async function saveDotSession(file, cwd, sessionId) {
@@ -153,7 +79,7 @@ export async function saveDotSession(file, cwd, sessionId) {
   await withLock(file, file + '.write', WRITE_WAIT, async () => {
     const data = await readConfig(file)
     data.workspaces[cwd] = { ...data.workspaces[cwd], dotSessionId: sessionId }
-    await writeAtomic(file, data)
+    await writeAtomic(file, JSON.stringify(data, null, 2) + '\n')
   })
 }
 
@@ -202,7 +128,7 @@ export function createDot({ cwd, transport, file }) {
       let record = await pendingCreation(pending)
       if (record?.previous !== current) {
         record = { previous: current, creationId: Date.now() + '-' + randomUUID() }
-        await writeAtomic(pending, record)
+        await writeAtomic(pending, JSON.stringify(record, null, 2) + '\n')
       }
       const { creationId } = record
       if (created?.creationId !== creationId) {

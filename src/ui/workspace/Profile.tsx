@@ -32,7 +32,7 @@ export function More() {
       <Action label="Peri 会话" icon="clock-3" on={() => show("history")} />
       <Action label="已归档" icon="archive" on={() => show("archive")} />
       <Rule />
-      <Action label="会话工具" icon="plug" on={() => show("tools")} />
+      <Action label="MCP 管理" icon="plug" on={() => show("mcp")} />
       <Action label="连接管理" icon="plug" on={() => show("connect")} />
       <Action label="打开桌面应用" icon="monitor" on={() => show("desktop")} />
       <Action label="快捷键与帮助" icon="book-open" on={() => show("help")} />

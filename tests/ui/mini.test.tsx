@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { done, endpoint, fixture, frame, network, openWeb, payload, sent, started, storageOf, workspaceKey } from "./helpers";
+import { done, endpoint, fixture, frame, network, openWeb, payload, sent, started, workspaceKey, workspaceServer } from "./helpers";
 
 const key = "POST " + endpoint;
 const question = frame({
@@ -25,8 +25,8 @@ test("恢复待答复回合，单选、多选和文本一起交回 Mini，不重
   const w = fixture();
   w.sessions[sessionId] = { project: "super" };
   w.drafts["t:" + sessionId] = { text: "下一轮草稿", sources: [] };
+  const server = workspaceServer(w);
   const a = await openWeb({
-    storage: storageOf(w),
     network: network({
       [key + "list"]: { body: { sessions: [{ sessionId, title: "待答复聊天" }] } },
       [key + "load"]: { body: {
@@ -37,7 +37,7 @@ test("恢复待答复回合，单选、多选和文本一起交回 Mini，不重
         body: started + question,
         parts: [{ body: done("验证结束").trimEnd(), delay: 1800 }],
       },
-    }),
+    }, server),
   });
   await a.press("打开 待答复聊天");
   await a.waitFor("提交回答");
@@ -63,7 +63,8 @@ test("恢复待答复回合，单选、多选和文本一起交回 Mini，不重
   await a.press("会话模型");
   expect(a.texts().join(" ")).toContain("actual-model");
   expect(a.shows("模型 ID")).toBe(false);
-  expect(a.storage()[workspaceKey]).not.toContain("输出覆盖率");
+  expect(JSON.stringify(server.workspace)).not.toContain("输出覆盖率");
+  expect(a.storage()[workspaceKey]).toBe(undefined);
 });
 
 for (const action of ["decline", "cancel"]) {
@@ -119,17 +120,19 @@ test("切换聊天期间可以查阅其他历史，返回运行中的聊天才�
 });
 
 test("仅当前会话的确认帧能开启交互与消息投递", async () => {
+  const server = workspaceServer();
   const a = await openWeb({
     network: network({
       [key + "send"]: { body: frame({ type: "session", sessionId: "foreign" }) + question + done("越界") },
-    }),
+    }, server),
   });
   await a.type("消息", "原会话内容");
   await a.press("发送");
   await a.waitFor("恢复输入");
   expect(a.shows("提交回答")).toBe(false);
   expect(a.shows("越界")).toBe(false);
-  expect(a.storage()[workspaceKey]).not.toContain("foreign");
+  expect(JSON.stringify(server.workspace)).not.toContain("foreign");
+  expect(a.storage()[workspaceKey]).toBe(undefined);
   expect(a.value("消息")).toBe("原会话内容");
 });
 
@@ -167,6 +170,7 @@ test("确认帧之前请求停止会等待对应回合可控", async () => {
 });
 
 test("思考、计划和上下文用量从流送到回复，重连后忽略重复思考片段", async () => {
+  const server = workspaceServer();
   const a = await openWeb({
     network: network({
       [key + "send"]: {
@@ -175,7 +179,7 @@ test("思考、计划和上下文用量从流送到回复，重连后忽略重�
           frame({ type: "usage", used: 50, size: 200 }),
         parts: [{ body: frame({ type: "thought", text: "梳理日志完毕", replace: true }) + done("处理完毕"), delay: 1300 }],
       },
-    }),
+    }, server),
   });
   await a.type("消息", "检查输出");
   await a.press("发送");
@@ -185,38 +189,21 @@ test("思考、计划和上下文用量从流送到回复，重连后忽略重�
   expect(a.texts().join(" ")).toContain("上下文 50 / 200 · 25%");
   await a.press("查看思考");
   expect(a.shows("梳理日志完毕")).toBe(true);
-  expect(a.storage()[workspaceKey]).not.toContain("梳理日志");
-  expect(a.storage()[workspaceKey]).not.toContain("核对构建结果");
-});
-
-test("会话工具面板按已打开会话读取，失败后可以重试", async () => {
-  let count = 0;
-  const a = await openWeb({
-    network: network({
-      [key + "tools"]: () => count++ === 0
-        ? { status: 503, body: { error: "工具列表暂不可用" } }
-        : { body: { tools: [{ name: "Read", kind: "called" }, { name: "docs", kind: "mcp" }] } },
-    }),
-  });
-  await a.press("打开 Peri登录对接问题");
-  await a.waitFor("继续任务吧");
-  await a.press("会话工具");
-  await a.waitFor("重试");
-  await a.press("重试");
-  await a.waitFor("Read");
-  expect(a.shows("docs")).toBe(true);
-  expect(payload(a, "tools")).toEqual({ sessionId: "example-2" });
-  expect(sent(a, "prepare")).toHaveLength(0);
+  await a.wait(300);
+  expect(JSON.stringify(server.workspace)).not.toContain("梳理日志");
+  expect(JSON.stringify(server.workspace)).not.toContain("核对构建结果");
+  expect(a.storage()[workspaceKey]).toBe(undefined);
 });
 
 test("会话待发一次性续发原文和附件，保留运行中新输入", async () => {
   let calls = 0;
+  const server = workspaceServer();
   const a = await openWeb({
     network: network({
       [key + "send"]: () => ++calls === 1
         ? { body: started, parts: [{ body: done("第一轮完成"), delay: 1800 }] }
         : { body: started + done("第二轮完成") },
-    }),
+    }, server),
   });
   await a.type("消息", "第一轮");
   await a.press("发送");
@@ -230,9 +217,10 @@ test("会话待发一次性续发原文和附件，保留运行中新输入", as
   expect(a.value("消息")).toBe("");
   await a.type("消息", "另一个草稿");
   await a.wait(300);
-  expect(JSON.parse(a.storage()[workspaceKey]).queued["t:session-a"]).toEqual({
+  expect(server.workspace!.queued!["t:session-a"]).toEqual({
     text: "带资料继续", sources: ["nsh"],
   });
+  expect(a.storage()[workspaceKey]).toBe(undefined);
   await a.waitFor("第二轮完成");
   await a.wait(300);
   expect(sent(a, "send")).toHaveLength(2);
@@ -240,7 +228,8 @@ test("会话待发一次性续发原文和附件，保留运行中新输入", as
   expect(payload(a, "send").text).toContain("带资料继续");
   expect(payload(a, "send").text).toContain("https://nsh.dev/");
   expect(a.value("消息")).toBe("另一个草稿");
-  expect(a.storage()[workspaceKey]).not.toContain("带资料继续");
+  await a.wait(300);
+  expect(JSON.stringify(server.workspace)).not.toContain("带资料继续");
 });
 
 for (const reason of ["switch", "cancelled", "failed", "background", "dialog"]) {
@@ -248,10 +237,11 @@ for (const reason of ["switch", "cancelled", "failed", "background", "dialog"]) 
     const terminal = reason === "failed" ? frame({ type: "error", error: "服务异常" })
       : reason === "cancelled" ? frame({ type: "done", sessionId, stopReason: "cancelled", text: "" })
       : done("第一轮结束");
+    const server = workspaceServer();
     const a = await openWeb({
       network: network({
         [key + "send"]: { body: started, parts: [{ body: terminal, delay: 1400 }] },
-      }),
+      }, server),
     });
     await a.type("消息", "第一轮");
     await a.press("发送");
@@ -273,8 +263,7 @@ for (const reason of ["switch", "cancelled", "failed", "background", "dialog"]) 
     expect(sent(a, "send")).toHaveLength(1);
     expect(a.shows("取回待发")).toBe(true);
     const b = await openWeb({
-      storage: a.storage(),
-      network: network({ [key + "list"]: { body: { sessions: [{ sessionId, title: "第一轮" }] } } }),
+      network: network({ [key + "list"]: { body: { sessions: [{ sessionId, title: "第一轮" }] } } }, server),
     });
     await b.press("打开 第一轮");
     await b.waitFor("取回待发");

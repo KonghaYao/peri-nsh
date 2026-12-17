@@ -12,9 +12,16 @@ import { staticFile } from './http/static.mjs'
 import { connectMini, failStartup } from './mini.mjs'
 import { createTurns } from './http/turn.mjs'
 import { createDot, defaultConfigFile } from './dot.mjs'
+import { createWorkspaceStore, defaultWorkspaceFile } from './workspace.mjs'
+import { WORKSPACE_LIMIT_BYTES } from '../shared/workspace.mjs'
+
+// The wrapper carries baseRevision and field names around a valid workspace.
+const WORKSPACE_WRITE_LIMIT = WORKSPACE_LIMIT_BYTES + 64 * 1024
 
 const DEFAULT_PORT = 49168
 const DEFAULT_DIST = fileURLToPath(new URL('../.nsh/out/Peri/', import.meta.url))
+const MCP_READ = new Set(['mcp', 'mcp/market/list', 'mcp/market/detail', 'mcp/check', 'mcp/doctor'])
+const MCP_WRITE = new Set(['mcp/install', 'mcp/uninstall', 'mcp/update'])
 
 function json(res, data, status = 200) {
   const body = JSON.stringify(data)
@@ -68,7 +75,7 @@ function launcher(desktop, env, onExit) {
   }
 }
 
-function createApi({ cwd, desktop, transport, turns, dots, instanceId, webSession, launch, miniMode, consumeLaunch }) {
+function createApi({ cwd, desktop, transport, turns, dots, workspaces, instanceId, webSession, launch, miniMode, consumeLaunch }) {
   let busy = false
   let reading = false
   let dotTask
@@ -79,11 +86,22 @@ function createApi({ cwd, desktop, transport, turns, dots, instanceId, webSessio
     if (reserve) reading = true
     let body
     try {
-      body = await readBody(req, method === 'send' ? 2 * 1024 * 1024 : 65536)
+      const limit = method === 'send'
+        ? 2 * 1024 * 1024
+        : method === 'workspace/save'
+          ? WORKSPACE_WRITE_LIMIT
+          : 65536
+      body = await readBody(req, limit)
+    } catch (error) {
+      if ((MCP_READ.has(method) || MCP_WRITE.has(method)) &&
+          error instanceof HttpError && error.status === 400 && !error.code) {
+        throw new HttpError(400, error.message, 'invalid_input', { cause: error })
+      }
+      throw error
     } finally {
       if (reserve) reading = false
     }
-    if (res.destroyed) return
+    if (res.destroyed && !MCP_WRITE.has(method)) return
     validate(method, body)
     switch (method) {
       case 'info': {
@@ -97,8 +115,30 @@ function createApi({ cwd, desktop, transport, turns, dots, instanceId, webSessio
       case 'list':
         // Resolve the mapping after fetching the page, including on refresh.
         return json(res, { ...await transport.list(body), ...await dots.mapping() })
-      case 'tools':
-        return whileOpen(res, (signal) => transport.tools(body.sessionId, signal))
+      case 'workspace':
+        return json(res, await workspaces.read())
+      case 'workspace/save':
+        return json(res, await workspaces.save(body.baseRevision, body.workspace))
+      case 'mcp':
+        return whileOpen(res, (signal) => body.sessionId
+          ? transport.mcp.session(body, signal)
+          : transport.mcp.installed(signal))
+      case 'mcp/market/list':
+        return whileOpen(res, (signal) => transport.mcp.marketList(body, signal))
+      case 'mcp/market/detail':
+        return whileOpen(res, (signal) => transport.mcp.marketDetail(body, signal))
+      case 'mcp/check':
+        return whileOpen(res, (signal) => transport.mcp.check(body, signal))
+      case 'mcp/doctor':
+        return whileOpen(res, (signal) => transport.mcp.doctor(body, signal))
+      case 'mcp/install':
+      case 'mcp/uninstall':
+      case 'mcp/update': {
+        const action = method.slice('mcp/'.length)
+        const result = await transport.mcp[action](body)
+        if (!res.destroyed && !res.writableEnded) json(res, result)
+        return
+      }
       case 'load':
       case 'search':
       case 'contains':
@@ -153,6 +193,7 @@ export async function startBridge({
   onDesktopExit,
   desktop,
   dotFile,
+  workspaceFile,
   transport,
 } = {}) {
   cwd = await realpath(cwd)
@@ -202,6 +243,9 @@ export async function startBridge({
         const conflict = ['PERI_BUSY', 'PERI_SCOPE', 'PERI_SESSION'].includes(error?.code)
         const status = error instanceof HttpError ? error.status
           : conflict ? 409 : error?.code === 'PERI_INVALID' ? 400 : 502
+        if (Number.isInteger(error?.retryAfter) && error.retryAfter >= 0 && error.retryAfter <= 300) {
+          res.setHeader('Retry-After', String(error.retryAfter))
+        }
         json(res, errorBody(error), status)
       }
     },
@@ -232,7 +276,11 @@ export async function startBridge({
     signal?.throwIfAborted()
     turns = createTurns(transport)
     const dots = createDot({ cwd, transport, file: dotFile ?? defaultConfigFile(env) })
-    api = createApi({ cwd, desktop, transport, turns, dots, instanceId, webSession, launch, miniMode: mini?.mode ?? 'external', consumeLaunch })
+    const workspaces = createWorkspaceStore({
+      cwd,
+      file: workspaceFile ?? defaultWorkspaceFile(cwd, env),
+    })
+    api = createApi({ cwd, desktop, transport, turns, dots, workspaces, instanceId, webSession, launch, miniMode: mini?.mode ?? 'external', consumeLaunch })
     mini?.exited?.then(() => {
       if (shutdown) return
       console.error('托管的 Mini 已退出，请检查 mise -E mini run mini logs 后重新启动工作台')

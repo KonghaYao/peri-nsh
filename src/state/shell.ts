@@ -12,7 +12,7 @@ export type Sheet =
   | "more"
   | "share"
   | "files"
-  | "tools"
+  | "mcp"
   | "add"
   | "model"
   | "options"

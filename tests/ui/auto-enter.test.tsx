@@ -1,5 +1,5 @@
 import { expect, open, test, type OpenOptions, type StubRequest } from "nsh/test";
-import { endpoint, info, network, sent, storageOf, testCode, webHeaders, type Fixtures } from "./helpers";
+import { endpoint, info, network, sent, testCode, webHeaders, type Fixtures } from "./helpers";
 
 const launchToken = "launch-token";
 
@@ -9,7 +9,7 @@ function launchOptions(extra: Fixtures = {}): OpenOptions {
     height: 1022,
     platform: "web",
     clock: {},
-    storage: storageOf(),
+    storage: {},
     network: network(extra),
   };
 }

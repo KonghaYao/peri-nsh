@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { endpoint, fixture, network, openWeb, payload, sent, storageOf } from "./helpers";
+import { endpoint, fixture, network, openWeb, payload, sent, workspaceServer } from "./helpers";
 
 const sessions = [
   { sessionId: "kept", title: "保留会话", updatedAt: "2026-06-01T10:00:00" },
@@ -19,15 +19,15 @@ function workspace() {
   return w;
 }
 
-function servers() {
+function servers(server = workspaceServer()) {
   return network({
     ["POST " + endpoint + "list"]: { body: { sessions } },
     ["POST " + endpoint + "load"]: { body: { sessionId: "kept", status: "idle", messages: [{ role: "user", text: "保留历史" }] } },
-  });
+  }, server);
 }
 
 test("未归属和失效归属的 Peri 会话不出现在列表与选择器", async () => {
-  const a = await openWeb({ storage: storageOf(workspace()), network: servers() });
+  const a = await openWeb({ network: servers(workspaceServer(workspace())) });
   expect(a.shows("保留会话")).toBe(true);
   for (const title of hidden) expect(a.shows(title)).toBe(false);
   expect(a.shows("未归属")).toBe(false);

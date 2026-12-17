@@ -1,5 +1,5 @@
 import { expect, test, type App, type OpenOptions, type StubRequest } from "nsh/test";
-import { endpoint, network, openWeb, payload, sent, storageOf, type Fixtures } from "./helpers";
+import { endpoint, network, openWeb, payload, sent, workspaceServer, type Fixtures } from "./helpers";
 import type { Message, Workspace } from "../../src/domain";
 
 const project = { id: "work", title: "工作台", instructions: "" };
@@ -88,7 +88,6 @@ async function launch(
     width: 1365,
     height: 900,
     ...options,
-    storage: storageOf(workspaceFor(items)),
     network: network({
       ["POST " + endpoint + "list"]: { body: listFor(items) },
       ...historyRoutes(items),
@@ -111,7 +110,7 @@ async function launch(
         return replyFor(id || "session-a");
       },
       ...extra,
-    }),
+    }, workspaceServer(workspaceFor(items))),
   });
   await a.press("打开 工作日志");
   await a.wait(250);
@@ -283,11 +282,10 @@ test("窄屏加载混排历史时保留锚点，输入框增高后仍能看到�
   const a = await openWeb({
     width: 390,
     height: 844,
-    storage: storageOf(workspaceFor([history])),
     network: network({
       ["POST " + endpoint + "list"]: { body: listFor([history]) },
       ...historyRoutes([history]),
-    }),
+    }, workspaceServer(workspaceFor([history]))),
   });
   await a.press("打开侧栏");
   await a.press("label:排版 >> nth=0");

@@ -1,7 +1,6 @@
 import { untracked, View, Text, keymap } from "nsh";
 import { observe, activeThread, collapsed, current, ready, storageError } from "../../state/workspace";
 import { compact, drawer, panel, show, close, toast } from "../../state/shell";
-import { restorePort } from "../../state/connection";
 import { threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { Btn, tint, paper, row, fill, maxWidth, ink } from "../shared/controls";
@@ -17,10 +16,6 @@ import { ask, stop } from "../../chat/turn";
 export function Workbench() {
   untracked(() => {
     observe();
-    void restorePort().catch((e) => {
-      storageError.set(String(e));
-      show("storage");
-    });
     if (web) void autoConnect();
   });
   keymap.bind(

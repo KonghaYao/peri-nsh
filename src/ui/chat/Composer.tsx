@@ -28,6 +28,7 @@ import {
   takeBack,
   cancelQueued,
   willAutoSend,
+  rejectRemovedTools,
 } from "../../chat/turn";
 import { RichDraft } from "./RichDraft";
 
@@ -47,9 +48,9 @@ function commands(): Choice[] {
     { id: "attach", label: "/attach", detail: "添加附件", icon: "paperclip", run: () => adding(true) },
     { id: "sources", label: "/sources", detail: "选择资料", icon: "files", run: () => show("files") },
     { id: "project", label: "/project", detail: "新建项目", icon: "folder-plus", run: () => show("project") },
+    { id: "mcp", label: "/mcp", detail: "管理 MCP 服务", icon: "plug", run: () => show("mcp") },
   ];
   if (current()) {
-    choices.push({ id: "tools", label: "/tools", detail: "查看会话工具", icon: "terminal", run: () => show("tools") });
     choices.push({ id: "export", label: "/export", detail: "导出当前聊天", icon: "download", run: () => show("share") });
     choices.push({ id: "new", label: "/new", detail: "新建会话", icon: "square-pen", run: () => {
       if (project()) navigate(project()!.id);
@@ -230,6 +231,7 @@ export function Composer(p: { home?: boolean }) {
   const blocked = () => !!activeThread() || busy() || !hasInput();
   function submit() {
     if (drawer() || panel() || composing() || ask()) return;
+    if (rejectRemovedTools(draft().text)) return;
     const choice = choices()[picked()];
     if (choice) return select(choice);
     if (running() && hasInput()) {

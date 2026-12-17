@@ -17,12 +17,13 @@ import {
   openWeb,
   pairWeb,
   payload,
+  savedWorkspace,
   sent,
   started,
-  storageOf,
   testCode,
   webHeaders,
   workspaceKey,
+  workspaceServer,
   type Fixtures,
 } from "./helpers";
 
@@ -66,14 +67,17 @@ test("发消息、查看回复和分享", async () => {
 });
 
 test("项目创建、项目草稿恢复", async () => {
-  const a = await launch();
+  const server = workspaceServer();
+  const net = network({}, server);
+  const a = await launch({ network: net });
   await a.press("label:新建项目 >> nth=0");
   await a.type("项目名称", "设计系统");
   await a.type("项目说明", "使用中文");
   await a.press("创建项目");
   await a.type("消息", "设计草稿一");
-  await a.waitUntil(() => JSON.stringify(a.storage()).includes("设计草稿一"));
-  const b = await launch({ storage: a.storage() });
+  await a.waitUntil(() => JSON.stringify(server.workspace).includes("设计草稿一"));
+  expect(JSON.stringify(a.storage())).not.toContain("设计草稿一");
+  const b = await launch({ network: net });
   expect(b.value("消息")).toBe("设计草稿一");
   await b.press("项目选项");
   await b.press("项目设置");
@@ -174,13 +178,13 @@ test("创建时提供精确模型标识，发送不附带会话设置", async ()
   expect(a.clipboard()).toContain("第一段内容");
 });
 
-async function connected(send: StubResponse = answer, storage = storageOf(), extra: Fixtures = {}) {
-  return openWeb({ storage, network: network({ ["POST " + endpoint + "send"]: send, ...extra }) });
+async function connected(send: StubResponse = answer, workspace = fixture(), extra: Fixtures = {}) {
+  return openWeb({ network: network({ ["POST " + endpoint + "send"]: send, ...extra }, workspaceServer(workspace)) });
 }
 function storageWith(...ids: string[]) {
   const w = fixture();
   for (const id of ids) w.sessions[id] = { project: "super" };
-  return storageOf(w);
+  return w;
 }
 
 test("同源 web 配对前不发请求，配对后仅用本次网页凭据", async () => {
@@ -190,7 +194,6 @@ test("同源 web 配对前不发请求，配对后仅用本次网页凭据", asy
     height: 1022,
     platform: "web",
     clock: {},
-    storage: storageOf(),
     network: network({
       ["POST " + endpoint + "info"]: { body: info, headers: { "X-Peri-Web-Session": session } },
     }),
@@ -228,14 +231,13 @@ test("同源 web 配对失败后可在欢迎卡片重试", async () => {
     height: 1022,
     platform: "web",
     clock: {},
-    storage: storageOf(),
-    network: {
+    network: network({
       ["POST " + endpoint + "info"]: () => {
         tries++;
         return tries === 1 ? { status: 503, body: { error: "服务未就绪" } } : { body: info, headers: webHeaders };
       },
       ["POST " + endpoint + "list"]: { body: { sessions: [] } },
-    },
+    }),
   });
   await pairWeb(a);
   await a.waitFor("重试连接");
@@ -291,11 +293,14 @@ test("欢迎卡片在手机宽度内完整显示", async () => {
 });
 
 test("同源 web 配对后保留工作区草稿，不保存配对码", async () => {
-  const a = await openWeb();
+  const server = workspaceServer();
+  const net = network({}, server);
+  const a = await openWeb({ network: net });
   await a.type("消息", "本机草稿");
-  await a.waitUntil(() => JSON.stringify(a.storage()).includes("本机草稿"));
+  await a.waitUntil(() => JSON.stringify(server.workspace).includes("本机草稿"));
+  expect(JSON.stringify(a.storage())).not.toContain("本机草稿");
   expect(JSON.stringify(a.storage())).not.toContain(testCode);
-  const b = await openWeb({ storage: a.storage() });
+  const b = await openWeb({ network: net });
   expect(b.value("消息")).toBe("本机草稿");
 });
 
@@ -347,6 +352,7 @@ test("审批需要明确选择，按 Escape 只拒绝这一次", async () => {
   });
   await a.waitFor("复制回复");
   expect(JSON.stringify(a.storage())).not.toContain("sample.txt");
+  expect(JSON.stringify(savedWorkspace(a) ?? {})).not.toContain("sample.txt");
 });
 
 test("同意审批必须携带当前回合标识", async () => {
@@ -430,13 +436,16 @@ test("取消选择文件不修改草稿", async () => {
 });
 
 test("个人显示名重启保留，项目分享只含标题和来源", async () => {
-  const a = await launch();
+  const server = workspaceServer();
+  const net = network({}, server);
+  const a = await launch({ network: net });
   await a.press("个人设置");
   await a.clear("本地显示名");
   await a.type("本地显示名", "小明");
   await a.press("保存");
-  await a.waitUntil(() => JSON.stringify(a.storage()).includes("小明"));
-  const b = await launch({ storage: a.storage() });
+  await a.waitUntil(() => JSON.stringify(server.workspace).includes("小明"));
+  expect(JSON.stringify(a.storage())).not.toContain("小明");
+  const b = await launch({ network: net });
   await b.press("个人设置");
   expect(b.value("本地显示名")).toBe("小明");
   await b.press("关闭");
@@ -450,10 +459,14 @@ test("个人显示名重启保留，项目分享只含标题和来源", async ()
 });
 
 test("前后台切换立即保存待发草稿", async () => {
-  const a = await launch();
+  const server = workspaceServer();
+  const net = network({}, server);
+  const a = await launch({ network: net });
   await a.type("消息", "尚未发送");
   await a.setLifecycle("background");
-  const b = await launch({ storage: a.storage() });
+  await a.waitUntil(() => JSON.stringify(server.workspace).includes("尚未发送"));
+  expect(JSON.stringify(a.storage())).not.toContain("尚未发送");
+  const b = await launch({ network: net });
   expect(b.value("消息")).toBe("尚未发送");
 });
 
@@ -483,7 +496,7 @@ test("新建会话标题只取草稿文本，默认模型不显式指定", async
   const w = fixture();
   w.projects[1].instructions = "项目详细说明";
   w.drafts["p:super"].sources = ["nsh"];
-  const a = await launch({ storage: storageOf(w) });
+  const a = await launch({ network: network({}, workspaceServer(w)) });
   const title = "这是一条消息".repeat(8);
   await a.type("消息", title + "更多");
   await a.press("发送");
@@ -496,11 +509,11 @@ test("新建会话标题只取草稿文本，默认模型不显式指定", async
 test("Web 启动已配置桌面程序时不传可执行路径", async () => {
   const a = await launch({
     platform: "web",
-    network: {
+    network: network({
       ["POST " + endpoint + "info"]: { body: info, headers: webHeaders },
       ["POST " + endpoint + "list"]: { body: { sessions: [] } },
       ["POST " + endpoint + "desktop"]: { body: { opened: true } },
-    },
+    }),
   });
   await a.press("更多");
   await a.press("打开桌面应用");
@@ -599,19 +612,22 @@ test("会话准备期间移除附件会取消本次发送", async () => {
 });
 
 test("损坏的存储不会触发以示例覆盖", async () => {
+  const server = workspaceServer(null);
   const a = await open("../../App.tsx", {
     width: 1365,
     height: 1022,
     platform: "web",
     clock: {},
     storage: { [workspaceKey]: "{" },
-    network: network(),
+    network: network({}, server),
   });
   await pairWeb(a);
   await a.waitFor("检查本地数据");
   await a.press("检查本地数据");
   await a.waitFor("导出未读取的记录");
   expect(a.storage()[workspaceKey]).toBe("{");
+  expect(server.workspace).toBe(null);
+  expect(server.saves).toBe(0);
   await a.press("导出未读取的记录");
   await a.press("关闭");
   expect(a.shows("检查本地数据")).toBe(true);
@@ -683,19 +699,19 @@ test("再次打开 Peri 会话以远端历史为准，本地只保留失败草�
   await a.press("发送");
   await a.waitFor("恢复输入");
   await a.wait(500);
-  const raw = a.storage()[workspaceKey];
-  const stored = JSON.parse(raw);
-  expect(stored.threads).toBe(undefined);
-  expect(stored.messages).toBe(undefined);
+  const stored = savedWorkspace(a)!;
+  expect((stored as unknown as Record<string, unknown>).threads).toBe(undefined);
+  expect((stored as unknown as Record<string, unknown>).messages).toBe(undefined);
   expect(JSON.stringify(stored.sessions)).not.toContain("失败消息");
   expect(stored.drafts["t:session-a"].text).toBe("失败消息");
+  expect(a.storage()[workspaceKey]).toBe(undefined);
   await a.press("更多");
   await a.press("Peri 会话");
   await a.press("label:旧会话 >> nth=0");
   await a.waitFor("原始记录");
   expect(a.shows("备份到归档并更新")).toBe(false);
   expect(a.value("消息")).toBe("失败消息");
-  const saved = JSON.parse(a.storage()[workspaceKey]);
+  const saved = savedWorkspace(a)!;
   expect(saved.sessions["session-a"]).toMatchObject({ project: "super" });
   expect(JSON.stringify(saved)).not.toContain("原始记录");
   expect(saved.drafts["t:session-a"].text).toBe("失败消息");
@@ -740,7 +756,7 @@ test("存储异常时不能用快捷键打开示例", async () => {
     platform: "web",
     clock: {},
     storage: { [workspaceKey]: "{" },
-    network: network(),
+    network: network({}, workspaceServer(null)),
   });
   await pairWeb(a);
   await a.waitFor("重试连接");
@@ -754,20 +770,21 @@ test("生成中关闭后重开从 Peri 拉取历史，不保留本地发送副�
       body: { sessions: [{ sessionId: "session-a", title: "中途退出" }] },
     },
   };
+  const server = workspaceServer();
   const a = await launch({
     network: network({
       ...list,
       ["POST " + endpoint + "send"]: { body: started, parts: [{ body: done("第一段内容"), delay: 5000 }] },
-    }),
+    }, server),
   });
   await a.type("消息", "中途退出");
   await a.press("发送");
   await a.waitFor("停止生成");
   await a.setLifecycle("background");
-  const before = a.storage()[workspaceKey];
+  const before = JSON.stringify(savedWorkspace(a) ?? {});
   expect(before).not.toContain("中途退出");
+  expect(a.storage()[workspaceKey]).toBe(undefined);
   const b = await launch({
-    storage: a.storage(),
     network: network({
       ...list,
       ["POST " + endpoint + "load"]: {
@@ -779,7 +796,7 @@ test("生成中关闭后重开从 Peri 拉取历史，不保留本地发送副�
           ],
         },
       },
-    }),
+    }, server),
   });
   await b.press("label:中途退出 >> nth=0");
   await b.waitFor("Peri 已保存的部分");
@@ -793,7 +810,7 @@ test("真实工作区解析失败时保留原数据备份入口", async () => {
     platform: "web",
     clock: {},
     storage: { [workspaceKey]: "{" },
-    network: network(),
+    network: network({}, workspaceServer(null)),
   });
   await pairWeb(a);
   await a.waitFor("检查本地数据");

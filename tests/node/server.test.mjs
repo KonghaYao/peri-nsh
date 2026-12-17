@@ -345,7 +345,7 @@ test('bounded, typed JSON is checked before dispatch', async (t) => {
     await status(post('info', { [field]: 'override' }), 400)
     await status(post('prepare', { [field]: 'override' }), 400)
   }
-  for (const name of ['plugins', 'installations', 'configurePlugin', 'mcp', 'start', 'stop']) {
+  for (const name of ['plugins', 'installations', 'configurePlugin', 'tools', 'start', 'stop']) {
     await status(post(name), 404)
   }
   for (const bad of [
@@ -380,16 +380,25 @@ test('typed methods forward only the arguments each action needs', async (t) => 
     async load(id) {
       return { sessionId: id, messages: [] }
     },
-    async tools(id) {
-      return [{ id }]
+    mcp: {
+      async installed() {
+        return { writable: true, servers: [] }
+      },
+      async session({ sessionId, serverName }) {
+        return { sessionId, serverName }
+      },
     },
   })
   assert.deepEqual(await status(post('list', { cursor: 'b' }), 200), { sessions: [], nextCursor: 'b', dotSessionId: '' })
   assert.deepEqual(await status(post('prepare'), 200), { sessionId: 'new' })
   assert.deepEqual(await status(post('load', { sessionId: 'c' }), 200), { sessionId: 'c', messages: [] })
-  assert.deepEqual(await status(post('tools', { sessionId: 'one' }), 200), [{ id: 'one' }])
-  await status(post('tools'), 400)
-  await status(post('tools', { sessionId: '' }), 400)
+  assert.deepEqual(await status(post('mcp', {}), 200), { writable: true, servers: [] })
+  assert.deepEqual(
+    await status(post('mcp', { sessionId: 'one', serverName: 'docs' }), 200),
+    { sessionId: 'one', serverName: 'docs' },
+  )
+  await status(post('mcp', { serverName: 'docs' }), 400)
+  await status(post('mcp', { sessionId: '' }), 400)
 })
 
 test('history routes forward typed page requests and cancel work on disconnect', { timeout: 5000 }, async (t) => {
@@ -442,18 +451,23 @@ test('a new session accepts only title and model from the caller', async (t) => 
 const sessionReads = {
   async list() { return { sessions: [{ sessionId: 'other' }] } },
   async load(sessionId) { return { sessionId, messages: [{ text: 'saved' }] } },
-  async tools(sessionId) { return { sessionId, tools: ['Read'] } },
+  mcp: {
+    async installed() { return { writable: true, servers: [] } },
+    async session({ sessionId }) {
+      return { logicalId: sessionId, initPhase: 'ready', servers: [], truncated: false }
+    },
+  },
 }
 
 async function checkDuringStream(post) {
-  const [list, history, tools] = await Promise.all([
+  const [list, history, mcp] = await Promise.all([
     status(post('list'), 200),
     status(post('load', { sessionId: 'other' }), 200),
-    status(post('tools', { sessionId: 'other' }), 200),
+    status(post('mcp', { sessionId: 'other' }), 200),
   ])
   assert.deepEqual(list.sessions, [{ sessionId: 'other' }])
   assert.deepEqual(history, { sessionId: 'other', messages: [{ text: 'saved' }] })
-  assert.deepEqual(tools, { sessionId: 'other', tools: ['Read'] })
+  assert.deepEqual(mcp, { logicalId: 'other', initPhase: 'ready', servers: [], truncated: false })
   await status(post('prepare'), 409)
   await status(post('dot'), 409)
   await status(post('send', { sessionId: 'other', turnId: 'turn_input_b', text: 'test' }), 409)
@@ -487,7 +501,7 @@ test('streaming allows cross-session reads while permission and answer controls 
   await status(post('send', body), 409)
   await status(post('resume', { sessionId: 's', turnId: body.turnId }), 409)
   await checkDuringStream(post)
-  await status(post('tools', { sessionId: 's' }), 200)
+  await status(post('mcp', { sessionId: 's' }), 200)
   await status(post('cancel', { turnId: 'wrong' }), 409)
   const reply = { turnId: body.turnId, requestId: 'p', optionId: 'approve' }
   await status(post('permission', { ...reply, optionId: 'unknown' }), 400)
@@ -678,7 +692,7 @@ test('a restart on the same port cannot redirect a stale tab to a new workspace'
   assert.notEqual(current.instanceId, prior.instanceId)
   assert.notEqual(current.cwd, prior.cwd)
   for (const path of ['list', 'load', 'search', 'contains', 'export',
-    'send', 'prepare', 'tools', 'resume', 'cancel', 'permission', 'answer', 'desktop']) {
+    'send', 'prepare', 'mcp', 'mcp/market/list', 'mcp/install', 'resume', 'cancel', 'permission', 'answer', 'desktop']) {
     await status(next.post(path, {}, { headers: expired }), 401)
     for (const headers of [stale, client]) {
       const error = await status(next.post(path, {}, { headers }), 409)
@@ -780,13 +794,15 @@ test('stale preparation and tool context return recoverable conflicts', async (t
     async prepare() {
       stale('PERI_SCOPE')
     },
-    async tools() {
-      stale('PERI_SESSION')
+    mcp: {
+      async session() {
+        stale('PERI_SESSION')
+      },
     },
   })
   for (const [method, code] of [
     ['prepare', 'PERI_SCOPE'],
-    ['tools', 'PERI_SESSION'],
+    ['mcp', 'PERI_SESSION'],
   ]) {
     const result = await status(post(method, { sessionId: 'stale' }), 409)
     assert.equal(result.code, code)

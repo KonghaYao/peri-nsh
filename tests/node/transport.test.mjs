@@ -108,7 +108,7 @@ test('create and list preserve server metadata, model, paging and workspace scop
   }
   assert.equal(state.calls.length, calls)
   state.session.metadata.nsh_workspace = 'moved'
-  await assert.rejects(api.tools(sessionId), { code: 'PERI_SCOPE' })
+  await assert.rejects(api.mcp.session({ sessionId }), { code: 'PERI_SCOPE' })
   await assert.rejects(api.list(), { code: 'PERI_SCOPE' })
 })
 
@@ -144,7 +144,6 @@ test('history follows item cursors and links tool output, plan, reasoning and co
       ? page(ordered.slice(3), { logicalId: sessionId })
       : page(ordered.slice(0, 3), { logicalId: sessionId, nextCursor: 3, has_more: true })
   }
-  state.session.agent.tools = [{ type: 'mcp', server_label: 'docs', transport: { server_url: apiKey } }]
   const { messages } = await api.load(sessionId)
   assert.deepEqual(calls, [null, '3'])
   assert.equal(messages.length, 2)
@@ -153,9 +152,6 @@ test('history follows item cursors and links tool output, plan, reasoning and co
   assert.deepEqual(messages[1].usage, { used: 321, size: 1024 })
   assert.equal(messages[1].tools[0].output, 'ok')
   assert.equal(messages[1].text, 'done')
-  assert.deepEqual(await api.tools(sessionId), { tools: [
-    { kind: 'mcp', name: 'docs' }, { kind: 'called', name: 'TodoWrite' },
-  ] })
   state.turn.status = 'waiting'
   state.session.status = 'requires_action'
   const pending = await api.load(sessionId)
@@ -367,7 +363,6 @@ test('a mismatched item page cannot cross the verified session boundary', async 
   const { api, state, sessionId } = await setup(t)
   state.items = () => page([user(state.turnId, 'other workspace')], { logicalId: 'other' })
   await assert.rejects(api.load(sessionId), { status: 502 })
-  await assert.rejects(api.tools(sessionId), { status: 502 })
 })
 
 test('a terminal SSE frame racing the control receipt does not abort an accepted cancellation', async () => {

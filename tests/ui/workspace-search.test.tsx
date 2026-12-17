@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { endpoint, fixture, network, openWeb, payload, sent, storageOf } from "./helpers";
+import { endpoint, fixture, network, openWeb, payload, sent, workspaceServer } from "./helpers";
 
 const route = "POST " + endpoint;
 const sessionId = "example-2";
@@ -77,14 +77,13 @@ test("全局正文查找每批十二个会话，最多两个并发，继续才�
   const workspace = fixture();
   workspace.sessions = Object.fromEntries(sessions.map(s => [s.sessionId, { project: "super" }]));
   const a = await openWeb({
-    storage: storageOf(workspace),
     network: network({
       [route + "list"]: { body: { sessions } },
       [route + "contains"]: (r) => {
         const id = JSON.parse(r.body ?? "{}").sessionId;
         return { delay: 500, body: { sessionId: requests++ === 0 ? "wrong" : id, matched: false } };
       },
-    }),
+    }, workspaceServer(workspace)),
   });
   for (const item of sessions) {
     if (!a.shows("打开 " + item.title)) await a.press("更多聊天");

@@ -43,6 +43,7 @@ class Model:
     def __init__(self, port):
         self.port = port
         self.calls = []
+        self.requests = []
         self.read = False
         self.referenced = False
         self.answered = False
@@ -62,6 +63,10 @@ class Model:
 
     def reply(self, body):
         messages = body["messages"]
+        self.requests.append({
+            "tools": [item.get("function", item).get("name", "") for item in body.get("tools", [])],
+            "system_developer": [text(m) for m in messages if m.get("role") in ("system", "developer")],
+        })
         if any("<session_title_directive>" in text(m) for m in messages):
             return "准备版本发布"
         if any("<prediction_directive>" in text(m) for m in messages):

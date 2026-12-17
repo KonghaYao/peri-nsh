@@ -8,7 +8,7 @@ import { Add, Files, Note, SourceView } from "../workspace/Sources";
 import { Dialog as Modal } from "nsh/base";
 import { Restore, Approval } from "../chat/Approval";
 import { Connect, Desktop, Models } from "../connection/Connection";
-import { Tools } from "../chat/Tools";
+import { Mcp } from "../workspace/Mcp";
 import { Archive, History, ThreadPanel } from "../workspace/Sessions";
 import { Delete, ProjectForm, ProjectMenu } from "../workspace/ProjectSettings";
 import { More, Profile } from "../workspace/Profile";
@@ -43,7 +43,7 @@ const sheets = {
   more: ["更多", More],
   share: ["分享", Share],
   files: ["选择文件和来源", Files],
-  tools: ["会话工具", Tools],
+  mcp: ["MCP 管理", Mcp],
   add: ["添加", Add],
   model: ["会话模型", Models],
   options: ["项目选项", ProjectMenu],
@@ -73,7 +73,7 @@ function Card(p: { which: Exclude<Sheet, ""> | "permission" }) {
       style={{
         display: hidden() ? "none" : undefined,
         width: "100%",
-        maxWidth: p.which === "search" ? 610 : 476,
+        maxWidth: p.which === "search" ? 610 : p.which === "mcp" ? 560 : 476,
         maxHeight: windowSize().height - 48,
         backgroundColor: "#ffffff",
         borderRadius: 23,

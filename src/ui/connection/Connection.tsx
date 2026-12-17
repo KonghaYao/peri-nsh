@@ -12,7 +12,6 @@ import { ink } from "../shared/controls";
 export function Connect() {
   const address = signal(port()),
     secret = signal(web ? "" : pairing());
-  unreadable.set(null);
   pending.set("");
   return (
     <View>

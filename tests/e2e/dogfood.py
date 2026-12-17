@@ -14,10 +14,31 @@ from pairing import paired_client
 from model import ASK, EXPAND, FOLLOW_UP, REVIEW, SUMMARY, WRITE, provider
 
 ROOT = Path(__file__).resolve().parents[2]
+EXPECTED_TOOLS = {
+    "Read", "Write", "Edit", "Glob", "Grep", "folder_operations", "Bash",
+    "WebSearch", "WebFetch", "artifact", "TodoWrite", "SkillTool",
+    "DiscoverSkillsTool", "Agent", "AskUserQuestion", "ToolSearch",
+    "ToolInvoke", "ReadContextArchive",
+}
 
 
 def ok(message):
     print("PASS", message, flush=True)
+
+
+def assert_model_surface(model):
+    assert model.requests, "model received no requests"
+    tool_requests = [request for request in model.requests if request["tools"]]
+    assert tool_requests, "model received no requests with tools"
+    for request in model.requests:
+        tools = set(request["tools"])
+        assert not any("kanban" in name.lower() for name in tools), sorted(tools)
+        assert all("## Coordinator Mode" not in block for block in request["system_developer"]), (
+            "Coordinator Mode prompt present")
+    for request in tool_requests:
+        tools = set(request["tools"])
+        assert tools == EXPECTED_TOOLS, (
+            "missing", sorted(EXPECTED_TOOLS - tools), "unexpected", sorted(tools - EXPECTED_TOOLS))
 
 
 def fixture(root, model):
@@ -28,6 +49,7 @@ def fixture(root, model):
     settings.parent.mkdir(parents=True)
     settings.write_text(json.dumps({"config": {
         "active_alias": "sonnet",
+        "betas": {"coordinator-v1": False},
         "providers": [{"id": "fixture", "type": "openai", "apiKey": secrets.token_hex(16),
                        "baseUrl": f"http://127.0.0.1:{model.port}/v1"}],
         "profiles": {"sonnet": {"provider": "fixture", "model": "stub-model"}},
@@ -216,6 +238,9 @@ def check(browser, screens, backend, model):
             expect(field("消息")).to_have_value("稍后再补充其他意见")
             shot("10-queue")
             ok("Successful end delivered the queued message once and preserved new input")
+            assert_model_surface(model)
+            ok(f"Model requests expose all 18 builtin tools, no Kanban, no Coordinator Mode "
+               f"({len(model.requests)} requests)")
             assert not errors, errors
             assert all(status == 200 for i, (_, status) in enumerate(routes) if i != stale), routes
             ok("No page exceptions or unexpected API failures")

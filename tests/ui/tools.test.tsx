@@ -7,8 +7,7 @@ import {
   network,
   openWeb,
   started,
-  storageOf,
-  workspaceKey,
+  workspaceServer,
 } from "./helpers";
 
 const tool = (value: object) => frame({ type: "tool", ...value });
@@ -167,12 +166,12 @@ test("历史工具条目可回放，本地旧消息不再显示", async () => {
   };
   const w = fixture();
   w.sessions["old"] = { project: "super" };
+  const server = workspaceServer(w);
   const a = await openWeb({
-    storage: storageOf(w),
     network: network({
       ["POST " + endpoint + "list"]: { body: { sessions: [{ sessionId: "old", title: "旧会话" }] } },
       ["POST " + endpoint + "load"]: { body: history },
-    }),
+    }, server),
   });
   await a.press("更多");
   await a.press("Peri 会话");
@@ -184,7 +183,8 @@ test("历史工具条目可回放，本地旧消息不再显示", async () => {
   await a.waitFor("file body");
   expect(a.shows("/tmp/a.rs")).toBe(true);
 
-  expect(a.storage()[workspaceKey]).not.toContain("file body");
+  expect(JSON.stringify(server.workspace)).not.toContain("file body");
+  expect(JSON.stringify(a.storage())).not.toContain("file body");
 });
 
 test("仅完整 Edit 请求展开后显示替换预览，Write 和截断输入不推断差异", async () => {

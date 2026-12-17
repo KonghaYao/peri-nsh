@@ -1,13 +1,15 @@
 import { expect, test, type App, type OpenOptions } from "nsh/test";
 import type { Workspace } from "../../src/domain";
-import { frame, endpoint, fixture, network, openWeb, sampleSessions, started, storageOf, workspaceKey } from "./helpers";
+import { frame, endpoint, fixture, network, openWeb, savedWorkspace, sampleSessions, started, workspaceServer, workspaceKey } from "./helpers";
 
 function launch(options: OpenOptions = {}) {
   return openWeb(options);
 }
 async function saved(a: App): Promise<Workspace> {
   await a.wait(250);
-  return JSON.parse(a.storage()[workspaceKey]);
+  const value = savedWorkspace(a);
+  if (!value) throw Error("工作区尚未保存");
+  return value;
 }
 async function manage(a: App) {
   await a.press("管理项目来源");
@@ -61,7 +63,7 @@ test("在管理面板上传也不改草稿，附件入口可直接写入草稿",
 test("从其他项目复制资料副本，原件和草稿不变，避免重复添加", async () => {
   const w = fixture();
   w.sources.push({ id: "math-note", project: "math", kind: "note", title: "数学笔记", body: "重要摘要" });
-  const a = await launch({ storage: storageOf(w) });
+  const a = await launch({ network: network({}, workspaceServer(w)) });
   const original = w.sources.find((s) => s.id === "math-note")!;
   await manage(a);
   await a.press("从资料空间选择");
@@ -112,10 +114,11 @@ test("修改已引用资料后，现有草稿保持引用，失败恢复不自�
 });
 
 test("运行期间归档和移动被拒绝时不跳转，停止后能归档和恢复", async () => {
+  const server = workspaceServer();
   const a = await launch({
     network: network({
       ["POST " + endpoint + "send"]: { body: started, parts: [{ body: frame({ type: "done", sessionId: "session-a", stopReason: "cancelled", text: "" }), delay: 1200 }] },
-    }),
+    }, server),
   });
   await a.type("消息", "运行中");
   await a.press("发送");
@@ -132,12 +135,11 @@ test("运行期间归档和移动被拒绝时不跳转，停止后能归档和�
   await a.press("归档聊天");
   expect((await saved(a)).sessions["session-a"]).toMatchObject({ project: "super", archived: true });
   const b = await launch({
-    storage: a.storage(),
     network: network({
       ["POST " + endpoint + "list"]: {
         body: { sessions: [...sampleSessions, { sessionId: "session-a", title: "运行中" }] },
       },
-    }),
+    }, server),
   });
   await b.press("更多");
   await b.press("已归档");
@@ -153,11 +155,13 @@ const png = new Uint8Array([
 ]);
 
 test("二进制内容即使伪装成文本也不会进入草稿", async () => {
-  const a = await launch();
+  const server = workspaceServer();
+  const a = await launch({ network: network({}, server) });
   a.onPick(() => [{ name: "剪贴板.txt", data: png }]);
   await upload(a);
   expect(a.texts().join(" ")).toContain("当前仅支持 UTF-8 文本");
-  expect((await saved(a)).drafts["p:super"].sources).toHaveLength(0);
+  await a.wait(200);
+  expect(server.workspace!.drafts["p:super"].sources).toHaveLength(0);
 });
 
 test("图片内容不受支持时报告文件名，批量导入不留下部分记录", async () => {
@@ -202,7 +206,6 @@ test("真实会话列表为无标题会话显示本地日期和会话标识", as
   w.sessions["a-03"] = { project: "super" };
   w.sessions["a-04"] = { project: "super" };
   const a = await launch({
-    storage: storageOf(w),
     network: network({
       ["POST " + endpoint + "list"]: {
         body: {
@@ -214,7 +217,7 @@ test("真实会话列表为无标题会话显示本地日期和会话标识", as
           ],
         },
       },
-    }),
+    }, workspaceServer(w)),
   });
   await a.press("更多");
   await a.press("Peri 会话");
@@ -252,7 +255,8 @@ test("大文件、批次超额和错误编码均给出针对性提示，已有�
 });
 
 test("移除项目后聊天不再显示，资料保留为未分组", async () => {
-  const a = await launch();
+  const server = workspaceServer();
+  const a = await launch({ network: network({}, server) });
   await a.type("消息", "项目草稿");
   await a.press("打开 Peri登录对接问题");
   await a.type("消息", "会话草稿");
@@ -272,11 +276,11 @@ test("移除项目后聊天不再显示，资料保留为未分组", async () =>
   expect(w.sessions[sid]).toMatchObject({ project: "" });
   expect(w.sources.find((s) => s.title === "Native Shell")).toMatchObject({ project: "" });
   expect(w.drafts["t:" + sid].sources).toHaveLength(1);
-  const b = await launch({ storage: a.storage() });
+  const b = await launch({ network: network({}, server) });
   expect(b.shows("打开 Peri登录对接问题")).toBe(false);
   await b.press("资料空间");
   expect(b.shows("Native Shell")).toBe(true);
-  expect((await saved(b)).sources.find((s) => s.title === "Native Shell")).toMatchObject({ project: "" });
+  expect(server.workspace!.sources.find((s) => s.title === "Native Shell")).toMatchObject({ project: "" });
   await b.press("关闭");
   await b.press("更多");
   await b.press("Peri 会话");
@@ -285,7 +289,8 @@ test("移除项目后聊天不再显示，资料保留为未分组", async () =>
 });
 
 test("移除本地归属要先确认，只清理归属和草稿", async () => {
-  const a = await launch();
+  const server = workspaceServer();
+  const a = await launch({ network: network({}, server) });
   const sid = sampleSessions.find((s) => s.title === "Peri登录对接问题")!.sessionId;
   await a.press("打开 Peri登录对接问题");
   await a.type("消息", "保留到确认");
@@ -298,12 +303,13 @@ test("移除本地归属要先确认，只清理归属和草稿", async () => {
   await a.press("移除本地归属");
   await a.press("确认移除本地归属");
   await a.wait(350);
-  const raw = a.storage()[workspaceKey];
-  const w = JSON.parse(raw);
+  const w = server.workspace!;
+  const raw = JSON.stringify(w);
   expect(raw).not.toContain("保留到确认");
   expect(w.sessions[sid]).toBe(undefined);
   expect(w.drafts["t:" + sid]).toBe(undefined);
   expect(raw).toContain("Native Shell");
+  expect(a.storage()[workspaceKey]).toBe(undefined);
   expect(a.shows("Peri登录对接问题")).toBe(false);
   await a.press("更多");
   await a.press("Peri 会话");

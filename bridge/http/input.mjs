@@ -1,5 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { fitsInput } from '../../shared/input-size.mjs'
+import { mcpLocalNameProblem } from '../../shared/mcp-name.mjs'
+import { cleanWorkspace } from '../../shared/workspace.mjs'
 import { HttpError } from '../errors.mjs'
 
 // Origin protects against other pages, never against other local users.
@@ -80,7 +82,6 @@ function id(value, key, max = 512) {
 const schemas = new Map([
   ['info', []],
   ['desktop', []],
-  ['tools', ['sessionId']],
   ['list', ['cursor']],
   ['load', ['sessionId', 'cursor']],
   ['search', ['sessionId', 'query', 'index']],
@@ -93,7 +94,108 @@ const schemas = new Map([
   ['cancel', ['turnId']],
   ['permission', ['turnId', 'requestId', 'optionId']],
   ['answer', ['turnId', 'requestId', 'action', 'content']],
+  ['workspace', []],
+  ['workspace/save', ['baseRevision', 'workspace']],
+  ['mcp', ['sessionId', 'serverName']],
+  ['mcp/market/list', ['q', 'cursor']],
+  ['mcp/market/detail', ['name', 'version']],
+  ['mcp/check', ['localName']],
+  ['mcp/doctor', ['localName', 'deep']],
+  ['mcp/install', ['name', 'version', 'localName', 'planTag', 'sessionId']],
+  ['mcp/uninstall', ['localName', 'entryTag', 'sessionId']],
+  ['mcp/update', ['localName', 'version', 'planTag', 'sessionId']],
 ])
+
+const mcpMethods = new Set([
+  'mcp', 'mcp/market/list', 'mcp/market/detail', 'mcp/check', 'mcp/doctor',
+  'mcp/install', 'mcp/uninstall', 'mcp/update',
+])
+const MCP_CONTROL = /[\u0000-\u001f\u007f-\u009f]/
+
+function invalidMcp(message) {
+  throw new HttpError(400, message, 'invalid_input')
+}
+
+function mcpString(value, key, max, { allowEmpty = false, noWhitespace = false } = {}) {
+  if (
+    typeof value !== 'string' ||
+    value.length > max ||
+    MCP_CONTROL.test(value) ||
+    (!allowEmpty && !value.trim()) ||
+    (noWhitespace && /\s/.test(value))
+  ) {
+    invalidMcp('请检查 ' + key)
+  }
+  return value
+}
+
+function mcpLocalName(value) {
+  const problem = mcpLocalNameProblem(value)
+  if (problem === 'reserved') invalidMcp('本机名称不能使用 Peri 保留名')
+  if (problem) invalidMcp('请检查 localName')
+}
+
+function validateMcp(method, body) {
+  const allowed = schemas.get(method)
+  if (
+    body === null || typeof body !== 'object' || Array.isArray(body) ||
+    Object.keys(body).some((name) => !allowed.includes(name))
+  ) {
+    invalidMcp('请求字段不正确')
+  }
+  if ('sessionId' in body) {
+    if (
+      typeof body.sessionId !== 'string' || !body.sessionId.trim() ||
+      body.sessionId.length > 512 || /[\u0000-\u001f]/.test(body.sessionId)
+    ) {
+      invalidMcp('请检查 sessionId')
+    }
+  }
+  switch (method) {
+    case 'mcp':
+      if ('serverName' in body) {
+        mcpString(body.serverName, 'serverName', 256)
+        if (!('sessionId' in body)) invalidMcp('指定 MCP 服务时需要提供会话标识')
+      }
+      break
+    case 'mcp/market/list':
+      if ('q' in body) mcpString(body.q, 'q', 256, { allowEmpty: true })
+      if ('cursor' in body) mcpString(body.cursor, 'cursor', 8192)
+      break
+    case 'mcp/market/detail':
+      mcpString(body.name, 'name', 256)
+      mcpString(body.version, 'version', 128, { noWhitespace: true })
+      if (body.version.toLowerCase() === 'latest') invalidMcp('请提供精确版本号，不支持 latest')
+      break
+    case 'mcp/check':
+      if ('localName' in body) mcpLocalName(body.localName)
+      break
+    case 'mcp/doctor':
+      if ('localName' in body) mcpLocalName(body.localName)
+      if ('deep' in body && typeof body.deep !== 'boolean') invalidMcp('请检查 deep')
+      if (body.deep === true && !('localName' in body)) {
+        invalidMcp('深度诊断需要指定 localName')
+      }
+      break
+    case 'mcp/install':
+      mcpString(body.name, 'name', 256)
+      mcpString(body.version, 'version', 128, { noWhitespace: true })
+      if (body.version.toLowerCase() === 'latest') invalidMcp('请提供精确版本号，不支持 latest')
+      mcpLocalName(body.localName)
+      mcpString(body.planTag, 'planTag', 512)
+      break
+    case 'mcp/uninstall':
+      mcpLocalName(body.localName)
+      mcpString(body.entryTag, 'entryTag', 512)
+      break
+    case 'mcp/update':
+      mcpLocalName(body.localName)
+      mcpString(body.version, 'version', 128, { noWhitespace: true })
+      if (body.version.toLowerCase() === 'latest') invalidMcp('请提供精确版本号，不支持 latest')
+      mcpString(body.planTag, 'planTag', 512)
+      break
+  }
+}
 
 function answer({ action, content }) {
   if (!['accept', 'decline', 'cancel'].includes(action)) throw new HttpError(400, '请检查回答动作')
@@ -113,6 +215,7 @@ function answer({ action, content }) {
 export function validate(method, body) {
   const allowed = schemas.get(method)
   if (!allowed) throw new HttpError(404, '未知接口')
+  if (mcpMethods.has(method)) return validateMcp(method, body)
   fields(body, allowed)
   if (allowed.includes('turnId')) {
     id(body.turnId, 'turnId', 128)
@@ -121,6 +224,29 @@ export function validate(method, body) {
   if (allowed.includes('requestId')) id(body.requestId, 'requestId')
   if (allowed.includes('sessionId') && (method !== 'prepare' || 'sessionId' in body)) id(body.sessionId, 'sessionId')
   switch (method) {
+    case 'workspace/save': {
+      if (
+        !('baseRevision' in body) ||
+        typeof body.baseRevision !== 'string' ||
+        body.baseRevision.length > 512 ||
+        /[\u0000-\u001f]/.test(body.baseRevision)
+      ) {
+        throw new HttpError(400, '请检查 baseRevision', 'invalid_input')
+      }
+      if (!('workspace' in body)) {
+        throw new HttpError(400, '缺少工作区数据', 'invalid_input')
+      }
+      try {
+        body.workspace = cleanWorkspace(body.workspace)
+      } catch (error) {
+        throw new HttpError(
+          400,
+          error instanceof Error ? error.message : '工作区数据无效',
+          'invalid_input',
+        )
+      }
+      break
+    }
     case 'list':
       if ('cursor' in body) id(body.cursor, 'cursor', 8192)
       break

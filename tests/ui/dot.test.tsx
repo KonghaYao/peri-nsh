@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { choices, endpoint, frame, info, network, openWeb, payload, sent, webHeaders, workspaceKey } from "./helpers";
+import { choices, endpoint, frame, info, network, openWeb, payload, sent, webHeaders, workspaceKey, workspaceServer } from "./helpers";
 
 const dotId = "dot-1";
 const templates = [
@@ -8,14 +8,14 @@ const templates = [
   "根据已选来源整理摘要，标明暂时没有证据的结论。",
 ];
 
-function opened(extra = {}) {
+function opened(extra = {}, server = workspaceServer()) {
   return openWeb({
     network: network({
       ["POST " + endpoint + "dot"]: { body: { sessionId: dotId, recovered: false } },
       ["POST " + endpoint + "load"]: { body: { sessionId: dotId, status: "idle", messages: [{ role: "user", text: "dot 历史" }] } },
       ["POST " + endpoint + "prepare"]: { body: { ...choices, sessionId: dotId } },
       ...extra,
-    }),
+    }, server),
   });
 }
 
@@ -43,9 +43,10 @@ test("dot 打开为独立会话视图，可读取历史、发送并显示工具�
     }) +
     frame({ type: "delta", text: "已读取" }) +
     frame({ type: "done", sessionId: dotId, stopReason: "end_turn", text: "已读取" });
+  const server = workspaceServer();
   const a = await opened({
     ["POST " + endpoint + "send"]: { body: stream },
-  });
+  }, server);
   await a.press("dot");
   await a.waitFor("dot 历史");
   expect(sent(a, "dot")).toHaveLength(1);
@@ -61,13 +62,13 @@ test("dot 打开为独立会话视图，可读取历史、发送并显示工具�
   expect(a.shows("dot 历史")).toBe(true);
 
   await a.wait(300);
-  const raw = a.storage()[workspaceKey];
+  const saved = server.workspace!;
+  const raw = JSON.stringify(saved);
   expect(raw).not.toContain(dotId);
   expect(raw).not.toContain("dot 历史");
   expect(raw).not.toContain("已读取");
-  const saved = JSON.parse(raw);
   expect(saved.sessions[dotId]).toBe(undefined);
-  expect(JSON.stringify(saved)).not.toContain("dot 历史");
+  expect(a.storage()[workspaceKey]).toBe(undefined);
 });
 
 test("dot 模板只在会话内提供，点击后写入草稿", async () => {
@@ -135,19 +136,20 @@ test("再次打开 dot 复用同一会话并刷新历史", async () => {
 });
 
 test("刷新页面后 dot 仍使用同一会话", async () => {
-  const first = await opened();
+  const server = workspaceServer();
+  const first = await opened({}, server);
   await first.press("dot");
   await first.waitFor("dot 历史");
   const second = await openWeb({
-    storage: first.storage(),
     network: network({
       ["POST " + endpoint + "info"]: { headers: webHeaders, body: { ...info, dotSessionId: dotId } },
       ["POST " + endpoint + "dot"]: { body: { sessionId: dotId, recovered: false } },
       ["POST " + endpoint + "load"]: { body: { sessionId: dotId, status: "idle", messages: [{ role: "user", text: "刷新后的历史" }] } },
-    }),
+    }, server),
   });
   await second.press("dot");
   await second.waitFor("刷新后的历史");
   expect(payload(second, "load")).toEqual({ sessionId: dotId });
-  expect(second.storage()[workspaceKey]).not.toContain(dotId);
+  expect(JSON.stringify(server.workspace)).not.toContain(dotId);
+  expect(second.storage()[workspaceKey]).toBe(undefined);
 });

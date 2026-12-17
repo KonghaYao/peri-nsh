@@ -3,7 +3,7 @@ import { createAgentClient, protocolError } from './agents.mjs'
 import { events, observeTurn } from './events.mjs'
 import { HttpError } from '../errors.mjs'
 import { createHistory } from './history.mjs'
-import { assistant, isActive, toolsFor, turnCursor, usageOf } from './projection.mjs'
+import { assistant, isActive, turnCursor, usageOf } from './projection.mjs'
 
 function input(text) {
   return {
@@ -151,7 +151,17 @@ export function createTransport(config) {
     search: history.search,
     contains: history.contains,
     export: history.export,
-    tools: (id, signal) => toolsFor(client, id, signal),
+    mcp: {
+      installed: (signal) => client.mcp.installed(signal),
+      session: (body, signal) => client.mcp.session(body, signal),
+      marketList: (body, signal) => client.mcp.marketList(body, signal),
+      marketDetail: (body, signal) => client.mcp.marketDetail(body, signal),
+      check: (body, signal) => client.mcp.check(body, signal),
+      doctor: (body, signal) => client.mcp.doctor(body, signal),
+      install: (body) => client.mcp.install(body),
+      uninstall: (body) => client.mcp.uninstall(body),
+      update: (body) => client.mcp.update(body),
+    },
     send: (prompt) => run(client, false, prompt),
     resume: (prompt) => run(client, true, prompt),
     close() {

@@ -108,22 +108,6 @@ export function projectTurn(items, turn) {
   return messages
 }
 
-export async function toolsFor(client, sessionId, signal) {
-  const session = await client.get(sessionId, signal)
-  const tools = []
-  for (const tool of session.agent?.tools ?? []) {
-    if (tool.type === 'mcp' && tool.server_label) tools.push({ name: tool.server_label, kind: 'mcp' })
-  }
-  const names = new Set()
-  for await (const page of client.pages(sessionId, 'items', signal)) {
-    for (const item of page.data) {
-      if (item.type === 'function_call' && item.name) names.add(item.name)
-    }
-  }
-  for (const name of names) tools.push({ name, kind: 'called' })
-  return { tools }
-}
-
 // Mini preserves the input id, kind and source when it replaces an oversized
 // payload with a truncation marker. Such a row no longer carries a role.
 export function userInput(row) {

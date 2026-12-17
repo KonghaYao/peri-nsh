@@ -18,7 +18,9 @@ test("键盘命令打开本机帮助，保留非命令草稿，路径按原文�
   expect(payload(a, "send").text).toContain("/src/main.rs");
   await a.type("消息", "/tools");
   await a.submit("消息");
-  expect(a.shows("会话工具")).toBe(true);
+  expect(a.shows("Installed")).toBe(false);
+  expect(a.shows("已移除，请用 /mcp")).toBe(true);
+  expect(a.value("消息")).toBe("/tools");
   expect(sent(a, "send")).toHaveLength(1);
 });
 

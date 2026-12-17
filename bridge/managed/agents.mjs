@@ -1,5 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { HttpError } from '../errors.mjs'
+import {
+  McpSchemaError, mcpBadResponse, mcpFailure, mcpNetworkFailure, parseRetryAfter,
+  projectCheck, projectDoctor, projectInstalled, projectMarketDetail, projectMarketList,
+  projectReceipt, projectSession,
+} from './mcp.mjs'
 
 const sessions = '/v1/agents/sessions'
 const scopeError = () => new HttpError(409, '当前工作区没有这个 Mini 会话', 'PERI_SCOPE')
@@ -49,10 +54,11 @@ export function createAgentClient({ cwd, baseUrl, apiKey, fetch: request = globa
     return value
   }
 
-  async function call(route, { signal, body, key, stream = false, expected = 200 } = {}) {
+  async function call(route, { signal, body, key, stream = false, expected = 200, mcp } = {}) {
     const timer = new AbortController()
     const deadline = setTimeout(() => timer.abort(), 25_000)
     const combined = AbortSignal.any([closed.signal, timer.signal, ...(signal ? [signal] : [])])
+    const badResponse = () => (mcp ? mcpBadResponse(mcp.kind) : protocolError())
     try {
       const response = await request(origin.origin + route, {
         method: body ? 'POST' : 'GET',
@@ -70,25 +76,44 @@ export function createAgentClient({ cwd, baseUrl, apiKey, fetch: request = globa
       })
       if (Array.isArray(expected) ? !expected.includes(response.status) : response.status !== expected) {
         const error = await response.json().catch(() => null)
+        if (mcp) {
+          signal?.throwIfAborted()
+          if (timer.signal.aborted) {
+            throw mcpNetworkFailure(error, {
+              timedOut: true, write: mcp.write, operation: mcp.operation,
+            })
+          }
+          const code = typeof error?.error?.code === 'string' ? error.error.code : undefined
+          if (mcp.sessionPreflight && response.status === 404 && code === 'unknown_agent') throw scopeError()
+          const retryAfter = response.status === 429 ? parseRetryAfter(response.headers.get('retry-after')) : undefined
+          throw mcpFailure(response.status, code, retryAfter)
+        }
         throw failure(response.status, error?.error?.code)
       }
       const type = response.headers.get('content-type')?.split(';')[0].trim()
       if (response.headers.get('x-peri-swarm-contract') !== '1' ||
           type !== (stream ? 'text/event-stream' : 'application/json')) {
         await response.body?.cancel()
-        throw protocolError()
+        throw badResponse()
       }
       if (stream) {
-        if (!response.body) throw protocolError()
+        if (!response.body) throw badResponse()
         return response.body
       }
       return await response.json().catch((error) => {
-        if (error instanceof SyntaxError) throw protocolError(error)
+        if (error instanceof SyntaxError) {
+          throw mcp ? mcpBadResponse(mcp.kind) : protocolError(error)
+        }
         throw error
       })
     } catch (error) {
       if (error instanceof HttpError) throw error
       signal?.throwIfAborted()
+      if (mcp) {
+        throw mcpNetworkFailure(error, {
+          timedOut: timer.signal.aborted, write: mcp.write, operation: mcp.operation,
+        })
+      }
       const message = timer.signal.aborted ? 'Mini 响应超时，请检查历史' : '无法连接本机 Mini，请检查服务状态'
       throw new HttpError(502, message, undefined, { cause: error })
     } finally {
@@ -117,6 +142,28 @@ export function createAgentClient({ cwd, baseUrl, apiKey, fetch: request = globa
 
   async function get(id, signal) {
     return scoped(await call(path(id), { signal }), id)
+  }
+
+  async function scopedSession(id, signal) {
+    const row = await call(path(id), {
+      signal,
+      mcp: { kind: 'mini', sessionPreflight: true, operation: 'session' },
+    })
+    return scoped(row, id)
+  }
+
+  function projected(kind, data, project) {
+    try {
+      return project(data)
+    } catch (error) {
+      if (error instanceof McpSchemaError) throw mcpBadResponse(kind)
+      throw error
+    }
+  }
+
+  async function resolveWriteLogicalId(sessionId) {
+    if (sessionId === undefined) return undefined
+    return (await scopedSession(sessionId)).id
   }
 
   async function prepare(sessionId, title, model, { signal, creationId } = {}) {
@@ -183,8 +230,112 @@ export function createAgentClient({ cwd, baseUrl, apiKey, fetch: request = globa
     return row
   }
 
+  const mcp = {
+    async installed(signal) {
+      const data = await call('/v1/peri/mcp/installed', {
+        signal,
+        mcp: { kind: 'mini', operation: 'installed' },
+      })
+      return projected('mini', data, projectInstalled)
+    },
+    async session({ sessionId, serverName }, signal) {
+      const row = await scopedSession(sessionId, signal)
+      const logicalId = row.id
+      const query = new URLSearchParams()
+      if (serverName !== undefined) query.set('serverName', serverName)
+      const suffix = query.toString() ? '?' + query : ''
+      const data = await call('/v1/peri/mcp/sessions/' + encodeURIComponent(logicalId) + suffix, {
+        signal,
+        mcp: { kind: 'mini', operation: 'session' },
+      })
+      return projected('mini', data, (value) => projectSession(value, { logicalId, serverName }))
+    },
+    async marketList({ q, cursor } = {}, signal) {
+      const query = new URLSearchParams()
+      if (typeof q === 'string' && q.trim() !== '') query.set('q', q)
+      if (cursor !== undefined) query.set('cursor', cursor)
+      const suffix = query.toString() ? '?' + query : ''
+      const data = await call('/v1/peri/mcp/market/servers' + suffix, {
+        signal,
+        mcp: { kind: 'market', operation: 'market-list' },
+      })
+      return projected('market', data, projectMarketList)
+    },
+    async marketDetail({ name, version }, signal) {
+      const query = new URLSearchParams({ name, version })
+      const data = await call('/v1/peri/mcp/market/detail?' + query, {
+        signal,
+        mcp: { kind: 'market', operation: 'market-detail' },
+      })
+      return projected('market', data, projectMarketDetail)
+    },
+    async check({ localName } = {}, signal) {
+      const query = new URLSearchParams()
+      if (localName !== undefined) query.set('localName', localName)
+      const suffix = query.toString() ? '?' + query : ''
+      const data = await call('/v1/peri/mcp/check' + suffix, {
+        signal,
+        mcp: { kind: 'mini', operation: 'check' },
+      })
+      return projected('mini', data, projectCheck)
+    },
+    async doctor({ localName, deep } = {}, signal) {
+      const query = new URLSearchParams()
+      if (localName !== undefined) query.set('localName', localName)
+      if (deep === true) query.set('deep', 'true')
+      const suffix = query.toString() ? '?' + query : ''
+      const data = await call('/v1/peri/mcp/doctor' + suffix, {
+        signal,
+        mcp: { kind: 'mini', operation: 'doctor' },
+      })
+      return projected('mini', data, projectDoctor)
+    },
+    async install(body) {
+      const logicalId = await resolveWriteLogicalId(body.sessionId)
+      const payload = {
+        name: body.name,
+        version: body.version,
+        localName: body.localName,
+        planTag: body.planTag,
+        ...(logicalId !== undefined && { logicalId }),
+      }
+      const data = await call('/v1/peri/mcp/install', {
+        body: payload,
+        mcp: { kind: 'mini', write: true, operation: 'install' },
+      })
+      return projected('mini', data, (value) => projectReceipt(value, 'install'))
+    },
+    async uninstall(body) {
+      const logicalId = await resolveWriteLogicalId(body.sessionId)
+      const payload = {
+        localName: body.localName,
+        entryTag: body.entryTag,
+        ...(logicalId !== undefined && { logicalId }),
+      }
+      const data = await call('/v1/peri/mcp/uninstall', {
+        body: payload,
+        mcp: { kind: 'mini', write: true, operation: 'uninstall' },
+      })
+      return projected('mini', data, (value) => projectReceipt(value, 'uninstall'))
+    },
+    async update(body) {
+      const logicalId = await resolveWriteLogicalId(body.sessionId)
+      const payload = {
+        localName: body.localName,
+        version: body.version,
+        planTag: body.planTag,
+        ...(logicalId !== undefined && { logicalId }),
+      }
+      const data = await call('/v1/peri/mcp/update', {
+        body: payload,
+        mcp: { kind: 'mini', write: true, operation: 'update' },
+      })
+      return projected('mini', data, (value) => projectReceipt(value, 'update'))
+    },
+  }
+
   return {
-    list, get, prepare, pages, turn,
+    list, get, prepare, pages, turn, mcp,
     post(id, event, key, signal) {
       return call(path(id) + '/events', { body: { events: [event] }, expected: 202, signal, key })
     },

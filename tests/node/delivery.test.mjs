@@ -110,8 +110,8 @@ test('closing prepare releases the foreground slot and reattaches the same commi
     assert.equal((await post('prepare', {}, undefined, { 'Idempotency-Key': 'bad' })).status, 400)
   })
 
-for (const phase of ['scope lookup', 'items']) {
-  test('closing tools interrupts Mini ' + phase, { timeout: 5000 }, async (t) => {
+for (const phase of ['scope lookup', 'MCP session']) {
+  test('closing MCP read interrupts Mini ' + phase, { timeout: 5000 }, async (t) => {
     const entered = Promise.withResolvers(), aborted = Promise.withResolvers()
     let row
     const post = await bridge(t, (path, { body, signal }) => {
@@ -120,18 +120,20 @@ for (const phase of ['scope lookup', 'items']) {
         row = { ...fields, id: fields.logicalId }
         return json(row, 201)
       }
-      if (phase === 'items' && !path.endsWith('/items')) return json(row)
+      if (phase === 'MCP session' && path === sessions + '/' + row.id) return json(row)
+      if (phase === 'MCP session' && !path.startsWith('/v1/peri/mcp/sessions/')) throw new Error('unexpected route')
       entered.resolve()
       return new Promise((_, reject) => signal.addEventListener('abort', () => {
         reject(signal.reason)
         aborted.resolve()
       }, { once: true }))
     })
+    const { sessionId } = await (await post('prepare', {})).json()
     const controller = new AbortController()
-    const tools = post('tools', await (await post('prepare', {})).json(), controller.signal)
+    const reading = post('mcp', { sessionId, serverName: 'docs' }, controller.signal)
     await entered.promise
     controller.abort()
-    await assert.rejects(tools, { name: 'AbortError' })
+    await assert.rejects(reading, { name: 'AbortError' })
     await aborted.promise
   })
 }

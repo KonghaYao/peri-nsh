@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { answer, done, endpoint, frame, network, openWeb, payload, sent, started, workspaceKey } from "./helpers";
+import { answer, done, endpoint, frame, network, openWeb, payload, sent, started, workspaceKey, workspaceServer } from "./helpers";
 
 const key = "POST " + endpoint;
 const lost = frame({ type: "error", error: "未收到确认" });
@@ -28,7 +28,8 @@ test("发送回执丢失后恢复输入，用原键重试且仅展示一份结�
 });
 
 test("离线失败草稿重开后保留同一请求，不另存附件正文", async () => {
-  const a = await openWeb({ network: network({ [key + "send"]: { body: lost } }) });
+  const server = workspaceServer();
+  const a = await openWeb({ network: network({ [key + "send"]: { body: lost } }, server) });
   await a.type("消息", "原始问题");
   await a.press("添加附件");
   await a.press("从资料空间选择");
@@ -37,13 +38,13 @@ test("离线失败草稿重开后保留同一请求，不另存附件正文", as
   await a.press("发送");
   await a.waitFor("恢复输入");
   await a.wait(350);
-  const storage = a.storage();
-  const retry = JSON.parse(storage[workspaceKey]).drafts["t:session-a"];
-  expect(retry.unconfirmed.turnId).toBe(payload(a, "send").turnId);
+  expect(a.storage()[workspaceKey]).toBe(undefined);
+  const retry = server.workspace!.drafts["t:session-a"];
+  expect(retry.unconfirmed!.turnId).toBe(payload(a, "send").turnId);
   expect(JSON.stringify(retry)).not.toContain("https://nsh.dev/");
-  const b = await openWeb({ storage, network: network({
+  const b = await openWeb({ network: network({
     [key + "list"]: { body: { sessions: [{ sessionId: "session-a", title: "历史会话" }] } },
-  }) });
+  }, server) });
   await b.press("打开 历史会话");
   await b.waitUntil(() => b.value("消息") === "原始问题");
   await b.press("发送");

@@ -107,8 +107,14 @@ export const willAutoSend = computed(() => {
     && current() === activeThread() && !panel() && !drawer() && !pending() && !answering()
     && !storageError() && lifecycle() === "active";
 });
+export function rejectRemovedTools(text: string) {
+  if (text.trim() !== "/tools") return false;
+  tell("已移除，请用 /mcp");
+  return true;
+}
 export function enqueue() {
   if (!active || active.id !== current() || panel() || drawer() || ask()) return;
+  if (rejectRemovedTools(draft().text)) return;
   if (active.stopping) return tell("正在停止，草稿已保留");
   if (queued()) return tell("本次会话已有待发消息");
   const item = draft();
@@ -417,6 +423,7 @@ async function dispatch(next?: Draft) {
   if (next && next !== queued()) return;
   if (activeThread() || busy() || panel() || drawer()) return tell("当前操作尚未结束");
   const d = next ?? draft(), prev = thread(), key = draftKey(), group = project(), dot = key === "dot";
+  if (rejectRemovedTools(d.text)) return;
   const selectedFiles = () => next ? attachedSources(next.sources) : attached();
   const files = selectedFiles();
   if ((!group && !dot) || (current() && !prev)) return tell("请先选择项目或会话");

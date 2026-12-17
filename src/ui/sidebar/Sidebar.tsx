@@ -1,7 +1,6 @@
 import { Text, View, signal, windowSize } from "nsh";
 import {
   allProjects,
-  current,
   data,
   dotActive,
   group,
@@ -120,9 +119,7 @@ export function Sidebar() {
       <View style={{ height: 1, backgroundColor: line, marginTop: 6, marginHorizontal: 12 }} />
       <View style={{ ...row, paddingLeft: 19, paddingRight: 10, height: 44, marginTop: 9 }}>
         <Text role="header" style={{ flex: 1, fontSize: 14, fontWeight: 500, color: muted }}>项目</Text>
-        <If when={current()}>
-          <RailButton name="会话工具" icon="plug" size={17} click={() => show("tools")} />
-        </If>
+        <RailButton name="MCP 管理" icon="plug" size={17} click={() => show("mcp")} />
         <RailButton name="资料空间" icon="library" size={17} click={() => show("libraries")} />
         <RailButton name="新建项目" icon="folder-plus" size={18} click={() => show("project")} />
       </View>
