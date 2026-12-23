@@ -99,3 +99,18 @@
 [测量脚本](../../tests/e2e/long_history.py)从浏览器输入或指针事件记录至目标文字完整进入视口后的下一次动画帧。滚动帧间隔取该阶段相邻动画帧时间差。输入延迟为 16 次中文录入各自到下一帧的时间，不含输入法候选过程。每次检查点均核对可见行连续，视口及预留区合计最多挂载 22 条记录。首屏仍出现超过 100 毫秒的主线程任务，三轮滚动、输入及续聊阶段均未观察到超过 50 毫秒的长任务。不同机器和文档长度会影响结果。
 
 当时的前端使用 `List` 按实际布局复用消息行，按索引查找，追加消息只给列表传递新增范围。该版本仍需传输和解析完整历史，再遍历已载入内容进行查找。当前行为和实测见上文的分页版本。
+
+## NSH 0.11.0 升级验证
+
+2026-12-24，macOS arm64，Node.js 24.22.3，`mise` 工具链中的 NSH 0.11.0（02c8f4f）。以下仅记录本次实际运行的回归命令，不改写上文 0.9.0 的记录。
+
+| 命令 | 结果 |
+| --- | --- |
+| `mise lock --check --platform linux-x64,linux-arm64,macos-arm64,macos-x64` | 通过，`mise.lock` 的 3 个工具版本与 12 个平台条目一致 |
+| `mise -E mini lock --check --platform linux-x64,linux-arm64,macos-arm64` | 通过，`mise.mini.lock` 与 `mise.lock` 的锁定条目一致 |
+| `mise run check` | 通过，`✓ No type errors in .` |
+| `mise run test:ui` | 通过，191 tests: 191 passed, 0 failed |
+| `mise run test:node` | 通过，186 pass / 0 fail |
+| `mise run build` | 通过，打包 `.nsh/out/Peri` 11.1 MB，`test -s .nsh/out/Peri/index.html` 通过 |
+
+本次未重新执行浏览器 dogfood、长会话性能与原生桌面端到端验证；这些场景的记录见上文 0.9.0 基线。

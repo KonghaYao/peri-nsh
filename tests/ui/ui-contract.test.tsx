@@ -1,11 +1,11 @@
 import { expect, test, type App, type OpenOptions } from "nsh/test";
 import { done, endpoint, frame, network, openWeb, payload, sent, started } from "./helpers";
 
-// 可观察性边界（NSH 0.9 测试 API）：
-// - viewStyle 只解析 backgroundColor / opacity / effectiveOpacity，不提供 borderColor / borderWidth / borderRadius；
+// 可观察性边界（NSH 0.11 测试 API）：
+// - viewStyle 解析 backgroundColor / opacity / effectiveOpacity，并可读取 cornerRadii / borderWidths / borderColors / boxShadow；
 // - 选择器只能按 testID、accessibilityLabel、文本、role 定位，无法选中没有标签的容器 View。
-// 因此 Field/输入框边框色、Dialog 卡片底色、toast 容器底色、用户气泡底色与代码块容器底色无法用公开
-// 测试 API 稳定钉住，未写成断言；对应的可观察文本色、背景色与几何在下面各自钉住。
+// 因此 Dialog 卡片底色、toast 容器底色、用户气泡底色与代码块容器底色无法用公开测试 API 稳定钉住，
+// 未写成断言；对应的可观察文本色、背景色与几何在下面各自钉住。
 
 const inDialog = (dialog: string, label: string) => `role:dialog[${dialog}] >> label:${label}`;
 

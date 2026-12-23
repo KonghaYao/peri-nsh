@@ -65,7 +65,7 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 
 - 拖动项目或会话调整顺序，把会话放到项目名上即可移入该项目。边缘可自动滚动，Esc 取消。也可用行尾菜单或 Alt+方向键调整。
 - 拖动分隔条调宽，聚焦后可按左右键微调，双击或 Home 恢复默认。窄屏改用抽屉和整理菜单，手指滑动保留给滚动。
-- NSH 0.9.0 的 `View.pan` 负责拖动手势，落点与插入提示共用同一套行坐标计算。视觉与交互遵循[前端规范](docs/standards/nsh.md)。
+- NSH 0.11.0 的 `View.pan` 负责拖动手势，落点与插入提示共用同一套行坐标计算。视觉与交互遵循[前端规范](docs/standards/nsh.md)。
 
 ### MCP 管理
 
