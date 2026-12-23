@@ -1,12 +1,10 @@
 import { LocalData } from "../workspace/Data";
-import { Scroll, Text, View, windowSize, token } from "nsh";
-import { toast, close, panel, phone, type Sheet } from "../../state/shell";
+import { Text, View, token } from "nsh";
+import { toast, close, panel, type Sheet } from "../../state/shell";
 import { ask, answer, reply } from "../../chat/turn";
-import { row, shadows } from "../shared/controls";
-import { IconButton, Separator } from "../index";
+import { Dialog as UiDialog, DialogCard, Separator } from "../index";
 import { Explain } from "../shared/form";
 import { Add, Files, Note, SourceView } from "../workspace/Sources";
-import { Dialog as Modal } from "nsh/base";
 import { Restore, Approval } from "../chat/Approval";
 import { Connect, Desktop, Models } from "../connection/Connection";
 import { Mcp } from "../workspace/Mcp";
@@ -69,61 +67,45 @@ function Card(p: { which: Exclude<Sheet, ""> | "permission" }) {
   const [title, Body] = sheets[p.which];
   const hidden = () => p.which !== "permission" && !!ask();
   return (
-    <View
-      accessibilityElementsHidden={hidden()}
-      style={{
-        display: hidden() ? "none" : undefined,
-        width: "100%",
-        maxWidth: p.which === "search" ? 610 : p.which === "mcp" ? 560 : 476,
-        maxHeight: windowSize().height - 48,
-        backgroundColor: token("card"),
-        borderRadius: 23,
-        padding: 12,
-        boxShadow: shadows.dialog(),
-      }}
+    <DialogCard
+      title={p.which === "permission" && ask()?.type === "question" ? "需要你的选择" : title}
+      width={p.which === "search" ? 610 : p.which === "mcp" ? 560 : 476}
+      hidden={hidden()}
+      onClose={dismiss}
     >
-      <View style={{ ...row, height: 46, paddingLeft: 12, paddingRight: 3, marginBottom: 4 }}>
-        <Text style={{ flex: 1, color: token("foreground"), fontSize: 19, fontWeight: 600 }}>{p.which === "permission" && ask()?.type === "question" ? "需要你的选择" : title}</Text>
-        <IconButton accessibilityLabel="关闭" icon="x" onPress={dismiss} iconSize={20} />
-      </View>
-      <Scroll style={{ flexShrink: 1 }} contentStyle={{ paddingBottom: 9 }}>
-        <Body />
-      </Scroll>
-    </View>
+      <Body />
+    </DialogCard>
   );
 }
 export function Dialog() {
   return (
-    <Modal
+    <UiDialog
       open
-      animation="none"
       role={ask() ? "alertdialog" : "dialog"}
       accessibilityLabel={ask()?.type === "question" ? "需要你的选择" : sheets[ask() ? "permission" : panel() || "more"][0]}
       onOpenChange={(e) => {
         if (!e.open) dismiss();
       }}
-      backdropStyle={{ backgroundColor: token("overlay") }}
-      style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: phone() ? 12 : 24 }}
+      overlay={
+        <If when={toast()}>
+          <View
+            style={{
+              position: "absolute",
+              bottom: 12,
+              backgroundColor: token("foreground"),
+              borderRadius: 12,
+              padding: 12,
+              maxWidth: "90%",
+              pointerEvents: "none",
+            }}
+          >
+            <Text style={{ fontSize: 13, color: token("background"), numberOfLines: 3 }}>{toast()}</Text>
+          </View>
+        </If>
+      }
     >
-      <View style={{ width: "100%", alignItems: "center", justifyContent: "center" }}>
-        <Each of={panel() ? [panel() as Exclude<Sheet, "">] : []}>{(which) => <Card which={which()} />}</Each>
-        <Each of={ask() ? [ask()!.requestId] : []}>{() => <Card which="permission" />}</Each>
-      </View>
-      <If when={toast()}>
-        <View
-          style={{
-            position: "absolute",
-            bottom: 12,
-            backgroundColor: token("foreground"),
-            borderRadius: 12,
-            padding: 12,
-            maxWidth: "90%",
-            pointerEvents: "none",
-          }}
-        >
-          <Text style={{ fontSize: 13, color: token("background"), numberOfLines: 3 }}>{toast()}</Text>
-        </View>
-      </If>
-    </Modal>
+      <Each of={panel() ? [panel() as Exclude<Sheet, "">] : []}>{(which) => <Card which={which()} />}</Each>
+      <Each of={ask() ? [ask()!.requestId] : []}>{() => <Card which="permission" />}</Each>
+    </UiDialog>
   );
 }

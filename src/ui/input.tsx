@@ -1,5 +1,5 @@
 import { token, type InputRef, type InputStyle, type PasteEvent, type Size, type SubmitBehavior } from "nsh";
-import { Input as BaseInput } from "nsh/base";
+import { BaseInput } from "./base";
 
 export type InputVariant = "field" | "editor" | "inline";
 

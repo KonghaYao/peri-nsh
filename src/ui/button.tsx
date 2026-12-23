@@ -1,6 +1,7 @@
 import { Text, token, type JSX, type ViewStyle } from "nsh";
-import { Button as BaseButton, Tooltip } from "nsh/base";
+import { BaseButton } from "./base";
 import { Icon, resolveTone, type Glyph, type IconTone } from "./icon";
+import { Tooltip } from "./tooltip";
 
 export type ButtonVariant = "ghost" | "primary" | "danger" | "outline" | "accent" | "chip";
 export type ButtonSize = "sm" | "md" | "lg";
@@ -22,11 +23,7 @@ export function buttonTone(variant: ButtonVariant, tone?: IconTone): IconTone {
 }
 
 export function buttonTooltip(text?: string) {
-  return text ? (
-    <Tooltip style={{ backgroundColor: token("foreground"), borderRadius: 7, paddingHorizontal: 9, paddingVertical: 6 }}>
-      <Text style={{ color: token("background"), fontSize: 13 }}>{text}</Text>
-    </Tooltip>
-  ) : undefined;
+  return text ? <Tooltip label={text} /> : undefined;
 }
 
 function sizeOf(p: ButtonProps): ButtonSize {

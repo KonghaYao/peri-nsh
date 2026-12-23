@@ -1,5 +1,5 @@
 import { Text, token, type ViewStyle } from "nsh";
-import { TextView } from "nsh/base";
+import { TextView } from "./base";
 
 const mono = "Menlo, ui-monospace, monospace";
 const body = { fontSize: 16, lineHeight: 27 };

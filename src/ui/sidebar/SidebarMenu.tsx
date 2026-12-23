@@ -1,5 +1,5 @@
 import { Overlay, Scroll, Text, View, windowSize, type ViewRef, token } from "nsh";
-import { Button as BaseButton } from "nsh/base";
+import { BaseButton } from "../base";
 import { allProjects } from "../../state/workspace";
 import { sidebarThreads } from "../../state/sessions";
 import { hover, row, shadows } from "../shared/controls";

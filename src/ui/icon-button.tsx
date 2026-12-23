@@ -1,5 +1,5 @@
 import { token, type ViewStyle } from "nsh";
-import { Button as BaseButton } from "nsh/base";
+import { BaseButton } from "./base";
 import { Icon, type Glyph, type IconTone } from "./icon";
 import { buttonHover, buttonTone, buttonTooltip } from "./button";
 

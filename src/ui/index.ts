@@ -15,3 +15,7 @@ export { Field } from "./field";
 export type { FieldProps } from "./field";
 export { RichText } from "./rich-text";
 export type { RichTextProps } from "./rich-text";
+export { Tooltip } from "./tooltip";
+export type { TooltipProps } from "./tooltip";
+export { Dialog, DialogCard } from "./dialog";
+export type { DialogProps, DialogCardProps } from "./dialog";

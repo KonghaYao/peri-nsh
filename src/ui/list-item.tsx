@@ -1,5 +1,5 @@
 import { Text, View, token } from "nsh";
-import { Button as BaseButton } from "nsh/base";
+import { BaseButton } from "./base";
 import { Icon, type Glyph } from "./icon";
 import { hover, row } from "./shared/controls";
 
