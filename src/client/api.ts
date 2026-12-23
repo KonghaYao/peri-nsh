@@ -29,38 +29,6 @@ export type McpGlobalServer = {
   entryTag?: string;
 };
 export type McpGlobalResult = { writable: boolean; servers: McpGlobalServer[] };
-export type McpSessionServerSummary = {
-  name: string;
-  status: string;
-  transport?: string;
-  version?: string;
-  toolCount?: number;
-  resourceCount?: number;
-  disabled?: boolean;
-  error?: string;
-  registry?: McpRegistryRef;
-};
-export type McpSessionList = {
-  logicalId: string;
-  initPhase: string;
-  servers: McpSessionServerSummary[];
-  truncated: boolean;
-};
-export type McpSessionServerDetail = McpSessionServerSummary & {
-  protocolVersion?: string;
-  connectedAt?: string;
-  cached?: boolean;
-  endpoint?: string;
-  tools?: { name: string; description?: string }[];
-  resources?: { name?: string; description?: string }[];
-  toolsTruncated?: boolean;
-  resourcesTruncated?: boolean;
-};
-export type McpSessionDetail = {
-  logicalId: string;
-  initPhase: string;
-  server: McpSessionServerDetail;
-};
 export type McpSourceOption = { source: string; sourceAlias?: string };
 export type McpMarketItem = {
   name: string;
@@ -273,12 +241,6 @@ async function writeMcp<T>(method: string, body: object): Promise<T> {
 }
 export function mcpGlobal(signal?: AbortSignal) {
   return readMcp<McpGlobalResult>("mcp", {}, signal);
-}
-export function mcpSession(sessionId: string, signal?: AbortSignal) {
-  return readMcp<McpSessionList>("mcp", { sessionId }, signal);
-}
-export function mcpSessionDetail(sessionId: string, serverName: string, signal?: AbortSignal) {
-  return readMcp<McpSessionDetail>("mcp", { sessionId, serverName }, signal);
 }
 export function mcpMarketList(
   input: { q?: string; cursor?: string; source?: string } = {},

@@ -73,12 +73,6 @@ export class LegacyWorkspaceError extends Error {
   }
 }
 
-export type LegacyWorkspace = {
-  raw: string | null;
-  source: "desktop" | "storage" | "";
-  remove(): Promise<void>;
-};
-
 type DesktopSnapshot = {
   raw: string;
   dir: string;
@@ -199,7 +193,11 @@ async function archiveDesktop(snapshot: DesktopSnapshot) {
   await rmdir(snapshot.dir).catch(() => {});
 }
 
-export async function openLegacyWorkspace(path: string): Promise<LegacyWorkspace> {
+export async function openLegacyWorkspace(path: string): Promise<{
+  raw: string | null;
+  source: "desktop" | "storage" | "";
+  remove(): Promise<void>;
+}> {
   const desktop = await readDesktopSnapshot(path);
   if (desktop) {
     return {
