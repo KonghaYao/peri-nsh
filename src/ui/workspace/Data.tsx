@@ -1,10 +1,9 @@
-import { Text, View, signal } from "nsh";
+import { Text, View, signal, token } from "nsh";
 import { close, show } from "../../state/shell";
 import { data, flush, ready, storageError, unreadable } from "../../state/workspace";
 import { exportText } from "../../storage/export";
 import { autoConnect, web } from "../../client/api";
 import { Action, Explain, Primary, Rule } from "../shared/form";
-import { ink } from "../shared/controls";
 
 export function LocalData() {
   const status = signal("");
@@ -39,7 +38,7 @@ export function LocalData() {
         <Explain>{storageError()}</Explain>
       </If>
       <If when={ready()}>
-        <Text style={{ fontSize: 15, color: ink, margin: 10 }}>
+        <Text style={{ fontSize: 15, color: token("foreground"), margin: 10 }}>
           {projectThreads()} 条聊天 · {data().sources.length} 份资料 · {(bytes / 1048576).toFixed(2)} MiB
         </Text>
         <Explain>
@@ -50,7 +49,7 @@ export function LocalData() {
       <Explain>备份只包含本地设置、草稿和附件正文，不含聊天消息、工具记录和本机配对码。请妥善保管。</Explain>
       <Primary label={label()} on={() => void save()} />
       <If when={status()}>
-        <Text style={{ fontSize: 13, margin: 10, color: ink, userSelect: "text" }}>{status()}</Text>
+        <Text style={{ fontSize: 13, margin: 10, color: token("foreground"), userSelect: "text" }}>{status()}</Text>
       </If>
       <If when={storageError()}>
         <Rule />

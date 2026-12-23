@@ -1,4 +1,4 @@
-import { Scroll, Text, View, cleanup, signal, windowSize, type ScrollRef } from "nsh";
+import { Scroll, Text, View, cleanup, signal, windowSize, type ScrollRef, token } from "nsh";
 import {
   ApiError,
   mcpCheck,
@@ -23,7 +23,7 @@ import {
 } from "../../client/api";
 import { instance } from "../../state/connection";
 import { visit } from "../../state/shell";
-import { Btn, Empty, danger, gray, hover, ink, line, muted, paper, rail, row, warning } from "../shared/controls";
+import { Btn, Empty, hover, row } from "../shared/controls";
 import { Action, Explain, Field, Primary, Rule } from "../shared/form";
 import { mcpLocalNameProblem } from "../../../shared/mcp-name.mjs";
 import {
@@ -496,10 +496,10 @@ function TabButton(p: { label: string; selected: boolean; on: () => void }) {
         height: 44,
         paddingHorizontal: 14,
         borderRadius: 10,
-        backgroundColor: p.selected ? "#EDEDED" : undefined,
+        backgroundColor: p.selected ? token("accent") : undefined,
       }}
     >
-      <Text style={{ fontSize: 14, fontWeight: p.selected ? 600 : 400, color: p.selected ? ink : gray }}>
+      <Text style={{ fontSize: 14, fontWeight: p.selected ? 600 : 400, color: p.selected ? token("foreground") : token("secondary-foreground") }}>
         {p.label}
       </Text>
     </View>
@@ -507,7 +507,7 @@ function TabButton(p: { label: string; selected: boolean; on: () => void }) {
 }
 function ErrorNote(p: { text: string }) {
   return (
-    <Text style={{ marginHorizontal: 10, marginVertical: 5, fontSize: 13, lineHeight: 20, color: danger, userSelect: "text" }}>
+    <Text style={{ marginHorizontal: 10, marginVertical: 5, fontSize: 13, lineHeight: 20, color: token("destructive"), userSelect: "text" }}>
       {p.text}
     </Text>
   );
@@ -522,15 +522,15 @@ function RetryBtn(p: { name: string; on: () => void }) {
       font={13}
       height={44}
       click={p.on}
-      style={{ marginHorizontal: 8, alignSelf: "flex-start", borderWidth: 1, borderColor: line, backgroundColor: paper }}
+      style={{ marginHorizontal: 8, alignSelf: "flex-start", borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
     />
   );
 }
 function Info(p: { label: string; value: string }) {
   return (
     <View style={{ paddingHorizontal: 12, paddingVertical: 3, gap: 2 }}>
-      <Text style={{ fontSize: 12, color: muted }}>{p.label}</Text>
-      <Text style={{ fontSize: 14, lineHeight: 21, color: ink, userSelect: "text" }}>{p.value}</Text>
+      <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{p.label}</Text>
+      <Text style={{ fontSize: 14, lineHeight: 21, color: token("foreground"), userSelect: "text" }}>{p.value}</Text>
     </View>
   );
 }
@@ -544,16 +544,16 @@ function WriteStatusCard(p: { state: WriteState }) {
         paddingHorizontal: 12,
         paddingVertical: 8,
         borderRadius: 12,
-        backgroundColor: rail,
+        backgroundColor: token("muted"),
         borderWidth: 1,
-        borderColor: line,
+        borderColor: token("border"),
         gap: 2,
       }}
     >
-      <Text style={{ fontSize: 14, fontWeight: 600, color: p.state.kind === "saved" || p.state.kind === "pending" ? ink : danger }}>
+      <Text style={{ fontSize: 14, fontWeight: 600, color: p.state.kind === "saved" || p.state.kind === "pending" ? token("foreground") : token("destructive") }}>
         {p.state.title}
       </Text>
-      <Text style={{ fontSize: 13, lineHeight: 20, color: gray, userSelect: "text" }}>{p.state.detail}</Text>
+      <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground"), userSelect: "text" }}>{p.state.detail}</Text>
     </View>
   );
 }
@@ -568,28 +568,28 @@ function PlanNotice() {
 function PlanDetails(p: { plan: McpInstallPlan; warnings?: string[] }) {
   const warnings = Array.from(new Set([...(p.plan.warnings ?? []), ...(p.warnings ?? [])]));
   return (
-    <View style={{ marginHorizontal: 8, marginVertical: 6, padding: 10, borderRadius: 12, backgroundColor: rail, gap: 3 }}>
-      <Text style={{ fontSize: 13, fontWeight: 600, color: ink }}>安装计划</Text>
-      <Text style={{ fontSize: 13, lineHeight: 20, color: gray }}>{"kind：" + p.plan.kind}</Text>
-      <Text style={{ fontSize: 13, lineHeight: 20, color: gray }}>{"transport：" + p.plan.transport}</Text>
-      <Text style={{ fontSize: 13, lineHeight: 20, color: gray }}>{"targetDisplay：" + p.plan.targetDisplay}</Text>
+    <View style={{ marginHorizontal: 8, marginVertical: 6, padding: 10, borderRadius: 12, backgroundColor: token("muted"), gap: 3 }}>
+      <Text style={{ fontSize: 13, fontWeight: 600, color: token("foreground") }}>安装计划</Text>
+      <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>{"kind：" + p.plan.kind}</Text>
+      <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>{"transport：" + p.plan.transport}</Text>
+      <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>{"targetDisplay：" + p.plan.targetDisplay}</Text>
       <If when={p.plan.registryType}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: gray }}>{"registryType：" + p.plan.registryType}</Text>
+        <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>{"registryType：" + p.plan.registryType}</Text>
       </If>
       <If when={p.plan.registryBaseUrl}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: gray, userSelect: "text" }}>{"registryBaseUrl：" + p.plan.registryBaseUrl}</Text>
+        <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground"), userSelect: "text" }}>{"registryBaseUrl：" + p.plan.registryBaseUrl}</Text>
       </If>
       <If when={p.plan.identifier}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: gray, userSelect: "text" }}>{"identifier：" + p.plan.identifier}</Text>
+        <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground"), userSelect: "text" }}>{"identifier：" + p.plan.identifier}</Text>
       </If>
       <If when={p.plan.version}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: gray }}>{"version：" + p.plan.version}</Text>
+        <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>{"version：" + p.plan.version}</Text>
       </If>
       <If when={p.plan.runtimeHint}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: gray }}>{"runtimeHint：" + p.plan.runtimeHint}</Text>
+        <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>{"runtimeHint：" + p.plan.runtimeHint}</Text>
       </If>
       <Each of={warnings} key={(w, i) => w + ":" + i}>
-        {(w) => <Text style={{ fontSize: 13, lineHeight: 20, color: warning, userSelect: "text" }}>{"warnings：" + w()}</Text>}
+        {(w) => <Text style={{ fontSize: 13, lineHeight: 20, color: token("warning"), userSelect: "text" }}>{"warnings：" + w()}</Text>}
       </Each>
     </View>
   );
@@ -998,7 +998,7 @@ export function Mcp() {
         <If when={tab() === "installed"}>
           <View>
             <View style={{ ...row, paddingLeft: 12, paddingRight: 8, marginTop: 10, gap: 8 }}>
-              <Text style={{ flex: 1, fontSize: 12, fontWeight: 500, color: muted }}>Peri 全局配置</Text>
+              <Text style={{ flex: 1, fontSize: 12, fontWeight: 500, color: token("muted-foreground") }}>Peri 全局配置</Text>
               <Btn
                 name="刷新已保存"
                 label="刷新"
@@ -1040,17 +1040,17 @@ export function Mcp() {
                           paddingHorizontal: 12,
                           paddingVertical: 8,
                           borderRadius: 10,
-                          backgroundColor: rail,
+                          backgroundColor: token("muted"),
                           gap: 4,
                         }}
                       >
-                        <Text style={{ fontSize: 15, lineHeight: 21, color: ink, fontWeight: 500 }}>{s().name}</Text>
-                        <Text style={{ fontSize: 13, lineHeight: 20, color: gray }}>
+                        <Text style={{ fontSize: 15, lineHeight: 21, color: token("foreground"), fontWeight: 500 }}>{s().name}</Text>
+                        <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>
                           {"传输：" + (s().transport || "未知") + " · 状态：" + (s().disabled ? "已禁用" : "已启用")}
                         </Text>
                         <If when={s().registry}>
                           {(reg) => (
-                            <Text style={{ fontSize: 13, lineHeight: 20, color: gray, userSelect: "text" }}>
+                            <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground"), userSelect: "text" }}>
                               {"Registry：" + (reg().sourceAlias ?? reg().source) + " / " + reg().name + " · 版本 " +
                                 reg().version + " · 本机名 " + s().name}
                             </Text>
@@ -1064,7 +1064,7 @@ export function Mcp() {
                             size={15}
                             font={13}
                             height={44}
-                            style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: line, backgroundColor: paper }}
+                            style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
                             disabled={checkStates()[s().name]?.loading === true}
                             click={() => void runCheck(s().name)}
                           />
@@ -1084,24 +1084,24 @@ export function Mcp() {
                                   <View style={{ gap: 4 }}>
                                     <If when={res().installMethodChanged}>
                                       <View>
-                                        <Text style={{ fontSize: 13, lineHeight: 20, color: warning }}>
+                                        <Text style={{ fontSize: 13, lineHeight: 20, color: token("warning") }}>
                                           安装方式已变化，需先卸载后重新安装。
                                         </Text>
-                                        <Text style={{ fontSize: 12, lineHeight: 18, color: muted }}>
+                                        <Text style={{ fontSize: 12, lineHeight: 18, color: token("muted-foreground") }}>
                                           已禁用直接更新，请先卸载当前版本，再重新确认安装计划。
                                         </Text>
                                       </View>
                                     </If>
                                     <If when={res().status === "up_to_date"}>
                                       <View>
-                                        <Text style={{ fontSize: 13, lineHeight: 20, color: ink }}>
+                                        <Text style={{ fontSize: 13, lineHeight: 20, color: token("foreground") }}>
                                           {"已是最新版本 " + (res().latestVersion || res().registry.version)}
                                         </Text>
                                         <If when={res().installChanged}>
-                                          <Text style={{ fontSize: 13, lineHeight: 20, color: warning }}>
+                                          <Text style={{ fontSize: 13, lineHeight: 20, color: token("warning") }}>
                                             同版本但安装声明已变化
                                           </Text>
-                                          <Text style={{ fontSize: 12, lineHeight: 18, color: muted }}>
+                                          <Text style={{ fontSize: 12, lineHeight: 18, color: token("muted-foreground") }}>
                                             如需变更安装方式请卸载后重新安装。
                                           </Text>
                                         </If>
@@ -1109,7 +1109,7 @@ export function Mcp() {
                                     </If>
                                     <If when={res().status === "unavailable"}>
                                       <View>
-                                        <Text style={{ fontSize: 13, lineHeight: 20, color: warning }}>
+                                        <Text style={{ fontSize: 13, lineHeight: 20, color: token("warning") }}>
                                           {"更新状态不可用：" + (res().reason || "暂时无法检查更新")}
                                         </Text>
                                         <RetryBtn name={"重试检查更新 " + s().name} on={() => void runCheck(s().name)} />
@@ -1117,7 +1117,7 @@ export function Mcp() {
                                     </If>
                                     <If when={res().status === "update_available"}>
                                       <View>
-                                        <Text style={{ fontSize: 13, lineHeight: 20, color: ink }}>
+                                        <Text style={{ fontSize: 13, lineHeight: 20, color: token("foreground") }}>
                                           {"当前版本 " + res().registry.version + " → 最新版本 " +
                                             (res().latestVersion ?? "")}
                                         </Text>
@@ -1138,13 +1138,13 @@ export function Mcp() {
                                             size={15}
                                             font={13}
                                             height={44}
-                                            style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: line, backgroundColor: paper }}
+                                            style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
                                             disabled={!g().writable || writeState()?.kind === "pending"}
                                             click={() => startUpdate(s().name, res())}
                                           />
                                         </If>
                                         <If when={!res().plan || !res().planTag || !res().latestVersion}>
-                                          <Text style={{ fontSize: 13, lineHeight: 20, color: warning }}>
+                                          <Text style={{ fontSize: 13, lineHeight: 20, color: token("warning") }}>
                                             更新信息不完整，请重新检查更新。
                                           </Text>
                                         </If>
@@ -1185,7 +1185,7 @@ export function Mcp() {
                             </View>
                           </If>
                         <If when={!s().canUninstall || !s().entryTag}>
-                          <Text style={{ fontSize: 12, lineHeight: 18, color: muted }}>
+                          <Text style={{ fontSize: 12, lineHeight: 18, color: token("muted-foreground") }}>
                             {s().registry
                               ? "该条目不可卸载（可能为内置或受来源保护）。"
                               : "手工配置或内置服务不能在此卸载。"}
@@ -1198,7 +1198,7 @@ export function Mcp() {
                               label="卸载"
                               icon="x"
                               height={44}
-                              style={{ borderWidth: 1, borderColor: line, backgroundColor: paper }}
+                              style={{ borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
                               disabled={!g().writable || writeState()?.kind === "pending"}
                               click={() => uninstallTarget.set(s())}
                             />
@@ -1232,7 +1232,7 @@ export function Mcp() {
             </If>
             <Rule />
             <View style={{ paddingLeft: 12, paddingRight: 8, marginTop: 12, gap: 4 }}>
-              <Text style={{ fontSize: 12, fontWeight: 500, color: muted }}>当前会话</Text>
+              <Text style={{ fontSize: 12, fontWeight: 500, color: token("muted-foreground") }}>当前会话</Text>
               <Explain>
                 当前版本不提供会话内 MCP 视图：无法查看在线工具、连接状态或热应用。这里只能查看和管理 Peri 全局持久配置，写入会在新的宿主装配时生效。
               </Explain>
@@ -1246,7 +1246,7 @@ export function Mcp() {
               <View>
                 <View style={{ ...row, gap: 8, paddingHorizontal: 8, paddingTop: 4 }}>
                   <Btn name="返回 Market 列表" label="返回" icon="chevron-left" height={44} click={closeMarketDetail} />
-                  <Text style={{ flex: 1, fontSize: 15, fontWeight: 600, color: ink }}>
+                  <Text style={{ flex: 1, fontSize: 15, fontWeight: 600, color: token("foreground") }}>
                     {marketDetailData()?.title || marketDetailData()?.name || marketDetailTarget()?.name || ""}
                   </Text>
                 </View>
@@ -1387,7 +1387,7 @@ export function Mcp() {
                     label="搜索"
                     icon="search"
                     height={44}
-                    style={{ borderWidth: 1, borderColor: line, backgroundColor: paper }}
+                    style={{ borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
                     click={submitMarketSearch}
                   />
                   <Btn
@@ -1395,7 +1395,7 @@ export function Mcp() {
                     label="浏览全部"
                     icon="refresh-cw"
                     height={44}
-                    style={{ borderWidth: 1, borderColor: line, backgroundColor: paper }}
+                    style={{ borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
                     click={() => { marketQuery.set(""); void requestMarket({ kind: "search", q: "" }); }}
                   />
                 </View>
@@ -1413,8 +1413,8 @@ export function Mcp() {
                           height={44}
                           style={{
                             borderWidth: 1,
-                            borderColor: line,
-                            backgroundColor: marketSelectedSource() === item().source ? rail : paper,
+                            borderColor: token("border"),
+                            backgroundColor: marketSelectedSource() === item().source ? token("muted") : token("background"),
                           }}
                           click={() => selectMarketSource(item().source)}
                         />
@@ -1464,22 +1464,22 @@ export function Mcp() {
                       }}
                     >
                       <View style={{ ...row, gap: 8, alignItems: "flex-start" }}>
-                        <Text style={{ flex: 1, fontSize: 15, lineHeight: 21, color: ink, fontWeight: 500 }}>
+                        <Text style={{ flex: 1, fontSize: 15, lineHeight: 21, color: token("foreground"), fontWeight: 500 }}>
                           {item().title || item().name}
                         </Text>
-                        <Text style={{ fontSize: 13, color: muted }}>{"v" + item().version}</Text>
+                        <Text style={{ fontSize: 13, color: token("muted-foreground") }}>{"v" + item().version}</Text>
                       </View>
                       <If when={item().title && item().title !== item().name}>
-                        <Text style={{ fontSize: 12, color: muted }}>{item().name}</Text>
+                        <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{item().name}</Text>
                       </If>
-                      <Text style={{ fontSize: 13, lineHeight: 20, color: gray, userSelect: "text" }}>
+                      <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground"), userSelect: "text" }}>
                         {item().description}
                       </Text>
-                      <Text style={{ fontSize: 12, lineHeight: 18, color: item().status === "deprecated" ? warning : muted }}>
+                      <Text style={{ fontSize: 12, lineHeight: 18, color: item().status === "deprecated" ? token("warning") : token("muted-foreground") }}>
                         {"状态：" + marketStatusLabel(item().status)}
                       </Text>
                       <If when={installedLabelFor(marketSource(), item().name, globalData()?.servers ?? [])}>
-                        {(label) => <Text style={{ fontSize: 12, lineHeight: 18, color: ink }}>{label()}</Text>}
+                        {(label) => <Text style={{ fontSize: 12, lineHeight: 18, color: token("foreground") }}>{label()}</Text>}
                       </If>
                     </View>
                   )}
@@ -1493,7 +1493,7 @@ export function Mcp() {
                     label="加载更多"
                     icon="chevron-down"
                     height={44}
-                    style={{ marginHorizontal: 8, alignSelf: "flex-start", borderWidth: 1, borderColor: line, backgroundColor: paper }}
+                    style={{ marginHorizontal: 8, alignSelf: "flex-start", borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
                     disabled={marketLoading()}
                     click={loadMarketMore}
                   />

@@ -1,6 +1,5 @@
-import { cleanup, createAnimatedValue, signal, View, windowSize } from "nsh";
+import { cleanup, createAnimatedValue, signal, View, windowSize, token } from "nsh";
 import { setSidebarWidth } from "../../state/workspace";
-import { accent, line, tint } from "../shared/controls";
 import { beginSidebarDrag, endSidebarDrag } from "./sidebarDrag";
 import { railWidth } from "./sidebarOrder";
 
@@ -48,14 +47,14 @@ export function SidebarResize(p: { width: number; preview: (width: number | unde
         if (!e.cancelled && dragging()) setSidebarWidth(clamp(initial + e.translation.x));
         cancel();
       }}
-      hoverStyle={{ backgroundColor: tint }}
-      focusVisibleStyle={{ backgroundColor: tint }}
+      hoverStyle={{ backgroundColor: token("accent") }}
+      focusVisibleStyle={{ backgroundColor: token("accent") }}
       style={{
         position: "absolute", top: 0, bottom: 0, right: 0, width: 7,
         cursor: "col-resize", justifyContent: "center", alignItems: "flex-end",
       }}
     >
-      <View style={{ height: dragging() ? "100%" : 32, width: 2, backgroundColor: dragging() ? accent : line }} />
+      <View style={{ height: dragging() ? "100%" : 32, width: 2, backgroundColor: dragging() ? token("primary") : token("border") }} />
     </View>
   );
 }

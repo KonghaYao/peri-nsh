@@ -1,11 +1,11 @@
 import { exportText } from "../../storage/export";
-import { cleanup, signal, Text, View } from "nsh";
+import { cleanup, signal, Text, View, token } from "nsh";
 import { epoch, project } from "../../state/workspace";
 import { fail } from "../../state/shell";
 import { thread } from "../../state/sessions";
 import { shared } from "../../chat/transcript";
 import { copy } from "../../client/system";
-import { Btn, ink, rail, row } from "../shared/controls";
+import { Btn, row } from "../shared/controls";
 import { Action, Explain, Primary } from "../shared/form";
 
 // Bound layout work in the dialog. Copy, download and system sharing always
@@ -20,15 +20,15 @@ function SharePreview(p: { text: string }) {
     return code >= 0xdc00 && code <= 0xdfff ? i + 1 : i;
   };
   return (
-    <View style={{ backgroundColor: rail, margin: 8, padding: 15, borderRadius: 15, gap: 8 }}>
+    <View style={{ backgroundColor: token("muted"), margin: 8, padding: 15, borderRadius: 15, gap: 8 }}>
       <If when={pages > 1}>
         <View style={{ ...row, gap: 6 }}>
-          <Text style={{ flex: 1, color: ink, fontSize: 13 }}>{"预览 " + (page() + 1) + " / " + pages + " · 导出全文"}</Text>
+          <Text style={{ flex: 1, color: token("foreground"), fontSize: 13 }}>{"预览 " + (page() + 1) + " / " + pages + " · 导出全文"}</Text>
           <Btn name="上一页预览" icon="chevron-left" disabled={!page()} click={() => page.update((n) => n - 1)} />
           <Btn name="下一页预览" icon="chevron-right" disabled={page() + 1 >= pages} click={() => page.update((n) => n + 1)} />
         </View>
       </If>
-      <Text style={{ fontSize: 13.5, lineHeight: 23, color: ink, userSelect: "text" }}>
+      <Text style={{ fontSize: 13.5, lineHeight: 23, color: token("foreground"), userSelect: "text" }}>
         {p.text.slice(boundary(page()), boundary(page() + 1))}
       </Text>
     </View>

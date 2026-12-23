@@ -1,9 +1,9 @@
-import { untracked, View, Text, keymap } from "nsh";
+import { untracked, View, Text, keymap, token } from "nsh";
 import { observe, activeThread, collapsed, current, ready, storageError } from "../../state/workspace";
 import { compact, drawer, panel, show, close, toast } from "../../state/shell";
 import { threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
-import { Btn, tint, paper, row, fill, maxWidth, ink } from "../shared/controls";
+import { Btn, row, fill, maxWidth } from "../shared/controls";
 import { Sidebar, Topbar, shortcut, dismissSidebarDrag } from "../sidebar/Sidebar";
 import { Project } from "../workspace/Project";
 import { dismissComposerMenu } from "../chat/Composer";
@@ -35,7 +35,7 @@ export function Workbench() {
     if (activeThread() && activeThread() === current()) stop();
   }, { when: "always" });
   return (
-    <View style={{ flex: 1, backgroundColor: paper }}>
+    <View style={{ flex: 1, backgroundColor: token("background") }}>
       <If when={ready()}>
         <View style={{ flex: 1, ...row }}>
           <If when={!compact() && !collapsed()}>
@@ -50,7 +50,7 @@ export function Workbench() {
                 style={{
                   ...row,
                   ...maxWidth,
-                  backgroundColor: tint,
+                  backgroundColor: token("accent"),
                   paddingHorizontal: 10,
                   borderRadius: 12,
                 }}
@@ -70,7 +70,7 @@ export function Workbench() {
         </View>
         <If when={compact() && drawer()}>
           <View style={fill}>
-            <View style={{ ...fill, backgroundColor: "#00000044" }} onPress={close} />
+            <View style={{ ...fill, backgroundColor: token("scrim") }} onPress={close} />
             <Sidebar />
           </View>
         </If>
@@ -93,13 +93,13 @@ export function Workbench() {
             maxWidth: "90%",
             bottom: 28,
             alignSelf: "center",
-            backgroundColor: ink,
+            backgroundColor: token("foreground"),
             paddingHorizontal: 18,
             paddingVertical: 12,
             borderRadius: 14,
           }}
         >
-          <Text style={{ color: "white", fontSize: 13 }}>{toast() || storageError()}</Text>
+          <Text style={{ color: token("background"), fontSize: 13 }}>{toast() || storageError()}</Text>
         </View>
       </If>
     </View>

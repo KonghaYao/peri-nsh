@@ -1,9 +1,9 @@
-import { Scroll, Text, View, computed, signal, type ViewRef } from "nsh";
+import { Scroll, Text, View, computed, signal, type ViewRef, token } from "nsh";
 import { openThread } from "../../chat/navigation";
 import { activeThread, allProjects, current, group, navigate } from "../../state/workspace";
 import { compact, show } from "../../state/shell";
 import { moveSidebarProject, moveSidebarThread, sidebarThreads } from "../../state/sessions";
-import { accent, Btn, gray, hover, Icon, ink, line, muted, row, tint } from "../shared/controls";
+import { Btn, hover, Icon, row } from "../shared/controls";
 import { adjacent, SidebarMenu } from "./SidebarMenu";
 import { sidebarDrag } from "./sidebarDrag";
 import { sidebarRows, type Insertion, type SidebarRow } from "./sidebarOrder";
@@ -46,7 +46,7 @@ function Row(p: {
       style={{
         ...row, height: p.item.height, paddingLeft: project() ? 3 : threadInset(), paddingRight: 3,
         borderRadius: 9, opacity: dragging() ? 0.48 : 1,
-        backgroundColor: target() ? line : active() || over() ? tint : undefined,
+        backgroundColor: target() ? token("border") : active() || over() ? token("accent") : undefined,
       }}
     >
       <If when={project()}>
@@ -54,7 +54,7 @@ function Row(p: {
           name={(p.item.folded ? "展开 " : "折叠 ") + p.item.title}
           icon={target() ? "folder-input" : controls() ? (p.item.folded ? "chevron-right" : "chevron-down")
             : p.item.folded ? "folder" : "folder-open"}
-          width={foldWidth()} height={p.item.height} size={19} color={selected() ? ink : gray}
+          width={foldWidth()} height={p.item.height} size={19} color={selected() ? "foreground" : "secondary-foreground"}
           click={p.fold}
         />
       </If>
@@ -64,7 +64,7 @@ function Row(p: {
         testID={project() ? "sidebar-project" : "sidebar-session"}
         accessibilityState={{ selected: active() }}
         accessibilityHint="拖动排序，或按 Alt 加上下方向键移动"
-        focusVisibleStyle={{ backgroundColor: line }}
+        focusVisibleStyle={{ backgroundColor: token("border") }}
         style={{ ...row, height: "100%", flex: 1, gap: 9, borderRadius: 6, cursor: dragging() ? "grabbing" : "grab" }}
         onPress={open}
         onFocus={() => focus.set(true)}
@@ -80,13 +80,13 @@ function Row(p: {
         onPanEnd={p.drag.end}
       >
         <Text style={{
-          color: selected() ? ink : gray, fontSize: 15,
+          color: selected() ? token("foreground") : token("secondary-foreground"), fontSize: 15,
           fontWeight: selected() ? 540 : 400, flex: 1, numberOfLines: 1,
         }}>
           {p.item.title}
         </Text>
         <If when={running()}>
-          <View accessibilityLabel="生成中" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: accent }} />
+          <View accessibilityLabel="生成中" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: token("primary") }} />
         </If>
       </View>
       <View
@@ -101,10 +101,10 @@ function Row(p: {
       >
         <If when={controls()} else={
           <If when={project()}>
-            <Text style={{ fontSize: 12, color: muted }}>{p.item.count}</Text>
+            <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{p.item.count}</Text>
           </If>
         }>
-          <Icon name="ellipsis" size={16} color={gray} />
+          <Icon name="ellipsis" size={16} color="secondary-foreground" />
         </If>
       </View>
       <If when={menu()}>
@@ -157,7 +157,7 @@ export function SidebarTree() {
                 style={{ ...row, height: entry().height, paddingLeft: threadInset(), borderRadius: 9 }}
                 class={hover}
               >
-                <Text style={{ fontSize: 14, color: muted }}>{entry().title}</Text>
+                <Text style={{ fontSize: 14, color: token("muted-foreground") }}>{entry().title}</Text>
               </View>
             }>
               <Row
@@ -168,9 +168,9 @@ export function SidebarTree() {
           )}
         </Each>
         <If when={!allProjects().length}>
-          <View style={{ padding: 14, borderColor: line, borderWidth: 1, borderRadius: 10, gap: 8 }}>
-            <Text style={{ fontSize: 13, color: gray }}>创建项目来整理会话和资料</Text>
-            <Btn name="创建第一个项目" icon="folder-plus" label="新建项目" color={accent} click={() => show("project")} />
+          <View style={{ padding: 14, borderColor: token("border"), borderWidth: 1, borderRadius: 10, gap: 8 }}>
+            <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>创建项目来整理会话和资料</Text>
+            <Btn name="创建第一个项目" icon="folder-plus" label="新建项目" color="primary" click={() => show("project")} />
           </View>
         </If>
         <If when={drag.target()?.line !== undefined}>
@@ -180,7 +180,7 @@ export function SidebarTree() {
             style={{
               position: "absolute", pointerEvents: "none", left: drag.source()?.kind === "thread" ? threadInset() : 0,
               right: 3, top: Math.max(0, (drag.target()?.line ?? 0) - 1), height: 2,
-              borderRadius: 1, backgroundColor: accent,
+              borderRadius: 1, backgroundColor: token("primary"),
             }}
           />
         </If>

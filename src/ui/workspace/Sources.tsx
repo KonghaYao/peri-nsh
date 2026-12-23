@@ -1,4 +1,4 @@
-import { Text, View, signal } from "nsh";
+import { Text, View, signal, token } from "nsh";
 import { uid, type Source } from "../../domain";
 import { addToDraft, close, panel, show, sourceId, tab, fail } from "../../state/shell";
 import { data, project } from "../../state/workspace";
@@ -6,7 +6,7 @@ import { draft, sourceGroup } from "../../state/drafts";
 import { addFiles, collectSource, removeSource, saveSource, selected, toggleSource } from "../../workspace/sources";
 import { browse, copy } from "../../client/system";
 import { Action, Explain, Field, Primary, Rule } from "../shared/form";
-import { Btn, Empty, gray, ink, row } from "../shared/controls";
+import { Btn, Empty, row } from "../shared/controls";
 
 const kind = signal<Source["kind"]>("note");
 const attachNew = signal(true);
@@ -181,13 +181,13 @@ export function SourceView() {
   const used = () => draft().sources.includes(s.id);
   return (
     <View>
-      <Text style={{ color: ink, fontSize: 18, fontWeight: 550, margin: 10 }}>{s.title}</Text>
+      <Text style={{ color: token("foreground"), fontSize: 18, fontWeight: 550, margin: 10 }}>{s.title}</Text>
       <If when={s.project !== sourceGroup()}>
         <Explain>
           这份资料来自「{location(s.project)}」，当前消息属于「{location(sourceGroup())}」。
         </Explain>
       </If>
-      <Text style={{ margin: 10, color: gray, fontSize: 14, lineHeight: 24, userSelect: "text" }}>
+      <Text style={{ margin: 10, color: token("secondary-foreground"), fontSize: 14, lineHeight: 24, userSelect: "text" }}>
         {s.body.slice(0, 5000) + (s.body.length > 5000 ? "\n… 仅预览前 5000 字" : "")}
       </Text>
       <Rule />

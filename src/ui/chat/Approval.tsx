@@ -1,10 +1,10 @@
-import { Text, View, signal } from "nsh";
+import { Text, View, signal, token } from "nsh";
 import { activeThread } from "../../state/workspace";
 import { close } from "../../state/shell";
 import { threads } from "../../state/sessions";
 import { ask, answer, answering, reply, confirmRecovery, type Question } from "../../chat/turn";
 import { Action, Explain, Field, Primary, Section } from "../shared/form";
-import { accent, Btn, gray, ink } from "../shared/controls";
+import { Btn } from "../shared/controls";
 
 export function Restore() {
   return (
@@ -42,7 +42,7 @@ function Choices(p: { request: Question }) {
           <View>
             <Section title={q().title + (q().multiple ? " · 可多选" : "")} />
             <If when={q().description}>
-              <Text style={{ color: ink, fontSize: 16, lineHeight: 24, fontWeight: 550, margin: 10 }}>
+              <Text style={{ color: token("foreground"), fontSize: 16, lineHeight: 24, fontWeight: 550, margin: 10 }}>
                 {q().description}
               </Text>
             </If>
@@ -66,7 +66,7 @@ function Choices(p: { request: Question }) {
             }>
               <If when={extra()[q().id] !== undefined} else={
                 <Btn name={"自行填写 " + q().title} label="自行填写" icon="pencil" size={14} font={13}
-                  style={{ alignSelf: "flex-start" }} color={accent} disabled={answering()}
+                  style={{ alignSelf: "flex-start" }} color="primary" disabled={answering()}
                   click={() => write(q().id, "")} />
               }>
                 <Field label={"自定义回答 · " + q().title} autoFocus value={extra()[q().id] ?? ""}
@@ -92,9 +92,9 @@ export function Approval() {
   return (
     <View>
       <Explain>{"发起会话 · " + title()}</Explain>
-      <Text style={{ color: ink, fontSize: 16, fontWeight: 550, margin: 10 }}>{request.title}</Text>
+      <Text style={{ color: token("foreground"), fontSize: 16, fontWeight: 550, margin: 10 }}>{request.title}</Text>
       <If when={request.input != null}>
-        <Text style={{ color: gray, fontSize: 13, margin: 10, lineHeight: 21, userSelect: "text" }}>
+        <Text style={{ color: token("secondary-foreground"), fontSize: 13, margin: 10, lineHeight: 21, userSelect: "text" }}>
           {JSON.stringify(request.input, null, 2)}
         </Text>
       </If>

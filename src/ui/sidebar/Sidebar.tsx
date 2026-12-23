@@ -1,4 +1,4 @@
-import { Text, View, signal, windowSize } from "nsh";
+import { Text, View, signal, windowSize, token } from "nsh";
 import {
   allProjects,
   data,
@@ -15,16 +15,10 @@ import { openDot } from "../../chat/dot";
 import {
   Btn,
   Icon,
-  accent,
   centered,
-  gray,
   hover,
-  ink,
-  line,
-  muted,
-  rail,
   row,
-  tint,
+  type ColorToken,
   type Glyph,
 } from "../shared/controls";
 import { SidebarTree } from "./SidebarTree";
@@ -49,20 +43,20 @@ function Link(p: { icon: Glyph; title: string; label: string; click: () => void;
       class={hover}
       style={{
         ...row, height: compact() ? 44 : 40, gap: 9, borderRadius: 9, paddingHorizontal: 11,
-        backgroundColor: p.selected ? tint : undefined,
+        backgroundColor: p.selected ? token("accent") : undefined,
       }}
     >
-      <Icon name={p.icon} size={19} color={ink} />
-      <Text style={{ color: p.selected ? ink : gray, fontSize: 15, fontWeight: p.selected ? 550 : 400, flex: 1 }}>
+      <Icon name={p.icon} size={19} color="foreground" />
+      <Text style={{ color: p.selected ? token("foreground") : token("secondary-foreground"), fontSize: 15, fontWeight: p.selected ? 550 : 400, flex: 1 }}>
         {p.title}
       </Text>
     </View>
   );
 }
 
-function RailButton(p: { name: string; icon: Glyph; color?: string; size?: number; click: () => void }) {
+function RailButton(p: { name: string; icon: Glyph; color?: ColorToken; size?: number; click: () => void }) {
   const side = () => compact() ? 44 : 36;
-  return <Btn tip name={p.name} icon={p.icon} color={p.color ?? muted} size={p.size ?? 20}
+  return <Btn tip name={p.name} icon={p.icon} color={p.color ?? "muted-foreground"} size={p.size ?? 20}
     width={side()} height={side()} click={p.click} />;
 }
 
@@ -78,15 +72,15 @@ function Footer() {
         class={hover}
         style={{ ...row, height: 54, paddingHorizontal: 10, gap: 10, flex: 1, borderRadius: 10 }}
       >
-        <View style={{ ...centered, width: 30, height: 30, borderRadius: 15, backgroundColor: "#F4D9E6" }}>
-          <Text style={{ color: "#7B3657", fontSize: 14 }}>{Array.from(name())[0].toUpperCase()}</Text>
+        <View style={{ ...centered, width: 30, height: 30, borderRadius: 15, backgroundColor: token("avatar-surface") }}>
+          <Text style={{ color: token("avatar-foreground"), fontSize: 14 }}>{Array.from(name())[0].toUpperCase()}</Text>
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ fontSize: 14, color: ink, numberOfLines: 1 }}>{name()}</Text>
-          <Text style={{ fontSize: 12, color: muted, numberOfLines: 1 }}>Mini · {label()}</Text>
+          <Text style={{ fontSize: 14, color: token("foreground"), numberOfLines: 1 }}>{name()}</Text>
+          <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>Mini · {label()}</Text>
         </View>
       </View>
-      <RailButton name="连接设置" click={() => show("connect")} icon="settings" size={19} color={gray} />
+      <RailButton name="连接设置" click={() => show("connect")} icon="settings" size={19} color="secondary-foreground" />
     </View>
   );
 }
@@ -101,12 +95,12 @@ export function Sidebar() {
       role="navigation"
       testID="sidebar"
       accessibilityLabel="工作台侧栏"
-      style={{ backgroundColor: rail, width: width(), height: "100%", borderRightWidth: 1, borderColor: line }}
+      style={{ backgroundColor: token("muted"), width: width(), height: "100%", borderRightWidth: 1, borderColor: token("border") }}
     >
       <View style={{ ...row, height: 54, paddingHorizontal: 9, gap: 3 }}>
         <Btn name="更多" click={() => show("more")} style={{ paddingHorizontal: 9, gap: 6 }}>
-          <Text style={{ fontSize: 21, fontWeight: 700, color: ink, letterSpacing: -0.6 }}>Peri</Text>
-          <Icon name="chevron-down" size={15} color={muted} />
+          <Text style={{ fontSize: 21, fontWeight: 700, color: token("foreground"), letterSpacing: -0.6 }}>Peri</Text>
+          <Icon name="chevron-down" size={15} color="muted-foreground" />
         </Btn>
         <View style={{ flex: 1 }} />
         <RailButton name="搜索会话" icon="search" click={() => show("search")} />
@@ -116,9 +110,9 @@ export function Sidebar() {
         <Link title="新聊天" label="新建会话" icon="square-pen" click={shortcut} />
         <Link title="dot 助手" label="dot" icon="dot" selected={dotActive()} click={() => void openDot()} />
       </View>
-      <View style={{ height: 1, backgroundColor: line, marginTop: 6, marginHorizontal: 12 }} />
+      <View style={{ height: 1, backgroundColor: token("border"), marginTop: 6, marginHorizontal: 12 }} />
       <View style={{ ...row, paddingLeft: 19, paddingRight: 10, height: 44, marginTop: 9 }}>
-        <Text role="header" style={{ flex: 1, fontSize: 14, fontWeight: 500, color: muted }}>项目</Text>
+        <Text role="header" style={{ flex: 1, fontSize: 14, fontWeight: 500, color: token("muted-foreground") }}>项目</Text>
         <RailButton name="MCP 管理" icon="plug" size={17} click={() => show("mcp")} />
         <RailButton name="资料空间" icon="library" size={17} click={() => show("libraries")} />
         <RailButton name="新建项目" icon="folder-plus" size={18} click={() => show("project")} />
@@ -135,10 +129,10 @@ export function Sidebar() {
 export function Topbar() {
   return (
     <View style={{ height: 46, ...row, paddingHorizontal: 9, gap: 7 }}>
-      <RailButton name="打开侧栏" icon="panel-left" color={gray} click={toggleSide} />
-      <Text style={{ fontSize: 18, fontWeight: 670, letterSpacing: -0.4, color: ink, flex: 1 }}>Peri</Text>
-      <RailButton name="搜索聊天" icon="search" color={gray} click={() => show("search")} />
-      <RailButton name="新建会话" icon="square-pen" color={accent} click={shortcut} />
+      <RailButton name="打开侧栏" icon="panel-left" color="secondary-foreground" click={toggleSide} />
+      <Text style={{ fontSize: 18, fontWeight: 670, letterSpacing: -0.4, color: token("foreground"), flex: 1 }}>Peri</Text>
+      <RailButton name="搜索聊天" icon="search" color="secondary-foreground" click={() => show("search")} />
+      <RailButton name="新建会话" icon="square-pen" color="primary" click={shortcut} />
     </View>
   );
 }

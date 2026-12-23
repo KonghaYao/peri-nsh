@@ -1,8 +1,8 @@
-import { Scroll, Text, View, signal, effect } from "nsh";
+import { Scroll, Text, View, signal, effect, token } from "nsh";
 import type { ToolEntry, ToolTodo } from "../../domain";
 import { copy } from "../../client/system";
 import { fail } from "../../state/shell";
-import { Btn, Icon, accent, gray, hover, ink, line, muted, rail, row, danger, type Glyph } from "../shared/controls";
+import { Btn, Icon, hover, row, type Glyph } from "../shared/controls";
 
 const statusText = (status: ToolEntry["status"]) =>
   status === "completed"
@@ -127,12 +127,12 @@ export function PlanRows(p: { items: ToolTodo[] }) {
             <View style={{ paddingTop: 2 }}>
               <Icon
                 name={item().status === "completed" ? "circle-check" : item().status === "in_progress" ? "circle-dot" : "clock-3"}
-                color={item().status === "pending" ? muted : accent}
+                color={item().status === "pending" ? "muted-foreground" : "primary"}
                 size={15}
               />
             </View>
             <Text style={{
-              color: item().status === "completed" ? muted : ink,
+              color: item().status === "completed" ? token("muted-foreground") : token("foreground"),
               fontSize: 13.5, lineHeight: 20, flex: 1, userSelect: "text",
             }}>
               {item().content}
@@ -146,15 +146,15 @@ export function PlanRows(p: { items: ToolTodo[] }) {
 
 function Detail(p: { title: string; value: string; failed?: boolean }) {
   return (
-    <View style={{ backgroundColor: rail, borderRadius: 8, paddingHorizontal: 10, paddingBottom: 8 }}>
+    <View style={{ backgroundColor: token("muted"), borderRadius: 8, paddingHorizontal: 10, paddingBottom: 8 }}>
       <View style={{ ...row, height: 32 }}>
-        <Text style={{ color: gray, fontSize: 12, flex: 1 }}>{p.title}</Text>
+        <Text style={{ color: token("secondary-foreground"), fontSize: 12, flex: 1 }}>{p.title}</Text>
         <Btn name={"复制" + p.title} icon="copy" size={14} height={26} width={26}
-          color={gray} click={() => void copy(p.value).catch(fail)} />
+          color="secondary-foreground" click={() => void copy(p.value).catch(fail)} />
       </View>
       <Scroll style={{ maxHeight: 240 }}>
         <Text style={{
-          userSelect: "text", color: p.failed ? danger : ink,
+          userSelect: "text", color: p.failed ? token("destructive") : token("foreground"),
           fontFamily: mono, fontSize: 13, lineHeight: 20,
         }}>{p.value}</Text>
       </Scroll>
@@ -186,15 +186,15 @@ function Replacement(p: { before: string; after: string }) {
   const style = { fontFamily: mono, fontSize: 13, lineHeight: 20, paddingVertical: 6, paddingHorizontal: 9 };
   return (
     <View style={{ gap: 5 }}>
-      <Text style={{ fontSize: 12, color: muted }}>替换请求预览</Text>
+      <Text style={{ fontSize: 12, color: token("muted-foreground") }}>替换请求预览</Text>
       <Scroll style={{ maxHeight: 260, borderRadius: 8 }}>
         <If when={p.before}>
-          <Text style={{ ...style, color: danger, backgroundColor: "#FEEDE9", userSelect: "text" }}>
+          <Text style={{ ...style, color: token("destructive"), backgroundColor: token("destructive-muted"), userSelect: "text" }}>
             {markedLines(p.before, "−")}
           </Text>
         </If>
         <If when={p.after}>
-          <Text style={{ ...style, color: accent, backgroundColor: "#E4F4E9", userSelect: "text" }}>
+          <Text style={{ ...style, color: token("primary"), backgroundColor: token("success-muted"), userSelect: "text" }}>
             {markedLines(p.after, "+")}
           </Text>
         </If>
@@ -230,26 +230,26 @@ export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean;
   return (
     <View style={{
       gap: 7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 11, borderWidth: 1,
-      backgroundColor: failed() ? "#FFF9F7" : rail, borderColor: failed() ? "#F1D6CF" : line,
+      backgroundColor: failed() ? token("destructive-surface") : token("muted"), borderColor: failed() ? token("destructive-border") : token("border"),
     }}>
       <View role="button" accessibilityLabel={"工具 " + displayName(tool().name) + " · " + state()}
         class={hover} onPress={() => open.update((value) => !value)}
         style={{ ...row, gap: 8, borderRadius: 6, minHeight: 26 }}>
-        <Icon name={symbol(tool().name)} color={failed() ? danger : gray} size={16} />
-        <Text style={{ color: ink, fontSize: 13, fontWeight: 600, numberOfLines: 1, maxWidth: "38%" }}>
+        <Icon name={symbol(tool().name)} color={failed() ? "destructive" : "secondary-foreground"} size={16} />
+        <Text style={{ color: token("foreground"), fontSize: 13, fontWeight: 600, numberOfLines: 1, maxWidth: "38%" }}>
           {action(tool().name)}
         </Text>
-        <Text style={{ fontSize: 12.5, color: gray, flex: 1, numberOfLines: 1, fontFamily: mono }}>
+        <Text style={{ fontSize: 12.5, color: token("secondary-foreground"), flex: 1, numberOfLines: 1, fontFamily: mono }}>
           {summarize(tool()) || tool().title}
         </Text>
         <If when={tool().durationMs != null}>
-          <Text style={{ fontSize: 12, color: muted }}>{duration(tool().durationMs)}</Text>
+          <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{duration(tool().durationMs)}</Text>
         </If>
         <If when={tool().status === "completed" && !failed()}
-          else={<Text style={{ color: failed() ? danger : muted, fontSize: 12 }}>{state()}</Text>}>
-          <Icon name="check" color={accent} size={15} />
+          else={<Text style={{ color: failed() ? token("destructive") : token("muted-foreground"), fontSize: 12 }}>{state()}</Text>}>
+          <Icon name="check" color="primary" size={15} />
         </If>
-        <Icon name={open() ? "chevron-down" : "chevron-right"} size={15} color={muted} />
+        <Icon name={open() ? "chevron-down" : "chevron-right"} size={15} color="muted-foreground" />
       </View>
       <If when={tool().todos?.length && (!p.planVisible || open())}>
         <PlanRows items={tool().todos ?? []} />
@@ -257,19 +257,19 @@ export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean;
       <Each of={open() || failed() ? tool().changes ?? [] : []}>
         {(change) => (
           <View style={{ ...row, gap: 9 }}>
-            <Text style={{ fontSize: 12.5, color: ink, flex: 1, numberOfLines: open() ? undefined : 1, userSelect: "text" }}>
+            <Text style={{ fontSize: 12.5, color: token("foreground"), flex: 1, numberOfLines: open() ? undefined : 1, userSelect: "text" }}>
               {change().path || "变更"}
             </Text>
-            <Text style={{ fontSize: 12, color: accent }}>+{change().added}</Text>
-            <Text style={{ fontSize: 12, color: danger }}>−{change().removed}</Text>
+            <Text style={{ fontSize: 12, color: token("primary") }}>+{change().added}</Text>
+            <Text style={{ fontSize: 12, color: token("destructive") }}>−{change().removed}</Text>
           </View>
         )}
       </Each>
       <If when={open() && extra()}>
-        <Text style={{ color: muted, fontSize: 12, numberOfLines: open() ? undefined : 1, userSelect: "text" }}>{extra()}</Text>
+        <Text style={{ color: token("muted-foreground"), fontSize: 12, numberOfLines: open() ? undefined : 1, userSelect: "text" }}>{extra()}</Text>
       </If>
       <If when={(open() || failed()) && (tool().images || tool().imagesOmitted)}>
-        <Text style={{ fontSize: 12, color: muted }}>
+        <Text style={{ fontSize: 12, color: token("muted-foreground") }}>
           {"图片 × " + (tool().images ?? 0)}
           {tool().imagesOmitted ? " · 另有 " + tool().imagesOmitted + " 张未展示" : ""}
         </Text>
@@ -277,17 +277,17 @@ export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean;
       <If when={open()} else={
         <If when={failed() && tool().output}>
           <Text style={{
-            color: danger, fontFamily: mono, fontSize: 12.5, lineHeight: 19,
+            color: token("destructive"), fontFamily: mono, fontSize: 12.5, lineHeight: 19,
             userSelect: "text", numberOfLines: 3, paddingBottom: 3,
           }}>{tool().output}</Text>
         </If>
       }>
         <If when={tool().title && tool().title !== tool().name}>
-          <Text style={{ color: gray, fontSize: 13, userSelect: "text" }}>{tool().title}</Text>
+          <Text style={{ color: token("secondary-foreground"), fontSize: 13, userSelect: "text" }}>{tool().title}</Text>
         </If>
         <Each of={tool().locations ?? []}>
           {(loc) => (
-            <Text style={{ color: gray, fontSize: 12, userSelect: "text", fontFamily: mono }}>
+            <Text style={{ color: token("secondary-foreground"), fontSize: 12, userSelect: "text", fontFamily: mono }}>
               {loc().path + (loc().line == null ? "" : ":" + loc().line)}
             </Text>
           )}
@@ -297,12 +297,12 @@ export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean;
         </If>
         <If when={tool().rawInput != null}><Detail title="调用参数" value={input()} /></If>
         <If when={tool().output}><Detail title="执行输出" value={tool().output ?? ""} failed={failed()} /></If>
-        <Text style={{ fontSize: 12, color: muted, userSelect: "text" }}>
+        <Text style={{ fontSize: 12, color: token("muted-foreground"), userSelect: "text" }}>
           {tool().name + "  ·  调用 ID  " + tool().id + (tool().outputRef ? "  ·  输出引用  " + tool().outputRef : "")}
         </Text>
       </If>
       <If when={open() && (tool().inputTruncated || tool().outputTruncated || tool().executionOutputTruncated)}>
-        <Text style={{ fontSize: 12, color: muted }}>
+        <Text style={{ fontSize: 12, color: token("muted-foreground") }}>
           {[tool().inputTruncated ? "参数" : "", tool().outputTruncated || tool().executionOutputTruncated ? "输出" : ""].filter(Boolean).join("、") + "已截断"}
         </Text>
       </If>

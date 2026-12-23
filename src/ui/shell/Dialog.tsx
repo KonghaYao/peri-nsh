@@ -1,8 +1,8 @@
 import { LocalData } from "../workspace/Data";
-import { Scroll, Text, View, windowSize } from "nsh";
+import { Scroll, Text, View, windowSize, token } from "nsh";
 import { toast, close, panel, phone, type Sheet } from "../../state/shell";
 import { ask, answer, reply } from "../../chat/turn";
-import { Btn, ink, row } from "../shared/controls";
+import { Btn, row, shadows } from "../shared/controls";
 import { Explain, Rule } from "../shared/form";
 import { Add, Files, Note, SourceView } from "../workspace/Sources";
 import { Dialog as Modal } from "nsh/base";
@@ -75,14 +75,14 @@ function Card(p: { which: Exclude<Sheet, ""> | "permission" }) {
         width: "100%",
         maxWidth: p.which === "search" ? 610 : p.which === "mcp" ? 560 : 476,
         maxHeight: windowSize().height - 48,
-        backgroundColor: "#ffffff",
+        backgroundColor: token("card"),
         borderRadius: 23,
         padding: 12,
-        boxShadow: "0px 16px 60px #00000024",
+        boxShadow: shadows.dialog(),
       }}
     >
       <View style={{ ...row, height: 46, paddingLeft: 12, paddingRight: 3, marginBottom: 4 }}>
-        <Text style={{ flex: 1, color: ink, fontSize: 19, fontWeight: 600 }}>{p.which === "permission" && ask()?.type === "question" ? "需要你的选择" : title}</Text>
+        <Text style={{ flex: 1, color: token("foreground"), fontSize: 19, fontWeight: 600 }}>{p.which === "permission" && ask()?.type === "question" ? "需要你的选择" : title}</Text>
         <Btn name="关闭" icon="x" click={dismiss} size={20} />
       </View>
       <Scroll style={{ flexShrink: 1 }} contentStyle={{ paddingBottom: 9 }}>
@@ -101,7 +101,7 @@ export function Dialog() {
       onOpenChange={(e) => {
         if (!e.open) dismiss();
       }}
-      backdropStyle={{ backgroundColor: "#10121645" }}
+      backdropStyle={{ backgroundColor: token("overlay") }}
       style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: phone() ? 12 : 24 }}
     >
       <View style={{ width: "100%", alignItems: "center", justifyContent: "center" }}>
@@ -113,14 +113,14 @@ export function Dialog() {
           style={{
             position: "absolute",
             bottom: 12,
-            backgroundColor: ink,
+            backgroundColor: token("foreground"),
             borderRadius: 12,
             padding: 12,
             maxWidth: "90%",
             pointerEvents: "none",
           }}
         >
-          <Text style={{ fontSize: 13, color: "#ffffff", numberOfLines: 3 }}>{toast()}</Text>
+          <Text style={{ fontSize: 13, color: token("background"), numberOfLines: 3 }}>{toast()}</Text>
         </View>
       </If>
     </Modal>

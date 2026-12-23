@@ -1,4 +1,4 @@
-import { List, Scroll, Text, View, cleanup, keymap, type InputRef } from "nsh";
+import { List, Scroll, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
 import { Input } from "nsh/base";
 import type { Message } from "../../domain";
 import { historyWindow } from "./historyWindow";
@@ -8,7 +8,7 @@ import { draft, edit } from "../../state/drafts";
 import { thread } from "../../state/sessions";
 import { ask, recover, loadHistory } from "../../chat/turn";
 import { dotTemplates } from "../../chat/dot";
-import { Btn, Chip, Icon, accent, danger, gray, ink, line, maxWidth, muted, paper, row } from "../shared/controls";
+import { Btn, Chip, Icon, maxWidth, row, shadows } from "../shared/controls";
 import { focusDraft } from "./Composer";
 import { ChatMessage, LiveReply } from "./ChatMessage";
 
@@ -49,30 +49,30 @@ function Conversation() {
     <View style={{ flex: 1 }}>
       <View style={{ ...row, height: phone() ? 46 : 58, gap: 4 }}>
         <If when={project()}>
-          <Btn tip name="返回项目" icon="folder" size={21} width={30} color={ink} click={() => navigate(project()!.id)} />
+          <Btn tip name="返回项目" icon="folder" size={21} width={30} color="foreground" click={() => navigate(project()!.id)} />
         </If>
-        <Text style={{ fontSize: 16, flex: 1, color: ink, fontWeight: 600, numberOfLines: 1 }}>
+        <Text style={{ fontSize: 16, flex: 1, color: token("foreground"), fontWeight: 600, numberOfLines: 1 }}>
           {thread()?.title}
         </Text>
-        <Btn tip name="查找当前聊天" icon="search" size={19} color={ink} active={searching()}
+        <Btn tip name="查找当前聊天" icon="search" size={19} color="foreground" active={searching()}
           click={() => searching() ? dismiss() : find()} />
-        <Btn tip name="分享聊天" icon="upload" color={ink}
+        <Btn tip name="分享聊天" icon="upload" color="foreground"
           size={19} click={() => show("share")} />
         <If when={!dotActive()}>
-          <Btn tip name="聊天选项" icon="ellipsis" size={21} color={ink} click={() => show("thread")} />
+          <Btn tip name="聊天选项" icon="ellipsis" size={21} color="foreground" click={() => show("thread")} />
         </If>
         <If when={dotActive() && !project()}>
           <Btn name="关闭 dot" icon="x" click={() => current.set("")} />
         </If>
       </View>
       <If when={searching()}>
-        <View style={{ ...row, ...maxWidth, paddingLeft: 12, gap: 5, borderColor: line, borderWidth: 1, borderRadius: 11, height: 42 }}>
-          <Icon name="search" color={muted} size={16} />
+        <View style={{ ...row, ...maxWidth, paddingLeft: 12, gap: 5, borderColor: token("border"), borderWidth: 1, borderRadius: 11, height: 42 }}>
+          <Icon name="search" color="muted-foreground" size={16} />
           <Input accessibilityLabel="查找聊天内容" placeholder="查找消息和工具输出" value={query()}
-            ref={(ref) => { findField = ref; }} autoFocus style={{ flex: 1, fontSize: 14, color: ink, padding: 4 }}
+            ref={(ref) => { findField = ref; }} autoFocus style={{ flex: 1, fontSize: 14, color: token("foreground"), padding: 4 }}
             onChange={(e) => view.change(e.value)}
             onSubmit={() => move(1)} submitBehavior="submit" />
-          <Text style={{ color: muted, fontSize: 12 }}>
+          <Text style={{ color: token("muted-foreground"), fontSize: 12 }}>
             {pending() === "search" ? "查找中…" : query().trim() && !view.error() ? total() ? (hit() + 1) + " / " + total() : "无结果" : ""}
           </Text>
           <Btn name="上一个结果" icon="chevron-up" size={16} width={28} disabled={!total()} click={() => move(-1)} />
@@ -82,17 +82,17 @@ function Conversation() {
       </If>
       <If when={searching() && view.excerpt()}>
         <View style={{ ...maxWidth, paddingTop: 8 }}>
-          <Text style={{ width: "88%", color: gray, fontSize: 14, lineHeight: 21, userSelect: "text" }}>
+          <Text style={{ width: "88%", color: token("secondary-foreground"), fontSize: 14, lineHeight: 21, userSelect: "text" }}>
             {"工具预览外的匹配 · " + view.excerpt()}
           </Text>
         </View>
       </If>
       <If when={thread()?.loading}>
-        <Text style={{ ...maxWidth, color: gray, fontSize: 14, paddingVertical: 10 }}>正在从 Peri 读取历史…</Text>
+        <Text style={{ ...maxWidth, color: token("secondary-foreground"), fontSize: 14, paddingVertical: 10 }}>正在从 Peri 读取历史…</Text>
       </If>
       <If when={thread()?.error}>
         <View style={{ ...row, ...maxWidth, gap: 10 }}>
-          <Text style={{ color: danger, fontSize: 14, flex: 1 }}>{thread()!.error}</Text>
+          <Text style={{ color: token("destructive"), fontSize: 14, flex: 1 }}>{thread()!.error}</Text>
           <Btn name="重试读取历史" label="重试" icon="refresh-cw" click={() => {
             const item = thread();
             if (item) void loadHistory(item.id, true);
@@ -101,7 +101,7 @@ function Conversation() {
       </If>
       <If when={view.error()}>
         <View style={{ ...row, ...maxWidth, gap: 10 }}>
-          <Text style={{ color: danger, fontSize: 14, flex: 1 }}>{view.error()}</Text>
+          <Text style={{ color: token("destructive"), fontSize: 14, flex: 1 }}>{view.error()}</Text>
           <Btn name="重试本次读取" label="重试" icon="refresh-cw" click={view.retry} />
         </View>
       </If>
@@ -130,16 +130,16 @@ function Conversation() {
           </View>
         )}>
         {(item, index) => (
-          <View ref={view.cell(item)} style={{ ...maxWidth, backgroundColor: marked() === item() ? "#FFF4CC" : paper, borderRadius: 10 }}>
+          <View ref={view.cell(item)} style={{ ...maxWidth, backgroundColor: marked() === item() ? token("marked") : token("background"), borderRadius: 10 }}>
             <ChatMessage message={() => messages().length ? item() : blank}
               retry={view.live() && index() === messages().length - 1 ? () => retry(index()) : undefined} />
           </View>
         )}
       </List>
       <If when={current() && (!following() || !view.live())}>
-        <Btn icon="arrow-down" name="回到底部" size={17} color={accent} click={view.bottom} style={{
+        <Btn icon="arrow-down" name="回到底部" size={17} color="primary" click={view.bottom} style={{
           position: "absolute", bottom: 8, alignSelf: "center", borderRadius: 18,
-          borderWidth: 1, borderColor: line, backgroundColor: paper, boxShadow: "0px 3px 8px #00000010",
+          borderWidth: 1, borderColor: token("border"), backgroundColor: token("background"), boxShadow: shadows.floating(),
         }} />
       </If>
     </View>
@@ -155,7 +155,7 @@ export function ThreadView() {
       <If when={dotActive()}>
         <View style={{ ...maxWidth, paddingTop: 8 }}>
           <View style={{ ...row, gap: 6, paddingBottom: 8 }}>
-            <Text style={{ fontSize: 12, color: muted }}>dot 模板</Text>
+            <Text style={{ fontSize: 12, color: token("muted-foreground") }}>dot 模板</Text>
             <Scroll horizontal scrollbar={false} style={{ flex: 1 }} contentStyle={{ ...row, gap: 6 }}>
               <Each of={dotTemplates} key={(t) => t}>
                 {(t) => (
