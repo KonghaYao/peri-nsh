@@ -71,7 +71,7 @@ function Conversation() {
         <View style={{ ...row, ...maxWidth, paddingLeft: 12, gap: 5, borderColor: token("border"), borderWidth: 1, borderRadius: 11, height: 42 }}>
           <Icon name="search" tone="muted" size={16} />
           <Input variant="inline" accessibilityLabel="查找聊天内容" placeholder="查找消息和工具输出" value={query()}
-            ref={(ref) => { findField = ref; }} autoFocus style={{ flex: 1 }}
+            ref={(ref) => { findField = ref; }} autoFocus autoCorrect={false} style={{ flex: 1 }}
             onChange={view.change}
             onSubmit={() => move(1)} submitBehavior="submit" />
           <Text style={{ color: token("muted-foreground"), fontSize: 12 }}>

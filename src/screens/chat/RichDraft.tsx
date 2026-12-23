@@ -37,6 +37,7 @@ export function RichDraft(p: {
         placeholder={phone() ? "发消息给 Peri" : "发消息给 Peri，输入 / 查看命令，@ 引用资料"}
         ref={(ref) => p.register(ref)}
         accessibilityLabel="消息"
+        autoCorrect={false}
         style={{ height: height() }}
         pasteMaxSize={1048576}
         onPaste={(e) => {
