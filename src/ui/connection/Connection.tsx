@@ -6,7 +6,8 @@ import { close, fail, show, tell } from "../../state/shell";
 import { cwd, miniMode, desktopAvailable, pairing, port } from "../../state/connection";
 import { model, setModel } from "../../state/drafts";
 import { browse } from "../../client/system";
-import { Action, Explain, Field, Primary, Rule } from "../shared/form";
+import { Action, Explain, Field, Rule } from "../shared/form";
+import { Button } from "../index";
 
 export function Connect() {
   const address = signal(port()),
@@ -32,10 +33,12 @@ export function Connect() {
           miniMode() === "external" ? "已连接外部 Mini。退出客户端不会关闭该服务。" :
           "桌面配对码仅用于连接本机启动器。"}
       </Explain>
-      <Primary
+      <Button
+        variant="primary"
         label={busy() ? "正在连接…" : ready() ? "重新连接" : "连接本机 Peri"}
-        on={() => void connect(address(), web && !secret().trim() ? pairing() : secret())}
+        onPress={() => void connect(address(), web && !secret().trim() ? pairing() : secret())}
         disabled={busy() || !!activeThread()}
+        style={{ marginHorizontal: 8, marginTop: 10 }}
       />
       <Action label="Peri 会话" icon="clock-3" on={() => show("history")} />
       <If when={pending()}>
@@ -73,7 +76,7 @@ export function Models() {
         <View>
           <Explain>仅用于即将创建的会话。留空使用 Mini 默认模型。可用的模型由服务端配置决定。</Explain>
           <Field label="模型 ID" value={value()} set={value.set} placeholder="Mini 默认模型" submit={done} />
-          <Primary label="应用于新会话" on={done} disabled={busy()} />
+          <Button variant="primary" label="应用于新会话" onPress={done} disabled={busy()} style={{ marginHorizontal: 8, marginTop: 10 }} />
         </View>
       }>
         <Explain>{"当前模型 · " + (model() || "Mini 默认模型")}</Explain>
@@ -111,7 +114,7 @@ export function Desktop() {
           </View>
         }>
           <Explain>网页和桌面端各自保存草稿，可通过同一个本机服务读取会话。</Explain>
-          <Primary label="启动桌面应用" on={() => void launch()} />
+          <Button variant="primary" label="启动桌面应用" onPress={() => void launch()} style={{ marginHorizontal: 8, marginTop: 10 }} />
         </If>
         <If when={err()}>
           <Explain>{err()}</Explain>

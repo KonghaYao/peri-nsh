@@ -3,14 +3,8 @@ import { activeThread, busy, current, data, navigate, project } from "../../stat
 import { adding, drawer, fail, panel, phone, show, tell } from "../../state/shell";
 import { attached, draft, draftKey, edit, model, queued, sourceGroup, toggleDraftSource } from "../../state/drafts";
 import { thread } from "../../state/sessions";
-import {
-  Btn,
-  Icon,
-  hover,
-  row,
-  type Glyph,
-  shadows,
-} from "../shared/controls";
+import { hover, row, shadows } from "../shared/controls";
+import { Button, Icon, IconButton, type Glyph } from "../index";
 import {
   ask,
   send,
@@ -66,7 +60,7 @@ function PendingDraft() {
       backgroundColor: token("muted"), borderRadius: 16, borderColor: token("border"), borderWidth: 1 }}>
       <View style={{ flex: 1, gap: 3 }}>
         <View style={{ ...row, gap: 6 }}>
-          <Icon name="clock-3" size={14} color="primary" />
+          <Icon name="clock-3" size={14} tone="primary" />
           <Text style={{ color: token("foreground"), fontWeight: 550, fontSize: 13 }}>
             {willAutoSend() ? "本轮完成后发送" : "待发 · 取回后发送"}
           </Text>
@@ -85,8 +79,8 @@ function PendingDraft() {
           </Text>
         </If>
       </View>
-      <Btn name="取回待发" icon="undo-2" color="primary" size={15} label="取回" height={30} font={13} click={retrieve} />
-      <Btn name="取消待发" icon="x" size={15} color="muted-foreground" height={30} width={30} click={cancelQueued} />
+      <Button accessibilityLabel="取回待发" icon="undo-2" tone="primary" iconSize={15} label="取回" size="sm" textSize={13} onPress={retrieve} />
+      <IconButton accessibilityLabel="取消待发" icon="x" size={30} iconSize={15} tone="muted" onPress={cancelQueued} />
     </View>
   );
 }
@@ -243,7 +237,7 @@ export function Composer(p: { home?: boolean }) {
           <View style={{ ...row, paddingHorizontal: 8 }}>
             <Text style={{ color: token("muted-foreground"), fontSize: 12, flex: 1 }}>{trigger().startsWith("@") ? "引用资料" : "会话命令"}</Text>
             <If when={!phone()}><Text style={{ color: token("muted-foreground"), fontSize: 12 }}>↑ ↓ 选择　Enter 确认　Esc 关闭</Text></If>
-            <Btn name="关闭建议" icon="x" click={dismiss} size={14} color="muted-foreground" height={26} width={26} />
+            <IconButton accessibilityLabel="关闭建议" icon="x" onPress={dismiss} iconSize={14} tone="muted" size={26} />
           </View>
           <Scroll style={{ maxHeight: 180 }} ref={(ref) => { list = ref; }}>
             <Each of={choices()} key={(item) => item.id}>
@@ -251,7 +245,7 @@ export function Composer(p: { home?: boolean }) {
                 <View role="button" accessibilityLabel={c().label} onPress={() => select(c())} class={hover}
                   style={{ ...row, gap: 10, height: 36, borderRadius: 7, paddingHorizontal: 9,
                     ...(picked() === i() ? { backgroundColor: token("accent") } : {}) }}>
-                  <Icon name={c().icon} size={16} color={picked() === i() ? "primary" : "secondary-foreground"} />
+                  <Icon name={c().icon} size={16} tone={picked() === i() ? "primary" : "secondary"} />
                   <Text style={{ fontSize: 14, color: token("foreground"), flex: 1, numberOfLines: 1 }}>{c().label}</Text>
                   <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>{c().detail}</Text>
                 </View>
@@ -273,9 +267,9 @@ export function Composer(p: { home?: boolean }) {
                 <View class={hover} role="button" accessibilityLabel={s().title}
                   onPress={() => toggleDraftSource(s().id)}
                   style={{ ...row, gap: 7, borderRadius: 15, backgroundColor: token("accent"), height: 31, paddingHorizontal: 11 }}>
-                  <Icon name={s().kind === "link" ? "link" : "file-text"} color="primary" size={15} />
+                  <Icon name={s().kind === "link" ? "link" : "file-text"} tone="primary" size={15} />
                   <Text style={{ color: token("foreground"), maxWidth: 170, fontSize: 13, numberOfLines: 1 }}>{s().title}</Text>
-                  <Icon name="x" color="muted-foreground" size={13} />
+                  <Icon name="x" tone="muted" size={13} />
                 </View>
               )}
             </Each>
@@ -285,23 +279,24 @@ export function Composer(p: { home?: boolean }) {
           focus={(v) => focused.set(v)} composing={(v) => composing.set(v)}
           change={change} submit={submit} />
         <View style={{ ...row, height: 40 }}>
-          <Btn name="添加附件" icon="plus" color="foreground" size={25} width={40} height={40}
-            style={{ borderRadius: 20 }} click={() => adding(true)} />
-          <Btn name="文件" icon="at-sign" color="secondary-foreground" size={18} height={40}
-            style={{ borderRadius: 18 }} click={() => show("files")} />
-          <Btn name="会话命令" icon="slash" color="secondary-foreground" size={15} height={40} style={{ borderRadius: 18 }}
-            active={trigger().startsWith("/") && !!choices().length} click={openCommands} />
+          <IconButton accessibilityLabel="添加附件" icon="plus" tone="default" iconSize={25} size={40}
+            shape="pill" onPress={() => adding(true)} />
+          <IconButton accessibilityLabel="文件" icon="at-sign" tone="secondary" iconSize={18}
+            shape="pill" style={{ height: 40 }} onPress={() => show("files")} />
+          <IconButton accessibilityLabel="会话命令" icon="slash" tone="secondary" iconSize={15} shape="pill"
+            selected={trigger().startsWith("/") && !!choices().length} style={{ height: 40 }} onPress={openCommands} />
           <View style={{ flex: 1 }} />
           <If when={!canQueue() || !phone()}>
             <If when={preparing() || elsewhere()} else={
-              <Btn name={current() ? "会话模型" : "选择模型"} height={40} click={() => show("model")}
-                style={{ flexShrink: 1, gap: 5, paddingHorizontal: 9, borderRadius: 20, marginRight: 5 }}>
-                <If when={!phone()}><Icon name="bolt" color="foreground" size={16} /></If>
+              <Button accessibilityLabel={current() ? "会话模型" : "选择模型"} height={40} paddingX={9} shape="pill"
+                onPress={() => show("model")}
+                style={{ flexShrink: 1, gap: 5, marginRight: 5 }}>
+                <If when={!phone()}><Icon name="bolt" tone="default" size={16} /></If>
                 <Text style={{ color: token("foreground"), fontSize: phone() ? 14 : 15, fontWeight: 500, flexShrink: 1, numberOfLines: 1 }}>
                   {model() || "默认模型"}
                 </Text>
-                <If when={!current()}><Icon name="chevron-down" color="muted-foreground" size={14} /></If>
-              </Btn>
+                <If when={!current()}><Icon name="chevron-down" tone="muted" size={14} /></If>
+              </Button>
             }>
               <Text style={{ fontSize: 12, flexShrink: 1, numberOfLines: 1, color: token("secondary-foreground"), marginRight: 6 }}>
                 {preparing() ? "正在准备会话…" : "其他会话正在运行"}
@@ -309,16 +304,15 @@ export function Composer(p: { home?: boolean }) {
             </If>
           </If>
           <If when={canQueue()}>
-            <Btn name="加入队列" label="加入队列" icon="clock-3" size={15} color="primary" font={13}
-              height={36} style={{ borderRadius: 18, backgroundColor: token("accent"), marginRight: 6 }} disabled={composing()}
-              click={() => { if (!composing() && canQueue()) enqueue(); }} />
+            <Button accessibilityLabel="加入队列" label="加入队列" icon="clock-3" iconSize={15} tone="primary" textSize={13}
+              variant="accent" shape="pill" style={{ marginRight: 6 }} disabled={composing()}
+              onPress={() => { if (!composing() && canQueue()) enqueue(); }} />
           </If>
-          <Btn name={preparing() ? "取消发送" : running() ? "停止生成" : "发送"}
-            icon={running() || preparing() ? "square" : "arrow-up"} color="primary-foreground" width={40} height={40}
-            size={running() || preparing() ? 15 : 24} stroke={1.8}
+          <IconButton accessibilityLabel={preparing() ? "取消发送" : running() ? "停止生成" : "发送"}
+            icon={running() || preparing() ? "square" : "arrow-up"} variant="primary" size={40}
+            iconSize={running() || preparing() ? 15 : 24} stroke={1.8}
             disabled={!running() && !preparing() && blocked() && !choices().length}
-            style={{ backgroundColor: token("primary"), borderRadius: 20 }}
-            click={() => preparing() ? cancelPreparation() : running() ? stop() : submit()} />
+            shape="pill" onPress={() => preparing() ? cancelPreparation() : running() ? stop() : submit()} />
         </View>
       </View>
     </View>

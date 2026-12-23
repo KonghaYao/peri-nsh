@@ -1,6 +1,7 @@
 import { Text, View, type JSX, token } from "nsh";
 import { Input } from "nsh/base";
-import { Btn, Icon, hover, row, type Glyph } from "./controls";
+import { Icon, type Glyph } from "../icon";
+import { hover, row } from "./controls";
 export function Action(p: {
   label: string;
   detail?: string;
@@ -31,7 +32,7 @@ export function Action(p: {
         ...(p.selected ? { backgroundColor: token("accent") } : {}),
       }}
     >
-      <If when={p.icon}>{(name) => <Icon name={name()} color={p.danger ? "destructive" : "foreground"} size={19} />}</If>
+      <If when={p.icon}>{(name) => <Icon name={name()} tone={p.danger ? "danger" : "default"} size={19} />}</If>
       <View style={{ flex: 1, gap: 4 }}>
         <Text style={{ fontSize: 15, color: p.danger ? token("destructive") : token("foreground"), lineHeight: 21, numberOfLines: 2 }}>
           {p.label}
@@ -41,7 +42,7 @@ export function Action(p: {
         </If>
       </View>
       <If when={p.selected}>
-        <Icon name="check" color="primary" size={17} />
+        <Icon name="check" tone="primary" size={17} />
       </If>
     </View>
   );
@@ -85,24 +86,6 @@ export function Field(p: {
         }}
       />
     </View>
-  );
-}
-export function Primary(p: { label: string; on: () => void; disabled?: boolean; danger?: boolean }) {
-  return (
-    <Btn
-      name={p.label}
-      label={p.label}
-      click={p.on}
-      disabled={p.disabled}
-      height={44}
-      color="primary-foreground"
-      style={{
-        marginHorizontal: 8,
-        marginTop: 10,
-        borderRadius: 10,
-        backgroundColor: p.danger ? token("destructive") : token("primary"),
-      }}
-    />
   );
 }
 export function Section(p: { title: string }) {

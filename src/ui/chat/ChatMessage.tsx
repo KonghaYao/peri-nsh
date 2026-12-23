@@ -5,7 +5,8 @@ import { browse, copy } from "../../client/system";
 import { ask, recover } from "../../chat/turn";
 import { fail, panel, phone } from "../../state/shell";
 import { livePlan, liveStartedAt, liveThought, liveTools, liveUsage, status, streaming } from "../../state/live";
-import { Btn, Icon, hover, row } from "../shared/controls";
+import { hover, row } from "../shared/controls";
+import { Button, Icon, IconButton } from "../index";
 import { PlanRows, ToolCard } from "./ToolCard";
 import { focusDraft } from "./Composer";
 
@@ -81,7 +82,7 @@ function Thought(p: { text: string; live: boolean; owner?: Message }) {
         style={{ ...row, gap: 6, alignSelf: "flex-start", paddingVertical: 4, borderRadius: 4 }}
         onPress={() => open.update((v) => !v)}>
         <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>{p.live ? "正在思考" : "思考过程"}</Text>
-        <Icon name={open() ? "chevron-down" : "chevron-right"} color="muted-foreground" size={14} />
+        <Icon name={open() ? "chevron-down" : "chevron-right"} tone="muted" size={14} />
       </View>
       <If when={open()} else={
         <If when={p.live}>
@@ -138,7 +139,7 @@ export function ChatMessage(p: { message: () => Message; live?: boolean; retry?:
       <If when={plan().length}>
         <View style={{ gap: 9, borderRadius: 10, borderWidth: 1, borderColor: token("border"), padding: 12 }}>
           <View style={{ ...row, gap: 8 }}>
-            <Icon name="list-checks" color="primary" size={16} />
+            <Icon name="list-checks" tone="primary" size={16} />
             <Text style={{ fontSize: 13.5, color: token("foreground"), fontWeight: 550, flex: 1 }}>任务计划</Text>
             <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{completed() + " / " + plan().length}</Text>
           </View>
@@ -163,7 +164,7 @@ export function ChatMessage(p: { message: () => Message; live?: boolean; retry?:
         <Each of={m().files ?? []}>
           {(file) => (
             <View style={{ ...row, gap: 6 }}>
-              <Icon name="paperclip" size={14} color="primary" />
+              <Icon name="paperclip" size={14} tone="primary" />
               <Text style={{ fontSize: 13, color: token("primary"), flexShrink: 1, userSelect: "text" }}>{file()}</Text>
             </View>
           )}
@@ -174,13 +175,13 @@ export function ChatMessage(p: { message: () => Message; live?: boolean; retry?:
       </View>
       <If when={(!p.live && (!user() || m().text)) || m().usage}>
         <View style={{ ...row, gap: user() ? 0 : 6 }}>
-          <Btn name={user() ? "复制消息" : "复制回复"} icon="copy" size={15.5} height={29} width={29}
-            style={{ display: !p.live && m().text ? "flex" : "none" }} color="muted-foreground" click={() => void copy(m().text).catch(fail)} />
-          <Btn name="重新编辑文字" icon="pencil" size={15} width={28} height={28}
-            style={{ display: user() ? "flex" : "none" }} color="muted-foreground" click={reuse} />
+          <IconButton accessibilityLabel={user() ? "复制消息" : "复制回复"} icon="copy" size={29} iconSize={15.5}
+            style={{ display: !p.live && m().text ? "flex" : "none" }} tone="muted" onPress={() => void copy(m().text).catch(fail)} />
+          <IconButton accessibilityLabel="重新编辑文字" icon="pencil" size={28} iconSize={15}
+            style={{ display: user() ? "flex" : "none" }} tone="muted" onPress={reuse} />
           <If when={m().failed && p.retry}>
-            <Btn name="恢复输入" label="恢复输入" icon="rotate-ccw" color="secondary-foreground"
-              size={15} height={29} font={13} click={() => p.retry?.()} />
+            <Button accessibilityLabel="恢复输入" label="恢复输入" icon="rotate-ccw" tone="secondary"
+              iconSize={15} textSize={13} size="sm" height={29} onPress={() => p.retry?.()} />
           </If>
           <If when={(m().usage?.size ?? 0) > 0}><UsageNote value={m().usage!} /></If>
         </View>

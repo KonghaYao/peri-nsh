@@ -2,7 +2,8 @@ import { LocalData } from "../workspace/Data";
 import { Scroll, Text, View, windowSize, token } from "nsh";
 import { toast, close, panel, phone, type Sheet } from "../../state/shell";
 import { ask, answer, reply } from "../../chat/turn";
-import { Btn, row, shadows } from "../shared/controls";
+import { row, shadows } from "../shared/controls";
+import { IconButton } from "../index";
 import { Explain, Rule } from "../shared/form";
 import { Add, Files, Note, SourceView } from "../workspace/Sources";
 import { Dialog as Modal } from "nsh/base";
@@ -83,7 +84,7 @@ function Card(p: { which: Exclude<Sheet, ""> | "permission" }) {
     >
       <View style={{ ...row, height: 46, paddingLeft: 12, paddingRight: 3, marginBottom: 4 }}>
         <Text style={{ flex: 1, color: token("foreground"), fontSize: 19, fontWeight: 600 }}>{p.which === "permission" && ask()?.type === "question" ? "需要你的选择" : title}</Text>
-        <Btn name="关闭" icon="x" click={dismiss} size={20} />
+        <IconButton accessibilityLabel="关闭" icon="x" onPress={dismiss} iconSize={20} />
       </View>
       <Scroll style={{ flexShrink: 1 }} contentStyle={{ paddingBottom: 9 }}>
         <Body />

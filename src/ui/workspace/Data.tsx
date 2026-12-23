@@ -3,7 +3,8 @@ import { close, show } from "../../state/shell";
 import { data, flush, ready, storageError, unreadable } from "../../state/workspace";
 import { exportText } from "../../storage/export";
 import { autoConnect, web } from "../../client/api";
-import { Action, Explain, Primary, Rule } from "../shared/form";
+import { Action, Explain, Rule } from "../shared/form";
+import { Button } from "../index";
 
 export function LocalData() {
   const status = signal("");
@@ -47,7 +48,7 @@ export function LocalData() {
         </Explain>
       </If>
       <Explain>备份只包含本地设置、草稿和附件正文，不含聊天消息、工具记录和本机配对码。请妥善保管。</Explain>
-      <Primary label={label()} on={() => void save()} />
+      <Button variant="primary" label={label()} onPress={() => void save()} style={{ marginHorizontal: 8, marginTop: 10 }} />
       <If when={status()}>
         <Text style={{ fontSize: 13, margin: 10, color: token("foreground"), userSelect: "text" }}>{status()}</Text>
       </If>

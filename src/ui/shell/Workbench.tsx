@@ -3,7 +3,8 @@ import { observe, activeThread, collapsed, current, ready, storageError } from "
 import { compact, drawer, panel, show, close, toast } from "../../state/shell";
 import { threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
-import { Btn, row, fill, maxWidth } from "../shared/controls";
+import { row, fill, maxWidth } from "../shared/controls";
+import { Button, IconButton } from "../index";
 import { Sidebar, Topbar, shortcut, dismissSidebarDrag } from "../sidebar/Sidebar";
 import { Project } from "../workspace/Project";
 import { dismissComposerMenu } from "../chat/Composer";
@@ -55,13 +56,13 @@ export function Workbench() {
                   borderRadius: 12,
                 }}
               >
-                <Btn
-                  name="返回运行中的聊天"
+                <Button
+                  accessibilityLabel="返回运行中的聊天"
                   label={"生成中 · " + (threads().find((t) => t.id === activeThread())?.title || "Peri")}
-                  click={() => openThread(activeThread())}
+                  onPress={() => openThread(activeThread())}
                   style={{ flex: 1 }}
                 />
-                <Btn name="停止生成" icon="square" size={15} click={stop} />
+                <IconButton accessibilityLabel="停止生成" icon="square" iconSize={15} onPress={stop} />
               </View>
             </If>
             <ThreadView />

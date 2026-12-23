@@ -4,7 +4,8 @@ import { addFiles } from "../../workspace/sources";
 import { browse } from "../../client/system";
 import { draft } from "../../state/drafts";
 import { fail, phone, tell } from "../../state/shell";
-import { Icon, hover, row } from "../shared/controls";
+import { hover, row } from "../shared/controls";
+import { Icon } from "../index";
 
 // Keep one native editor mounted throughout composition and link preview.
 // Replacing it with a read-only paragraph on blur drops selection and undo.
@@ -57,7 +58,7 @@ export function RichDraft(p: {
         <View role="button" accessibilityLabel="打开草稿链接" class={hover}
           style={{ ...row, gap: 5, paddingVertical: 4, alignSelf: "flex-start" }}
           onPress={() => void browse(link()).catch(fail)}>
-          <Icon name="external-link" color="primary" size={13} />
+          <Icon name="external-link" tone="primary" size={13} />
           <Text style={{ color: token("primary"), fontSize: 13, flexShrink: 1, numberOfLines: 1 }}>{link()}</Text>
         </View>
       </If>

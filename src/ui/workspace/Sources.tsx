@@ -5,8 +5,9 @@ import { data, project } from "../../state/workspace";
 import { draft, sourceGroup } from "../../state/drafts";
 import { addFiles, collectSource, removeSource, saveSource, selected, toggleSource } from "../../workspace/sources";
 import { browse, copy } from "../../client/system";
-import { Action, Explain, Field, Primary, Rule } from "../shared/form";
-import { Btn, Empty, row } from "../shared/controls";
+import { Action, Explain, Field, Rule } from "../shared/form";
+import { Empty, row } from "../shared/controls";
+import { Button } from "../index";
 
 const kind = signal<Source["kind"]>("note");
 const attachNew = signal(true);
@@ -76,7 +77,7 @@ export function Note() {
       <If when={link}>
         <Explain>仅引用网址，不自动访问网页。</Explain>
       </If>
-      <Primary label="保存来源" on={submit} disabled={!content().trim() || (!link && !name().trim())} />
+      <Button variant="primary" label="保存来源" onPress={submit} disabled={!content().trim() || (!link && !name().trim())} style={{ marginHorizontal: 8, marginTop: 10 }} />
     </View>
   );
 }
@@ -108,29 +109,26 @@ export function Files() {
       <Field label="查找资料" placeholder="按名称搜索" value={q()} set={q.set} />
       <If when={!collect}>
         <View style={{ ...row, marginHorizontal: 3, gap: 5 }}>
-          <Btn
-            name="上传"
+          <Button
             label="上传"
             icon="paperclip"
-            size={16}
-            font={13}
-            click={() => void addFiles(pick).catch(fail)}
+            iconSize={16}
+            textSize={13}
+            onPress={() => void addFiles(pick).catch(fail)}
           />
-          <Btn
-            name="链接"
+          <Button
             label="链接"
             icon="globe"
-            size={16}
-            font={13}
-            click={() => startNote(true, pick)}
+            iconSize={16}
+            textSize={13}
+            onPress={() => startNote(true, pick)}
           />
-          <Btn
-            name="文字"
+          <Button
             label="文字"
             icon="text-quote"
-            size={16}
-            font={13}
-            click={() => startNote(false, pick)}
+            iconSize={16}
+            textSize={13}
+            onPress={() => startNote(false, pick)}
           />
         </View>
         <If when={manage}>
@@ -170,7 +168,7 @@ export function Files() {
         />
       </If>
       <If when={pick}>
-        <Primary label={"完成 · 已选 " + draft().sources.length + " 项"} on={close} />
+        <Button variant="primary" label={"完成 · 已选 " + draft().sources.length + " 项"} onPress={close} style={{ marginHorizontal: 8, marginTop: 10 }} />
       </If>
     </View>
   );

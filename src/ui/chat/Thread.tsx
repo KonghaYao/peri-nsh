@@ -8,7 +8,8 @@ import { draft, edit } from "../../state/drafts";
 import { thread } from "../../state/sessions";
 import { ask, recover, loadHistory } from "../../chat/turn";
 import { dotTemplates } from "../../chat/dot";
-import { Btn, Chip, Icon, maxWidth, row, shadows } from "../shared/controls";
+import { maxWidth, row, shadows } from "../shared/controls";
+import { Button, Icon, IconButton } from "../index";
 import { focusDraft } from "./Composer";
 import { ChatMessage, LiveReply } from "./ChatMessage";
 
@@ -49,25 +50,27 @@ function Conversation() {
     <View style={{ flex: 1 }}>
       <View style={{ ...row, height: phone() ? 46 : 58, gap: 4 }}>
         <If when={project()}>
-          <Btn tip name="返回项目" icon="folder" size={21} width={30} color="foreground" click={() => navigate(project()!.id)} />
+          <IconButton accessibilityLabel="返回项目" icon="folder" iconSize={21} tone="default" tooltip="返回项目"
+            style={{ width: 30 }} onPress={() => navigate(project()!.id)} />
         </If>
         <Text style={{ fontSize: 16, flex: 1, color: token("foreground"), fontWeight: 600, numberOfLines: 1 }}>
           {thread()?.title}
         </Text>
-        <Btn tip name="查找当前聊天" icon="search" size={19} color="foreground" active={searching()}
-          click={() => searching() ? dismiss() : find()} />
-        <Btn tip name="分享聊天" icon="upload" color="foreground"
-          size={19} click={() => show("share")} />
+        <IconButton accessibilityLabel="查找当前聊天" icon="search" iconSize={19} tone="default" tooltip="查找当前聊天"
+          selected={searching()} onPress={() => searching() ? dismiss() : find()} />
+        <IconButton accessibilityLabel="分享聊天" icon="upload" iconSize={19} tone="default" tooltip="分享聊天"
+          onPress={() => show("share")} />
         <If when={!dotActive()}>
-          <Btn tip name="聊天选项" icon="ellipsis" size={21} color="foreground" click={() => show("thread")} />
+          <IconButton accessibilityLabel="聊天选项" icon="ellipsis" iconSize={21} tone="default" tooltip="聊天选项"
+            onPress={() => show("thread")} />
         </If>
         <If when={dotActive() && !project()}>
-          <Btn name="关闭 dot" icon="x" click={() => current.set("")} />
+          <IconButton accessibilityLabel="关闭 dot" icon="x" onPress={() => current.set("")} />
         </If>
       </View>
       <If when={searching()}>
         <View style={{ ...row, ...maxWidth, paddingLeft: 12, gap: 5, borderColor: token("border"), borderWidth: 1, borderRadius: 11, height: 42 }}>
-          <Icon name="search" color="muted-foreground" size={16} />
+          <Icon name="search" tone="muted" size={16} />
           <Input accessibilityLabel="查找聊天内容" placeholder="查找消息和工具输出" value={query()}
             ref={(ref) => { findField = ref; }} autoFocus style={{ flex: 1, fontSize: 14, color: token("foreground"), padding: 4 }}
             onChange={(e) => view.change(e.value)}
@@ -75,9 +78,11 @@ function Conversation() {
           <Text style={{ color: token("muted-foreground"), fontSize: 12 }}>
             {pending() === "search" ? "查找中…" : query().trim() && !view.error() ? total() ? (hit() + 1) + " / " + total() : "无结果" : ""}
           </Text>
-          <Btn name="上一个结果" icon="chevron-up" size={16} width={28} disabled={!total()} click={() => move(-1)} />
-          <Btn name="下一个结果" icon="chevron-down" size={16} width={28} disabled={!total()} click={() => move(1)} />
-          <Btn name="关闭查找" icon="x" size={16} click={dismiss} />
+          <IconButton accessibilityLabel="上一个结果" icon="chevron-up" iconSize={16} disabled={!total()}
+            style={{ width: 28 }} onPress={() => move(-1)} />
+          <IconButton accessibilityLabel="下一个结果" icon="chevron-down" iconSize={16} disabled={!total()}
+            style={{ width: 28 }} onPress={() => move(1)} />
+          <IconButton accessibilityLabel="关闭查找" icon="x" iconSize={16} onPress={dismiss} />
         </View>
       </If>
       <If when={searching() && view.excerpt()}>
@@ -93,7 +98,7 @@ function Conversation() {
       <If when={thread()?.error}>
         <View style={{ ...row, ...maxWidth, gap: 10 }}>
           <Text style={{ color: token("destructive"), fontSize: 14, flex: 1 }}>{thread()!.error}</Text>
-          <Btn name="重试读取历史" label="重试" icon="refresh-cw" click={() => {
+          <Button accessibilityLabel="重试读取历史" label="重试" icon="refresh-cw" onPress={() => {
             const item = thread();
             if (item) void loadHistory(item.id, true);
           }} />
@@ -102,7 +107,7 @@ function Conversation() {
       <If when={view.error()}>
         <View style={{ ...row, ...maxWidth, gap: 10 }}>
           <Text style={{ color: token("destructive"), fontSize: 14, flex: 1 }}>{view.error()}</Text>
-          <Btn name="重试本次读取" label="重试" icon="refresh-cw" click={view.retry} />
+          <Button accessibilityLabel="重试本次读取" label="重试" icon="refresh-cw" onPress={view.retry} />
         </View>
       </If>
       <List testID="conversation" each={messages()} ref={view.attach}
@@ -113,8 +118,8 @@ function Conversation() {
         header={() => (
           <If when={view.older()}>
             <View style={{ alignItems: "center" }}>
-              <Btn name="加载较早消息" label={pending() === "older" ? "读取中…" : "加载较早消息"}
-                icon="chevron-up" disabled={!!pending()} click={() => view.more("older")} />
+              <Button accessibilityLabel="加载较早消息" label={pending() === "older" ? "读取中…" : "加载较早消息"}
+                icon="chevron-up" disabled={!!pending()} onPress={() => view.more("older")} />
             </View>
           </If>
         )}
@@ -122,8 +127,8 @@ function Conversation() {
           <View>
             <If when={view.newer()}>
               <View style={{ alignItems: "center" }}>
-                <Btn name="加载较新消息" label={pending() === "newer" ? "读取中…" : "加载较新消息"}
-                  icon="chevron-down" disabled={!!pending()} click={() => view.more("newer")} />
+                <Button accessibilityLabel="加载较新消息" label={pending() === "newer" ? "读取中…" : "加载较新消息"}
+                  icon="chevron-down" disabled={!!pending()} onPress={() => view.more("newer")} />
               </View>
             </If>
             <If when={view.live() && isActive()}><View style={maxWidth}><LiveReply /></View></If>
@@ -137,10 +142,8 @@ function Conversation() {
         )}
       </List>
       <If when={current() && (!following() || !view.live())}>
-        <Btn icon="arrow-down" name="回到底部" size={17} color="primary" click={view.bottom} style={{
-          position: "absolute", bottom: 8, alignSelf: "center", borderRadius: 18,
-          borderWidth: 1, borderColor: token("border"), backgroundColor: token("background"), boxShadow: shadows.floating(),
-        }} />
+        <IconButton accessibilityLabel="回到底部" icon="arrow-down" iconSize={17} tone="primary" variant="outline" shape="pill"
+          style={{ position: "absolute", bottom: 8, alignSelf: "center", boxShadow: shadows.floating() }} onPress={view.bottom} />
       </If>
     </View>
   );
@@ -159,7 +162,7 @@ export function ThreadView() {
             <Scroll horizontal scrollbar={false} style={{ flex: 1 }} contentStyle={{ ...row, gap: 6 }}>
               <Each of={dotTemplates} key={(t) => t}>
                 {(t) => (
-                  <Chip label={t()} click={() => {
+                  <Button variant="chip" label={t()} onPress={() => {
                     edit({ text: [draft().text, t()].filter(Boolean).join("\n") });
                     focusDraft();
                   }} />

@@ -1,7 +1,8 @@
 import { signal, View } from "nsh";
 import { close, show } from "../../state/shell";
 import { data, change, flush } from "../../state/workspace";
-import { Action, Field, Primary, Rule } from "../shared/form";
+import { Action, Field, Rule } from "../shared/form";
+import { Button } from "../index";
 
 export function Profile() {
   const name = signal(data().profile);
@@ -15,7 +16,7 @@ export function Profile() {
   return (
     <View>
       <Field label="本地显示名" value={name()} set={name.set} submit={submit} />
-      <Primary label="保存" on={submit} />
+      <Button variant="primary" label="保存" onPress={submit} style={{ marginHorizontal: 8, marginTop: 10 }} />
       <Rule />
       <Action label="连接管理" on={() => show("connect")} icon="plug" />
       <Action label="归档聊天" on={() => show("archive")} icon="archive" />

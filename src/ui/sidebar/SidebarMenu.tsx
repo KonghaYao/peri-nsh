@@ -1,7 +1,8 @@
 import { Overlay, Scroll, Text, View, windowSize, type ViewRef, token } from "nsh";
 import { allProjects } from "../../state/workspace";
 import { sidebarThreads } from "../../state/sessions";
-import { hover, Icon, row, type Glyph, shadows } from "../shared/controls";
+import { hover, row, shadows } from "../shared/controls";
+import { Icon, type Glyph } from "../index";
 import type { Insertion, SidebarRow } from "./sidebarOrder";
 
 export function adjacent(item: SidebarRow, direction: -1 | 1): Insertion | undefined {
@@ -21,7 +22,7 @@ function Action(p: { title: string; icon: Glyph; click: () => void; disabled?: b
       class={p.disabled ? "" : hover}
       style={{ ...row, borderRadius: 7, height: 38, gap: 9, paddingHorizontal: 9, opacity: p.disabled ? 0.4 : 1 }}
     >
-      <Icon name={p.icon} size={15} color="secondary-foreground" />
+      <Icon name={p.icon} size={15} tone="secondary" />
       <Text style={{ fontSize: 14, flex: 1, numberOfLines: 1, color: token("foreground") }}>{p.title}</Text>
     </View>
   );

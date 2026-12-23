@@ -13,14 +13,11 @@ import { compact, show } from "../../state/shell";
 import { miniMode } from "../../state/connection";
 import { openDot } from "../../chat/dot";
 import {
-  Btn,
-  Icon,
   centered,
   hover,
   row,
-  type ColorToken,
-  type Glyph,
 } from "../shared/controls";
+import { Button, Icon, IconButton, type Glyph, type IconTone } from "../index";
 import { SidebarTree } from "./SidebarTree";
 import { SidebarResize } from "./SidebarResize";
 import { railWidth } from "./sidebarOrder";
@@ -46,7 +43,7 @@ function Link(p: { icon: Glyph; title: string; label: string; click: () => void;
         backgroundColor: p.selected ? token("accent") : undefined,
       }}
     >
-      <Icon name={p.icon} size={19} color="foreground" />
+      <Icon name={p.icon} size={19} tone="default" />
       <Text style={{ color: p.selected ? token("foreground") : token("secondary-foreground"), fontSize: 15, fontWeight: p.selected ? 550 : 400, flex: 1 }}>
         {p.title}
       </Text>
@@ -54,10 +51,10 @@ function Link(p: { icon: Glyph; title: string; label: string; click: () => void;
   );
 }
 
-function RailButton(p: { name: string; icon: Glyph; color?: ColorToken; size?: number; click: () => void }) {
+function RailButton(p: { name: string; icon: Glyph; tone?: IconTone; size?: number; click: () => void }) {
   const side = () => compact() ? 44 : 36;
-  return <Btn tip name={p.name} icon={p.icon} color={p.color ?? "muted-foreground"} size={p.size ?? 20}
-    width={side()} height={side()} click={p.click} />;
+  return <IconButton accessibilityLabel={p.name} icon={p.icon} tone={p.tone ?? "muted"} iconSize={p.size ?? 20}
+    size={side()} tooltip={p.name} onPress={p.click} />;
 }
 
 function Footer() {
@@ -80,7 +77,7 @@ function Footer() {
           <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>Mini · {label()}</Text>
         </View>
       </View>
-      <RailButton name="连接设置" click={() => show("connect")} icon="settings" size={19} color="secondary-foreground" />
+      <RailButton name="连接设置" click={() => show("connect")} icon="settings" size={19} tone="secondary" />
     </View>
   );
 }
@@ -98,10 +95,10 @@ export function Sidebar() {
       style={{ backgroundColor: token("muted"), width: width(), height: "100%", borderRightWidth: 1, borderColor: token("border") }}
     >
       <View style={{ ...row, height: 54, paddingHorizontal: 9, gap: 3 }}>
-        <Btn name="更多" click={() => show("more")} style={{ paddingHorizontal: 9, gap: 6 }}>
+        <Button accessibilityLabel="更多" onPress={() => show("more")} style={{ paddingHorizontal: 9, gap: 6 }}>
           <Text style={{ fontSize: 21, fontWeight: 700, color: token("foreground"), letterSpacing: -0.6 }}>Peri</Text>
-          <Icon name="chevron-down" size={15} color="muted-foreground" />
-        </Btn>
+          <Icon name="chevron-down" size={15} tone="muted" />
+        </Button>
         <View style={{ flex: 1 }} />
         <RailButton name="搜索会话" icon="search" click={() => show("search")} />
         <RailButton name="收起侧栏" icon="panel-left" click={toggleSide} />
@@ -129,10 +126,10 @@ export function Sidebar() {
 export function Topbar() {
   return (
     <View style={{ height: 46, ...row, paddingHorizontal: 9, gap: 7 }}>
-      <RailButton name="打开侧栏" icon="panel-left" color="secondary-foreground" click={toggleSide} />
+      <RailButton name="打开侧栏" icon="panel-left" tone="secondary" click={toggleSide} />
       <Text style={{ fontSize: 18, fontWeight: 670, letterSpacing: -0.4, color: token("foreground"), flex: 1 }}>Peri</Text>
-      <RailButton name="搜索聊天" icon="search" color="secondary-foreground" click={() => show("search")} />
-      <RailButton name="新建会话" icon="square-pen" color="primary" click={shortcut} />
+      <RailButton name="搜索聊天" icon="search" tone="secondary" click={() => show("search")} />
+      <RailButton name="新建会话" icon="square-pen" tone="primary" click={shortcut} />
     </View>
   );
 }

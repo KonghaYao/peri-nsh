@@ -23,8 +23,9 @@ import {
 } from "../../client/api";
 import { instance } from "../../state/connection";
 import { visit } from "../../state/shell";
-import { Btn, Empty, hover, row } from "../shared/controls";
-import { Action, Explain, Field, Primary, Rule } from "../shared/form";
+import { Empty, hover, row } from "../shared/controls";
+import { Action, Explain, Field, Rule } from "../shared/form";
+import { Button } from "../index";
 import { mcpLocalNameProblem } from "../../../shared/mcp-name.mjs";
 import {
   MCP_CURSOR_MAX, MCP_DESCRIPTION_MAX, MCP_ERROR_MAX, MCP_LOCAL_NAME_MAX, MCP_NAME_MAX,
@@ -514,15 +515,16 @@ function ErrorNote(p: { text: string }) {
 }
 function RetryBtn(p: { name: string; on: () => void }) {
   return (
-    <Btn
-      name={p.name}
+    <Button
+      accessibilityLabel={p.name}
       label="重试"
       icon="refresh-cw"
-      size={14}
-      font={13}
+      iconSize={14}
+      textSize={13}
       height={44}
-      click={p.on}
-      style={{ marginHorizontal: 8, alignSelf: "flex-start", borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
+      variant="outline"
+      onPress={p.on}
+      style={{ marginHorizontal: 8, alignSelf: "flex-start" }}
     />
   );
 }
@@ -999,16 +1001,16 @@ export function Mcp() {
           <View>
             <View style={{ ...row, paddingLeft: 12, paddingRight: 8, marginTop: 10, gap: 8 }}>
               <Text style={{ flex: 1, fontSize: 12, fontWeight: 500, color: token("muted-foreground") }}>Peri 全局配置</Text>
-              <Btn
-                name="刷新已保存"
+              <Button
+                accessibilityLabel="刷新已保存"
                 label="刷新"
                 icon="refresh-cw"
-                size={14}
-                font={12}
+                iconSize={14}
+                textSize={12}
                 height={44}
-                style={{ paddingHorizontal: 8 }}
+                paddingX={8}
                 disabled={globalLoading()}
-                click={() => void reloadGlobal()}
+                onPress={() => void reloadGlobal()}
               />
             </View>
             <If when={globalLoading() && !globalData()}>
@@ -1057,16 +1059,17 @@ export function Mcp() {
                           )}
                         </If>
                         <If when={s().registry}>
-                          <Btn
-                            name={"检查更新 " + s().name}
+                          <Button
+                            accessibilityLabel={"检查更新 " + s().name}
                             label="检查更新"
                             icon="refresh-cw"
-                            size={15}
-                            font={13}
+                            iconSize={15}
+                            textSize={13}
                             height={44}
-                            style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
+                            variant="outline"
+                            style={{ alignSelf: "flex-start" }}
                             disabled={checkStates()[s().name]?.loading === true}
-                            click={() => void runCheck(s().name)}
+                            onPress={() => void runCheck(s().name)}
                           />
                         </If>
                         <If when={checkStates()[s().name]}>
@@ -1131,16 +1134,17 @@ export function Mcp() {
                                         </If>
                                         <If when={!res().installMethodChanged && !!res().planTag &&
                                             !!res().latestVersion && !!res().plan}>
-                                          <Btn
-                                            name={"更新 " + s().name}
+                                          <Button
+                                            accessibilityLabel={"更新 " + s().name}
                                             label="更新"
                                             icon="upload"
-                                            size={15}
-                                            font={13}
+                                            iconSize={15}
+                                            textSize={13}
                                             height={44}
-                                            style={{ alignSelf: "flex-start", borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
+                                            variant="outline"
+                                            style={{ alignSelf: "flex-start" }}
                                             disabled={!g().writable || writeState()?.kind === "pending"}
-                                            click={() => startUpdate(s().name, res())}
+                                            onPress={() => startUpdate(s().name, res())}
                                           />
                                         </If>
                                         <If when={!res().plan || !res().planTag || !res().latestVersion}>
@@ -1171,10 +1175,12 @@ export function Mcp() {
                                   </View>
                                 )}
                               </If>
-                              <Primary
+                              <Button
+                                variant="primary"
                                 label={writeState()?.kind === "pending" ? "提交中" : "确认更新"}
                                 disabled={writeState()?.kind === "pending" || !g().writable}
-                                on={confirmUpdateNow}
+                                onPress={confirmUpdateNow}
+                                style={{ marginHorizontal: 8, marginTop: 10 }}
                               />
                               <Action
                                 label="取消更新"
@@ -1193,14 +1199,14 @@ export function Mcp() {
                         </If>
                         <If when={s().canUninstall && !!s().entryTag}>
                           <View style={{ ...row, flexWrap: "wrap", gap: 8 }}>
-                            <Btn
-                              name={"卸载 " + s().name}
+                            <Button
+                              accessibilityLabel={"卸载 " + s().name}
                               label="卸载"
                               icon="x"
                               height={44}
-                              style={{ borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
+                              variant="outline"
                               disabled={!g().writable || writeState()?.kind === "pending"}
-                              click={() => uninstallTarget.set(s())}
+                              onPress={() => uninstallTarget.set(s())}
                             />
                           </View>
                         </If>
@@ -1210,11 +1216,12 @@ export function Mcp() {
                               {"将从 Peri 全局配置移除「" + s().name +
                                 "」。仅影响新的宿主装配；当前活跃会话不会热更新，不会自动重启。仅限 Registry 管理的受控安装条目（无凭据的公网 HTTPS Streamable HTTP 或 npm/stdio）；不会修改本地 env/headers，也不会处理手工或内置条目。"}
                             </Explain>
-                            <Primary
+                            <Button
+                              variant="danger"
                               label={writeState()?.kind === "pending" ? "提交中" : "确认卸载"}
-                              danger
                               disabled={writeState()?.kind === "pending" || !g().writable}
-                              on={confirmUninstallNow}
+                              onPress={confirmUninstallNow}
+                              style={{ marginHorizontal: 8, marginTop: 10 }}
                             />
                             <Action
                               label="取消卸载"
@@ -1245,7 +1252,7 @@ export function Mcp() {
             <If when={marketDetailTarget()}>
               <View>
                 <View style={{ ...row, gap: 8, paddingHorizontal: 8, paddingTop: 4 }}>
-                  <Btn name="返回 Market 列表" label="返回" icon="chevron-left" height={44} click={closeMarketDetail} />
+                  <Button accessibilityLabel="返回 Market 列表" label="返回" icon="chevron-left" height={44} onPress={closeMarketDetail} />
                   <Text style={{ flex: 1, fontSize: 15, fontWeight: 600, color: token("foreground") }}>
                     {marketDetailData()?.title || marketDetailData()?.name || marketDetailTarget()?.name || ""}
                   </Text>
@@ -1317,10 +1324,12 @@ export function Mcp() {
                               <If when={installAttempted() && !installNameValid()}>
                                 <ErrorNote text={installNameError()} />
                               </If>
-                              <Primary
+                              <Button
+                                variant="primary"
                                 label="安装"
                                 disabled={!d().install.suggestedName || !d().install.planTag || writeState()?.kind === "pending"}
-                                on={beginInstall}
+                                onPress={beginInstall}
+                                style={{ marginHorizontal: 8, marginTop: 10 }}
                               />
                             </View>
                           </If>
@@ -1344,10 +1353,12 @@ export function Mcp() {
                                   </View>
                                 )}
                               </If>
-                              <Primary
+                              <Button
+                                variant="primary"
                                 label={writeState()?.kind === "pending" ? "提交中" : "确认安装"}
                                 disabled={writeState()?.kind === "pending" || isReadOnly()}
-                                on={performInstall}
+                                onPress={performInstall}
+                                style={{ marginHorizontal: 8, marginTop: 10 }}
                               />
                               <Action
                                 label="取消安装"
@@ -1361,11 +1372,11 @@ export function Mcp() {
                       </If>
                       <If when={!d().install.allowed}>
                         <Explain>{"该服务当前不可安装：" + (d().install.reason || "不满足安装条件")}</Explain>
-                        <Primary label="安装" disabled on={() => {}} />
+                        <Button variant="primary" label="安装" disabled onPress={() => {}} style={{ marginHorizontal: 8, marginTop: 10 }} />
                       </If>
                       <If when={d().install.allowed && isReadOnly()}>
                         <Explain>全局配置由环境注入或文件不可写，不能安装 MCP 服务。</Explain>
-                        <Primary label="安装" disabled on={() => {}} />
+                        <Button variant="primary" label="安装" disabled onPress={() => {}} style={{ marginHorizontal: 8, marginTop: 10 }} />
                       </If>
                     </View>
                   )}
@@ -1382,21 +1393,19 @@ export function Mcp() {
                   submit={submitMarketSearch}
                 />
                 <View style={{ ...row, gap: 8, paddingHorizontal: 8, paddingBottom: 4, flexWrap: "wrap" }}>
-                  <Btn
-                    name="搜索"
+                  <Button
                     label="搜索"
                     icon="search"
                     height={44}
-                    style={{ borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
-                    click={submitMarketSearch}
+                    variant="outline"
+                    onPress={submitMarketSearch}
                   />
-                  <Btn
-                    name="浏览全部"
+                  <Button
                     label="浏览全部"
                     icon="refresh-cw"
                     height={44}
-                    style={{ borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
-                    click={() => { marketQuery.set(""); void requestMarket({ kind: "search", q: "" }); }}
+                    variant="outline"
+                    onPress={() => { marketQuery.set(""); void requestMarket({ kind: "search", q: "" }); }}
                   />
                 </View>
                 <Explain>
@@ -1406,17 +1415,14 @@ export function Mcp() {
                   <View style={{ ...row, gap: 6, paddingHorizontal: 8, paddingBottom: 4, flexWrap: "wrap" }}>
                     <Each of={marketSources()} key={(item) => item.source}>
                       {(item) => (
-                        <Btn
-                          name={"切换 Market 来源 " + (item().sourceAlias ?? item().source)}
+                        <Button
+                          accessibilityLabel={"切换 Market 来源 " + (item().sourceAlias ?? item().source)}
                           label={item().sourceAlias ?? item().source}
                           icon={marketSelectedSource() === item().source ? "check" : "globe"}
                           height={44}
-                          style={{
-                            borderWidth: 1,
-                            borderColor: token("border"),
-                            backgroundColor: marketSelectedSource() === item().source ? token("muted") : token("background"),
-                          }}
-                          click={() => selectMarketSource(item().source)}
+                          variant="outline"
+                          selected={marketSelectedSource() === item().source}
+                          onPress={() => selectMarketSource(item().source)}
                         />
                       )}
                     </Each>
@@ -1488,14 +1494,14 @@ export function Mcp() {
                   <Explain>正在加载更多…</Explain>
                 </If>
                 <If when={marketNext() && !marketError()}>
-                  <Btn
-                    name="加载更多"
+                  <Button
                     label="加载更多"
                     icon="chevron-down"
                     height={44}
-                    style={{ marginHorizontal: 8, alignSelf: "flex-start", borderWidth: 1, borderColor: token("border"), backgroundColor: token("background") }}
+                    variant="outline"
+                    style={{ marginHorizontal: 8, alignSelf: "flex-start" }}
                     disabled={marketLoading()}
-                    click={loadMarketMore}
+                    onPress={loadMarketMore}
                   />
                 </If>
               </View>

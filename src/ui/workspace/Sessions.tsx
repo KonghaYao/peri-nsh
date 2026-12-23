@@ -6,7 +6,8 @@ import { refreshSessions } from "../../chat/history";
 import { forgetThread, updateThread } from "../../workspace/projects";
 import { guarded } from "../../client/api";
 import { Empty } from "../shared/controls";
-import { Action, Explain, Primary, Rule, Section } from "../shared/form";
+import { Action, Explain, Rule, Section } from "../shared/form";
+import { Button } from "../index";
 
 export function ThreadPanel() {
   const t = thread()!;
@@ -42,7 +43,7 @@ export function ThreadPanel() {
         <Explain>
           将移除本机的「{t.title}」归属和它的未发送草稿。Peri 中的会话和消息会保留。
         </Explain>
-        <Primary label="确认移除本地归属" danger on={() => forgetThread(t.id)} />
+        <Button variant="danger" label="确认移除本地归属" onPress={() => forgetThread(t.id)} style={{ marginHorizontal: 8, marginTop: 10 }} />
         <Action label="保留归属" on={() => removing.set(false)} />
       </If>
     </View>

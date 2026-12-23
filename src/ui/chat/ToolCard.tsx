@@ -2,7 +2,8 @@ import { Scroll, Text, View, signal, effect, token } from "nsh";
 import type { ToolEntry, ToolTodo } from "../../domain";
 import { copy } from "../../client/system";
 import { fail } from "../../state/shell";
-import { Btn, Icon, hover, row, type Glyph } from "../shared/controls";
+import { hover, row } from "../shared/controls";
+import { Icon, IconButton, type Glyph } from "../index";
 
 const statusText = (status: ToolEntry["status"]) =>
   status === "completed"
@@ -127,7 +128,7 @@ export function PlanRows(p: { items: ToolTodo[] }) {
             <View style={{ paddingTop: 2 }}>
               <Icon
                 name={item().status === "completed" ? "circle-check" : item().status === "in_progress" ? "circle-dot" : "clock-3"}
-                color={item().status === "pending" ? "muted-foreground" : "primary"}
+                tone={item().status === "pending" ? "muted" : "primary"}
                 size={15}
               />
             </View>
@@ -149,8 +150,8 @@ function Detail(p: { title: string; value: string; failed?: boolean }) {
     <View style={{ backgroundColor: token("muted"), borderRadius: 8, paddingHorizontal: 10, paddingBottom: 8 }}>
       <View style={{ ...row, height: 32 }}>
         <Text style={{ color: token("secondary-foreground"), fontSize: 12, flex: 1 }}>{p.title}</Text>
-        <Btn name={"复制" + p.title} icon="copy" size={14} height={26} width={26}
-          color="secondary-foreground" click={() => void copy(p.value).catch(fail)} />
+        <IconButton accessibilityLabel={"复制" + p.title} icon="copy" size={26} iconSize={14}
+          tone="secondary" onPress={() => void copy(p.value).catch(fail)} />
       </View>
       <Scroll style={{ maxHeight: 240 }}>
         <Text style={{
@@ -235,7 +236,7 @@ export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean;
       <View role="button" accessibilityLabel={"工具 " + displayName(tool().name) + " · " + state()}
         class={hover} onPress={() => open.update((value) => !value)}
         style={{ ...row, gap: 8, borderRadius: 6, minHeight: 26 }}>
-        <Icon name={symbol(tool().name)} color={failed() ? "destructive" : "secondary-foreground"} size={16} />
+        <Icon name={symbol(tool().name)} tone={failed() ? "danger" : "secondary"} size={16} />
         <Text style={{ color: token("foreground"), fontSize: 13, fontWeight: 600, numberOfLines: 1, maxWidth: "38%" }}>
           {action(tool().name)}
         </Text>
@@ -247,9 +248,9 @@ export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean;
         </If>
         <If when={tool().status === "completed" && !failed()}
           else={<Text style={{ color: failed() ? token("destructive") : token("muted-foreground"), fontSize: 12 }}>{state()}</Text>}>
-          <Icon name="check" color="primary" size={15} />
+          <Icon name="check" tone="primary" size={15} />
         </If>
-        <Icon name={open() ? "chevron-down" : "chevron-right"} size={15} color="muted-foreground" />
+        <Icon name={open() ? "chevron-down" : "chevron-right"} size={15} tone="muted" />
       </View>
       <If when={tool().todos?.length && (!p.planVisible || open())}>
         <PlanRows items={tool().todos ?? []} />

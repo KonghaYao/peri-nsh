@@ -7,14 +7,12 @@ import { draft, edit } from "../../state/drafts";
 import { openThread } from "../../chat/navigation";
 import {
   Brand,
-  Btn,
   Empty,
-  Icon,
   hover,
   maxWidth,
   row,
-  type Glyph,
 } from "../shared/controls";
+import { Button, Icon, IconButton, type Glyph } from "../index";
 import { Composer } from "../chat/Composer";
 
 const starters: { icon: Glyph; label: string; prompt: string }[] = [
@@ -28,9 +26,9 @@ function StartPrompts() {
     <View style={{ ...row, gap: 8, flexWrap: "wrap", marginTop: 16, justifyContent: "center" }}>
       <Each of={starters}>
         {(s) => (
-          <Btn name={s().label} icon={s().icon} label={s().label} size={16} font={13} color="secondary-foreground"
-            height={36} style={{ borderWidth: 1, borderColor: token("border"), borderRadius: 18, paddingHorizontal: 13 }}
-            click={() => edit({ text: draft().text ? draft().text + "\n" + s().prompt : s().prompt })} />
+          <Button label={s().label} icon={s().icon} iconSize={16} textSize={13} tone="secondary"
+            variant="outline" shape="pill" height={36} paddingX={13}
+            onPress={() => edit({ text: draft().text ? draft().text + "\n" + s().prompt : s().prompt })} />
         )}
       </Each>
     </View>
@@ -63,9 +61,9 @@ function Recent() {
         </Each>
         <View style={{ flex: 1 }} />
         <If when={tab() === "chats"} else={
-          <Btn name="添加来源" icon="plus" label={phone() ? undefined : "添加来源"} click={() => adding(false)} size={16} color="secondary-foreground" />
+          <Button accessibilityLabel="添加来源" icon="plus" label={phone() ? undefined : "添加来源"} iconSize={16} tone="secondary" onPress={() => adding(false)} />
         }>
-          <Btn name="搜索聊天" icon="search" click={() => show("search")} size={17} color="secondary-foreground" />
+          <IconButton accessibilityLabel="搜索聊天" icon="search" iconSize={17} tone="secondary" onPress={() => show("search")} />
         </If>
       </View>
       <If when={tab() === "chats"} else={
@@ -75,12 +73,12 @@ function Recent() {
               <View role="button" accessibilityLabel={s().title} class={hover}
                 onPress={() => { sourceId.set(s().id); show("source"); }}
                 style={{ ...row, gap: 12, paddingVertical: 14, borderBottomWidth: 1, borderColor: token("border") }}>
-                <Icon name={s().kind === "link" ? "link" : "file-text"} color="secondary-foreground" size={18} />
+                <Icon name={s().kind === "link" ? "link" : "file-text"} tone="secondary" size={18} />
                 <View style={{ flex: 1, gap: 4 }}>
                   <Text style={{ fontSize: 15, color: token("foreground"), numberOfLines: 1 }}>{s().title}</Text>
                   <Text style={{ fontSize: 13, color: token("secondary-foreground"), numberOfLines: 1 }}>{s().body.slice(0, 120)}</Text>
                 </View>
-                <Icon name="chevron-right" size={16} color="muted-foreground" />
+                <Icon name="chevron-right" size={16} tone="muted" />
               </View>
             )}
           </Each>
@@ -95,15 +93,15 @@ function Recent() {
             <View role="button" accessibilityLabel={"打开 " + t().title} class={hover}
               onPress={() => openThread(t().id)} style={{ ...row, height: 54, gap: 12,
                 paddingHorizontal: 5, borderBottomWidth: 1, borderColor: token("border") }}>
-              <Icon name="message-square" color="muted-foreground" size={17} />
+              <Icon name="message-square" tone="muted" size={17} />
               <Text style={{ color: token("foreground"), fontSize: 15, numberOfLines: 1, flex: 1 }}>{t().title}</Text>
               <Text style={{ fontSize: 13, color: token("muted-foreground") }}>{dateLabel(t().updated)}</Text>
-              <Icon name="arrow-up-right" size={15} color="muted-foreground" />
+              <Icon name="arrow-up-right" size={15} tone="muted" />
             </View>
           )}
         </Each>
         <If when={chats().length > take()}>
-          <Btn name="更多聊天" label="更多聊天" click={() => take.update((n) => n + 12)} />
+          <Button accessibilityLabel="更多聊天" label="更多聊天" onPress={() => take.update((n) => n + 12)} />
         </If>
         <If when={!chats().length}>
           <Text style={{ fontSize: 14, color: token("secondary-foreground"), marginTop: 18 }}>发送第一条消息后，聊天记录会出现在这里。</Text>
@@ -120,12 +118,12 @@ function ProjectBody() {
     <View style={{ flexGrow: current() ? 0 : 1, flexShrink: current() ? 0 : 1 }}>
       <View accessibilityElementsHidden={!!current()}
         style={{ ...row, display: current() ? "none" : "flex", gap: 9, paddingHorizontal: phone() ? 15 : 26, height: 62 }}>
-        <Icon name="folder" color="foreground" size={21} />
+        <Icon name="folder" tone="default" size={21} />
         <Text style={{ fontSize: 16, fontWeight: 600, color: token("foreground"), numberOfLines: 1, flex: 1 }}>
           {project()?.title}
         </Text>
-        <Btn name="管理项目来源" icon="files" label={phone() ? undefined : "来源"} color="secondary-foreground" size={17} click={() => show("manage")} />
-        <Btn name="项目选项" icon="ellipsis" color="secondary-foreground" size={20} click={() => show("options")} />
+        <Button accessibilityLabel="管理项目来源" icon="files" label={phone() ? undefined : "来源"} tone="secondary" iconSize={17} onPress={() => show("manage")} />
+        <IconButton accessibilityLabel="项目选项" icon="ellipsis" iconSize={20} tone="secondary" onPress={() => show("options")} />
       </View>
       <Scroll style={{ flexGrow: current() ? 0 : 1, flexShrink: current() ? 0 : 1 }}
         contentStyle={{ paddingHorizontal: current() ? (phone() ? 12 : 22) : (phone() ? 14 : 34),
@@ -165,8 +163,7 @@ export function Project() {
         <Brand size={48} />
         <Text style={{ color: token("foreground"), fontSize: 25, fontWeight: 600 }}>创建你的第一个项目</Text>
         <Text style={{ fontSize: 15, color: token("secondary-foreground") }}>用项目整理聊天、资料和工作说明。</Text>
-        <Btn name="新建项目" label="新建项目" icon="plus" color="primary" height={44}
-          style={{ backgroundColor: token("accent"), paddingHorizontal: 18 }} click={() => show("project")} />
+        <Button accessibilityLabel="新建项目" label="新建项目" icon="plus" tone="primary" variant="accent" size="lg" paddingX={18} onPress={() => show("project")} />
       </View>
     }>
       <ProjectBody />

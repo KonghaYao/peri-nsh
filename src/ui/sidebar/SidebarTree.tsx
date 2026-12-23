@@ -3,7 +3,8 @@ import { openThread } from "../../chat/navigation";
 import { activeThread, allProjects, current, group, navigate } from "../../state/workspace";
 import { compact, show } from "../../state/shell";
 import { moveSidebarProject, moveSidebarThread, sidebarThreads } from "../../state/sessions";
-import { Btn, hover, Icon, row } from "../shared/controls";
+import { hover, row } from "../shared/controls";
+import { Button, Icon, IconButton } from "../index";
 import { adjacent, SidebarMenu } from "./SidebarMenu";
 import { sidebarDrag } from "./sidebarDrag";
 import { sidebarRows, type Insertion, type SidebarRow } from "./sidebarOrder";
@@ -50,12 +51,13 @@ function Row(p: {
       }}
     >
       <If when={project()}>
-        <Btn
-          name={(p.item.folded ? "展开 " : "折叠 ") + p.item.title}
+        <IconButton
+          accessibilityLabel={(p.item.folded ? "展开 " : "折叠 ") + p.item.title}
           icon={target() ? "folder-input" : controls() ? (p.item.folded ? "chevron-right" : "chevron-down")
             : p.item.folded ? "folder" : "folder-open"}
-          width={foldWidth()} height={p.item.height} size={19} color={selected() ? "foreground" : "secondary-foreground"}
-          click={p.fold}
+          iconSize={19} tone={selected() ? "default" : "secondary"}
+          style={{ width: foldWidth(), height: p.item.height }}
+          onPress={p.fold}
         />
       </If>
       <View
@@ -104,7 +106,7 @@ function Row(p: {
             <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{p.item.count}</Text>
           </If>
         }>
-          <Icon name="ellipsis" size={16} color="secondary-foreground" />
+          <Icon name="ellipsis" size={16} tone="secondary" />
         </If>
       </View>
       <If when={menu()}>
@@ -170,7 +172,7 @@ export function SidebarTree() {
         <If when={!allProjects().length}>
           <View style={{ padding: 14, borderColor: token("border"), borderWidth: 1, borderRadius: 10, gap: 8 }}>
             <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>创建项目来整理会话和资料</Text>
-            <Btn name="创建第一个项目" icon="folder-plus" label="新建项目" color="primary" click={() => show("project")} />
+            <Button accessibilityLabel="创建第一个项目" label="新建项目" icon="folder-plus" tone="primary" onPress={() => show("project")} />
           </View>
         </If>
         <If when={drag.target()?.line !== undefined}>
