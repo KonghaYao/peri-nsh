@@ -3,7 +3,7 @@ import { Picker } from "nsh";
 import { uid, type Source } from "../domain";
 import { draftKey, draft, edit, sourceGroup, toggleDraftSource } from "../state/drafts";
 import { epoch, change, data, project, sources, flush } from "../state/workspace";
-import { visit, close, tell, fail, sourceId, tab } from "../state/shell";
+import { visit, close, tell, fail, sourceId, setTab } from "../state/shell";
 import { validUrl } from "../client/system";
 
 export const selected = () => data().sources.find((s) => s.id === sourceId());
@@ -66,7 +66,7 @@ export function collectSource(s: Source) {
     return;
   }
   change({ sources: items });
-  tab.set("sources");
+  setTab("sources");
   close();
   tell("已复制到「" + group.title + "」");
   flush();

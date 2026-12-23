@@ -1,6 +1,6 @@
 import { Scroll, Text, View, signal, windowSize, token } from "nsh";
 import { dateLabel } from "../../domain";
-import { adding, phone, show, sourceId, tab } from "../../state/shell";
+import { adding, phone, show, tab, setSourceId, setTab } from "../../state/shell";
 import { current, project, sources } from "../../state/workspace";
 import { chats } from "../../state/sessions";
 import { draft, edit } from "../../state/drafts";
@@ -45,7 +45,7 @@ function Recent() {
             const selected = () => tab() === id();
             return (
               <View role="button" accessibilityLabel={label()} accessibilityState={{ selected: selected() }}
-                onPress={() => tab.set(id())}
+                onPress={() => setTab(id())}
                 class={hover} style={{ ...row, height: 46, gap: 7, borderBottomWidth: 2,
                   borderColor: selected() ? token("primary") : "transparent" }}>
                 <Text style={{ color: selected() ? token("primary") : token("secondary-foreground"), fontSize: 14, fontWeight: selected() ? 600 : 450 }}>
@@ -70,7 +70,7 @@ function Recent() {
           <Each of={sources()} key={(s) => s.id}>
             {(s) => (
               <View role="button" accessibilityLabel={s().title} class={hover}
-                onPress={() => { sourceId.set(s().id); show("source"); }}
+                onPress={() => { setSourceId(s().id); show("source"); }}
                 style={{ ...row, gap: 12, paddingVertical: 14, borderBottomWidth: 1, borderColor: token("border") }}>
                 <Icon name={s().kind === "link" ? "link" : "file-text"} tone="secondary" size={18} />
                 <View style={{ flex: 1, gap: 4 }}>

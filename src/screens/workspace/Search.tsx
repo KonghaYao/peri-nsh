@@ -1,7 +1,7 @@
 import { cleanup, computed, signal, View } from "nsh";
 import { preview } from "../../domain";
 import { data, epoch, histories, navigate } from "../../state/workspace";
-import { show, sourceId } from "../../state/shell";
+import { show, setSourceId } from "../../state/shell";
 import { recents, threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { searchBodies, type SearchFailure } from "../../chat/transcript";
@@ -137,7 +137,7 @@ export function Search() {
               icon="file-text"
               label={s().title}
               onPress={() => {
-                sourceId.set(s().id);
+                setSourceId(s().id);
                 show("source");
               }}
             />

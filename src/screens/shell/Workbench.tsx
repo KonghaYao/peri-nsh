@@ -1,6 +1,6 @@
 import { untracked, View, Text, keymap, token } from "nsh";
 import { observe, activeThread, collapsed, current, ready, storageError } from "../../state/workspace";
-import { compact, drawer, panel, show, close, toast } from "../../state/shell";
+import { compact, drawer, panel, show, close, toast, clearToast } from "../../state/shell";
 import { threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { row, fill, maxWidth } from "../../ui/controls";
@@ -86,7 +86,7 @@ export function Workbench() {
         <View
           onPress={() => {
             if (storageError()) show("storage");
-            else toast.set("");
+            else clearToast();
           }}
           style={{
             position: "absolute",

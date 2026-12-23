@@ -1,6 +1,6 @@
 import { Text, View, signal, token } from "nsh";
 import { uid, type Source } from "../../domain";
-import { addToDraft, close, panel, show, sourceId, tab, fail } from "../../state/shell";
+import { addToDraft, close, panel, show, setSourceId, setTab, fail } from "../../state/shell";
 import { data, project } from "../../state/workspace";
 import { draft, sourceGroup } from "../../state/drafts";
 import { addFiles, collectSource, removeSource, saveSource, selected, toggleSource } from "../../workspace/sources";
@@ -17,7 +17,7 @@ const location = (id: string) => data().projects.find((p) => p.id === id)?.title
 function startNote(link: boolean, attach: boolean) {
   kind.set(link ? "link" : "note");
   attachNew.set(attach);
-  sourceId.set("");
+  setSourceId("");
   show("note");
 }
 export function Add() {
@@ -153,7 +153,7 @@ export function Files() {
               if (collect) collectSource(s());
               else if (pick) toggleSource(s());
               else {
-                sourceId.set(s().id);
+                setSourceId(s().id);
                 show("source");
               }
             }}
@@ -196,7 +196,7 @@ export function SourceView() {
           onPress={() => {
             if (toggleSource(s)) {
               close();
-              tab.set("chats");
+              setTab("chats");
             }
           }}
         />
