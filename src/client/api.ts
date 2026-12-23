@@ -26,9 +26,29 @@ import { tell, fail, visit } from "../state/shell";
 import { discover } from "../state/sessions";
 import type { SessionInfo } from "../domain";
 
-export const pending = signal("");
-export const connecting = signal(false);
-export const connectError = signal("");
+const pendingState = signal("");
+const connectingState = signal(false);
+const connectErrorState = signal("");
+
+/** The latest pending operation error (tracked where it is read). */
+export const pending = () => pendingState();
+/** Whether the client is connecting automatically (tracked where it is read). */
+export const connecting = () => connectingState();
+/** The last connection error message (tracked where it is read). */
+export const connectError = () => connectErrorState();
+
+/** Records the latest pending operation error. */
+export function setPending(next: string) {
+  pendingState.set(next);
+}
+/** Records whether the client is connecting automatically. */
+export function setConnecting(next: boolean) {
+  connectingState.set(next);
+}
+/** Records the last connection error message. */
+export function setConnectError(next: string) {
+  connectErrorState.set(next);
+}
 export type McpRegistryRef = { source: string; sourceAlias?: string; name: string; version: string };
 export type McpGlobalServer = {
   name: string;
@@ -132,11 +152,11 @@ export async function guarded(f: () => Promise<void>) {
     return;
   }
   busy.set(true);
-  pending.set("");
+  setPending("");
   try {
     await f();
   } catch (e) {
-    pending.set(String(e));
+    setPending(String(e));
     fail(e);
   } finally {
     busy.set(false);
@@ -183,14 +203,14 @@ async function attach(newPort: string, secret: string, page: number) {
   return true;
 }
 export async function connect(newPort = port(), secret = pairing()) {
-  connectError.set("");
+  setConnectError("");
   await guarded(async () => {
     const page = visit();
     if (await attach(newPort, secret, page)) {
       if (!dotUnavailable()) tell("已连接 Peri");
     } else throw Error("连接已取消，请重试");
   });
-  if (!busy() && !ready() && pending()) connectError.set(pending());
+  if (!busy() && !ready() && pending()) setConnectError(pending());
 }
 let attemptedLaunchToken = "";
 
@@ -221,15 +241,15 @@ export async function autoConnect(code = "") {
   const launch = takeLaunchToken();
   const secret = explicit || launch || webSession();
   if (!secret) return;
-  connecting.set(true);
-  connectError.set("");
+  setConnecting(true);
+  setConnectError("");
   try {
     const page = visit();
     if (!(await attach(port(), secret, page))) throw Error("连接已取消，请重试");
   } catch (e) {
-    connectError.set(e instanceof Error ? e.message : String(e));
+    setConnectError(e instanceof Error ? e.message : String(e));
   } finally {
-    connecting.set(false);
+    setConnecting(false);
   }
 }
 const MCP_TIMEOUT = 30000;

@@ -1,6 +1,6 @@
 import { Text, View, signal, token } from "nsh";
 import { exportText } from "../../storage/export";
-import { connect, web, pending, launchDesktop, origin } from "../../client/api";
+import { connect, web, pending, launchDesktop, origin, setPending } from "../../client/api";
 import { unreadable, activeThread, busy, current, ready } from "../../state/workspace";
 import { close, fail, show, tell } from "../../state/shell";
 import { cwd, miniMode, desktopAvailable, pairing, port } from "../../state/connection";
@@ -12,7 +12,7 @@ import { Button, Field, ListItem, Separator } from "../../ui/index";
 export function Connect() {
   const address = signal(port()),
     secret = signal(web ? "" : pairing());
-  pending.set("");
+  setPending("");
   return (
     <View>
       <Explain>
