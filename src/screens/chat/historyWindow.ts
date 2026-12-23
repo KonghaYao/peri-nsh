@@ -1,6 +1,6 @@
 import { batch, cleanup, computed, effect, signal, untracked, type ListRef, type ViewRef } from "nsh";
 import { leaveHistory, readPage, type History } from "../../chat/history";
-import { searchIntent } from "../../chat/navigation";
+import { searchIntent, setSearchIntent } from "../../chat/navigation";
 import { activeThread, current, epoch, histories } from "../../state/workspace";
 import type { Message } from "../../domain";
 
@@ -243,7 +243,7 @@ export function historyWindow() {
   effect(() => {
     const intent = searchIntent();
     if (intent?.id === current()) untracked(() => {
-      searchIntent.set(undefined);
+      setSearchIntent(undefined);
       searching.set(true);
       change(intent.query);
     });
