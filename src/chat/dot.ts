@@ -1,6 +1,6 @@
 import { batch } from "nsh";
 import { api } from "../client/api";
-import { activeThread, busy, current, dotLoading, dotSession, epoch } from "../state/workspace";
+import { activeThread, busy, dotLoading, dotSession, epoch, setCurrent, setDotLoading, setDotSession } from "../state/workspace";
 import { close, fail, tell, visit } from "../state/shell";
 import { loadHistory } from "./turn";
 
@@ -15,7 +15,7 @@ export const dotTemplates = [
 export async function openDot() {
   if (activeThread()) {
     if (!dotSession()) return tell("请先结束当前回合，再创建 dot 会话");
-    current.set(dotSession());
+    setCurrent(dotSession());
     close();
     if (activeThread() !== dotSession()) await loadHistory(dotSession(), true);
     return;
@@ -25,14 +25,14 @@ export async function openDot() {
   const valid = () => epoch() === generation && page === visit();
   if (dotLoading()) return;
   busy.set(true);
-  dotLoading.set(true);
+  setDotLoading(true);
   try {
     const result = await api<{ sessionId: string; recovered?: boolean }>("dot", {});
     if (!valid()) return;
     if (!result?.sessionId) throw Error("Peri 未返回 dot 会话标识");
     batch(() => {
-      dotSession.set(result.sessionId);
-      current.set(result.sessionId);
+      setDotSession(result.sessionId);
+      setCurrent(result.sessionId);
       close();
     });
     if (result.recovered) tell("dot 会话已失效，已新建");
@@ -40,7 +40,7 @@ export async function openDot() {
   } catch (e) {
     if (valid()) fail(e);
   } finally {
-    dotLoading.set(false);
+    setDotLoading(false);
     busy.set(false);
   }
 }

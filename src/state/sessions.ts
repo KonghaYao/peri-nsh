@@ -15,6 +15,9 @@ import {
   navigate,
   flush,
   change,
+  setDotSession,
+  setDotUnavailable,
+  updateHistories,
 } from "./workspace";
 import { tell } from "./shell";
 
@@ -138,7 +141,7 @@ export function moveSidebarThread(id: string, projectId: string, before?: string
 }
 export const chats = computed(() => recents().filter((t) => t.project === group()));
 export function mergeHistory(id: string, delta: Partial<ThreadState>) {
-  histories.update((all) => {
+  updateHistories((all) => {
     const old = all[id] ?? { messages: [] };
     const next = { ...all, [id]: { ...old, ...delta } };
     // Sidebar metadata outlives the message buffers. Only the reader and an
@@ -154,7 +157,7 @@ export function mergeHistory(id: string, delta: Partial<ThreadState>) {
   });
 }
 export function updateHistory(id: string, fn: (old: ThreadState) => Partial<ThreadState>) {
-  histories.update((all) => {
+  updateHistories((all) => {
     const old = all[id] ?? { messages: [] };
     return { ...all, [id]: { ...old, ...fn(old) } };
   });
@@ -195,13 +198,13 @@ export function unlinkSession(id: string) {
 // moves, archives and tombstones when discovering sessions from another device.
 export function discover(items: SessionInfo[], mapping: DotMapping) {
   if (mapping.dotUnavailable) {
-    dotUnavailable.set(true);
+    setDotUnavailable(true);
     tell("dot 配置暂不可用，已暂停自动导入会话，请稍后刷新");
     return;
   }
   if (typeof mapping.dotSessionId === "string") {
-    dotSession.set(mapping.dotSessionId);
-    dotUnavailable.set(false);
+    setDotSession(mapping.dotSessionId);
+    setDotUnavailable(false);
   }
   if (dotUnavailable()) return;
   const dot = dotSession();

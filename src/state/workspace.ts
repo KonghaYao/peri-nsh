@@ -6,17 +6,34 @@ import { close, compact, setTab, toggleDrawer, visit } from "./shell";
 import { setCwd } from "./connection";
 import { api, ApiError } from "../client/http";
 
-export const current = signal("");
+const currentState = signal("");
+const dotSessionState = signal("");
+const dotUnavailableState = signal(false);
+const dotLoadingState = signal(false);
+const dataState = signal(workspace());
+const historiesState = signal<Record<string, ThreadState>>({});
+const readyState = signal(false);
+const unreadableState = signal<string | null>(null);
+const activeThreadState = signal("");
+const epochState = signal(0);
+const storageErrorState = signal("");
+
 // The dot session id comes from the bridge config, never from workspace data.
 export type DotMapping = { dotSessionId?: string; dotUnavailable?: boolean };
-export const dotSession = signal("");
-export const dotUnavailable = signal(false);
-export const dotLoading = signal(false);
-export const dotActive = computed(() => !!dotSession() && current() === dotSession());
+/** The active conversation id (tracked where it is read). */
+export const current = () => currentState();
+/** The dot session id reported by the bridge config (tracked where it is read). */
+export const dotSession = () => dotSessionState();
+/** Whether the bridge dot mapping is unavailable (tracked where it is read). */
+export const dotUnavailable = () => dotUnavailableState();
+/** Whether the dot session id is being fetched (tracked where it is read). */
+export const dotLoading = () => dotLoadingState();
+export const dotActive = computed(() => !!dotSessionState() && currentState() === dotSessionState());
 
-export const data = signal(workspace());
-export const collapsed = computed(() => data().collapsed ?? false);
-export const sidebarWidth = computed(() => data().sidebarWidth ?? 280);
+/** The local workspace snapshot (tracked where it is read). */
+export const data = () => dataState();
+export const collapsed = computed(() => dataState().collapsed ?? false);
+export const sidebarWidth = computed(() => dataState().sidebarWidth ?? 280);
 export function setSidebarWidth(width: number) {
   if (!Number.isFinite(width)) return;
   const value = Math.max(224, Math.min(Math.round(width), 440));
@@ -27,23 +44,54 @@ export function setSidebarWidth(width: number) {
 // memory. The bridge keeps projects, sources, drafts and session ownership.
 export const remote = signal<SessionInfo[]>([]);
 export const cursor = signal("");
-export const histories = signal<Record<string, ThreadState>>({});
-export const allProjects = computed(() => data().projects);
-export const group = computed(() => data().project);
+/** Loaded thread histories keyed by session id (tracked where it is read). */
+export const histories = () => historiesState();
+export const allProjects = computed(() => dataState().projects);
+export const group = computed(() => dataState().project);
 export const project = computed(() => allProjects().find((p) => p.id === group()));
-export const sources = computed(() => data().sources.filter((s) => s.project === group()));
+export const sources = computed(() => dataState().sources.filter((s) => s.project === group()));
 
-export const ready = signal(false);
-export const unreadable = signal<string | null>(null);
+/** Whether a workspace has been loaded (tracked where it is read). */
+export const ready = () => readyState();
+/** The unreadable workspace payload, or null when none was found (tracked where it is read). */
+export const unreadable = () => unreadableState();
 export const busy = signal(false);
-export const activeThread = signal("");
-export const epoch = signal(0);
-export const storageError = signal("");
+/** The conversation currently running a turn (tracked where it is read). */
+export const activeThread = () => activeThreadState();
+/** The workspace load generation (tracked where it is read). */
+export const epoch = () => epochState();
+/** The latest workspace save error (tracked where it is read). */
+export const storageError = () => storageErrorState();
+
+/** Selects the active conversation. */
+export function setCurrent(next: string) {
+  currentState.set(next);
+}
+/** Records the dot session id supplied by the bridge config. */
+export function setDotSession(next: string) {
+  dotSessionState.set(next);
+}
+/** Records whether the bridge dot mapping is unavailable. */
+export function setDotUnavailable(next: boolean) {
+  dotUnavailableState.set(next);
+}
+/** Records whether the dot session id is being fetched. */
+export function setDotLoading(next: boolean) {
+  dotLoadingState.set(next);
+}
+/** Selects the conversation currently running a turn. */
+export function setActiveThread(next: string) {
+  activeThreadState.set(next);
+}
+/** Applies a transform to the loaded thread histories. */
+export function updateHistories(fn: (all: Record<string, ThreadState>) => Record<string, ThreadState>) {
+  historiesState.update(fn);
+}
 
 export function navigate(id: string, t = "") {
   batch(() => {
     if (data().project !== id) change({ project: id, lastProject: id || null });
-    current.set(t);
+    setCurrent(t);
     setTab("chats");
     close();
   });
@@ -70,7 +118,7 @@ export function flush(): Promise<boolean> {
   try {
     body = snapshot(data());
   } catch (e) {
-    storageError.set("尚未保存 · " + String(e));
+    storageErrorState.set("尚未保存 · " + String(e));
     return writing.then(() => false);
   }
   dirty = false;
@@ -85,7 +133,7 @@ export function flush(): Promise<boolean> {
       });
       if (storeKey === target) revision = saved.revision;
       if (changeVersion === savedVersion) dirty = false;
-      storageError.set("");
+      storageErrorState.set("");
       return true;
     } catch (e) {
       dirty = true;
@@ -94,9 +142,9 @@ export function flush(): Promise<boolean> {
         (e.code === "workspace_conflict" || (e.status === 409 && /其他窗口已修改/.test(e.message)))
       ) {
         changedElsewhere = true;
-        storageError.set("尚未保存 · 其他窗口已修改数据。请先备份当前内容，再重新打开。");
+        storageErrorState.set("尚未保存 · 其他窗口已修改数据。请先备份当前内容，再重新打开。");
       } else {
-        storageError.set("尚未保存 · " + String(e));
+        storageErrorState.set("尚未保存 · " + String(e));
       }
       return false;
     }
@@ -109,7 +157,7 @@ export function observe() {
   });
 }
 export function change(delta: Partial<Workspace>) {
-  data.update((d) => ({ ...d, ...delta }));
+  dataState.update((d) => ({ ...d, ...delta }));
   changeVersion += 1;
   dirty = true;
   clearTimeout(flushTimer);
@@ -128,7 +176,7 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
     response = await api<WorkspaceResponse>("workspace", {}, target);
   } catch (error) {
     if (error instanceof ApiError && error.code === "workspace_unreadable") {
-      unreadable.set(error.raw ?? error.message);
+      unreadableState.set(error.raw ?? error.message);
     }
     throw error;
   }
@@ -137,8 +185,8 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
     try {
       legacy = await openLegacyWorkspace(path);
     } catch (error) {
-      if (error instanceof LegacyWorkspaceError && error.raw !== undefined) unreadable.set(error.raw);
-      else unreadable.set(error instanceof Error ? error.message : String(error));
+      if (error instanceof LegacyWorkspaceError && error.raw !== undefined) unreadableState.set(error.raw);
+      else unreadableState.set(error instanceof Error ? error.message : String(error));
       throw error;
     }
     if (legacy.raw !== null) {
@@ -146,7 +194,7 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
       try {
         migrated = readWorkspace(legacy.raw);
       } catch (error) {
-        unreadable.set(legacy.raw);
+        unreadableState.set(legacy.raw);
         throw error;
       }
       try {
@@ -164,14 +212,14 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
           try {
             loaded = cleanWorkspaceValue(fresh.workspace);
           } catch (invalid) {
-            unreadable.set(JSON.stringify(fresh.workspace));
+            unreadableState.set(JSON.stringify(fresh.workspace));
             throw invalid;
           }
           loadedRevision = fresh.revision;
         } else {
           // Keep the old copy and make it exportable instead of dropping it
           // or falling back to the default workspace.
-          unreadable.set(legacy.raw);
+          unreadableState.set(legacy.raw);
           throw error;
         }
       }
@@ -183,7 +231,7 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
     try {
       loaded = cleanWorkspaceValue(response.workspace);
     } catch (error) {
-      unreadable.set(JSON.stringify(response.workspace));
+      unreadableState.set(JSON.stringify(response.workspace));
       throw error;
     }
     loadedRevision = response.revision;
@@ -194,18 +242,18 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
     storeKey = key;
     revision = loadedRevision;
     changedElsewhere = false;
-    storageError.set("");
-    unreadable.set(null);
+    storageErrorState.set("");
+    unreadableState.set(null);
     setCwd(path);
-    data.set(loaded);
-    histories.set({});
+    dataState.set(loaded);
+    historiesState.set({});
     remote.set([]);
     cursor.set("");
-    dotSession.set("");
-    dotUnavailable.set(false);
-    epoch.update((n) => n + 1);
+    dotSessionState.set("");
+    dotUnavailableState.set(false);
+    epochState.update((n) => n + 1);
     navigate(loaded.project || loaded.projects[0]?.id || "");
-    ready.set(true);
+    readyState.set(true);
   });
   if (response.workspace !== null) {
     await clearLegacyStorage(path).catch(() => {});

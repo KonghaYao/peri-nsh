@@ -17,6 +17,7 @@ import {
   project,
   flush,
   epoch,
+  setActiveThread,
 } from "../state/workspace";
 import { drawer, tell, panel, fail, show, close, visit } from "../state/shell";
 import { attached, attachedSources, queued, draft, draftKey, edit, sourceGroup } from "../state/drafts";
@@ -361,7 +362,7 @@ async function run(id: string, turnId: string, input?: { text: string; retry: Dr
   active = turn;
   batch(() => {
     resetLive();
-    activeThread.set(id);
+    setActiveThread(id);
     setLiveStartedAt(Date.now());
     setStatus(input ? "正在等待 Peri…" : "正在恢复回合…");
   });
@@ -413,7 +414,7 @@ async function run(id: string, turnId: string, input?: { text: string; retry: Dr
       }));
       if (error && retry) restoreDraft(id, retry);
       automatic.set(null);
-      activeThread.set("");
+      setActiveThread("");
       setLiveStartedAt(0);
       resetLive();
       setStatus("");

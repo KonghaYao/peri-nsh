@@ -1,7 +1,7 @@
 import { List, Scroll, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
 import type { Message } from "../../domain";
 import { historyWindow } from "./historyWindow";
-import { activeThread, current, dotActive, navigate, project } from "../../state/workspace";
+import { activeThread, current, dotActive, navigate, project, setCurrent } from "../../state/workspace";
 import { drawer, panel, phone, show } from "../../state/shell";
 import { draft, edit } from "../../state/drafts";
 import { thread } from "../../state/sessions";
@@ -64,7 +64,7 @@ function Conversation() {
             onPress={() => show("thread")} />
         </If>
         <If when={dotActive() && !project()}>
-          <IconButton accessibilityLabel="关闭 dot" icon="x" onPress={() => current.set("")} />
+          <IconButton accessibilityLabel="关闭 dot" icon="x" onPress={() => setCurrent("")} />
         </If>
       </View>
       <If when={searching()}>
