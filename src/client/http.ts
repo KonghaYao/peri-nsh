@@ -1,4 +1,5 @@
 import { platform, UrlScheme } from "nsh";
+import { browserSessionStorage } from "../platform/storage";
 import { port, pairing, instance } from "../state/connection";
 import { tell } from "../state/shell";
 
@@ -77,11 +78,7 @@ export async function api<T>(method: string, body: object = {}, target = live())
 export function webSession(token?: string) {
   const key = "peri.nsh.web-session";
   try {
-    const tab = (globalThis as { sessionStorage?: {
-      getItem(key: string): string | null;
-      setItem(key: string, token: string): void;
-      removeItem(key: string): void;
-    } }).sessionStorage;
+    const tab = browserSessionStorage();
     if (token === undefined) return tab?.getItem(key) || "";
     if (token) tab?.setItem(key, token);
     else tab?.removeItem(key);

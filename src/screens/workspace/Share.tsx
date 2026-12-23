@@ -1,4 +1,5 @@
 import { exportText } from "../../storage/export";
+import { systemShare } from "../../platform/browser";
 import { cleanup, signal, Text, View, token } from "nsh";
 import { epoch, project } from "../../state/workspace";
 import { fail } from "../../state/shell";
@@ -71,11 +72,10 @@ export function Share() {
 }
 function ShareContent(p: { text: string }) {
   const text = p.text;
-  type ShareHost = { navigator?: { share?: (data: { title: string; text: string }) => Promise<void> } };
-  const system = (globalThis as unknown as ShareHost).navigator;
+  const share = systemShare();
   const shareSystem = async () => {
     try {
-      await system?.share?.({ title: thread()?.title || project()?.title || "Peri", text });
+      await share?.({ title: thread()?.title || project()?.title || "Peri", text });
     } catch (e) {
       if (!(e instanceof Error && e.name === "AbortError")) fail(e);
     }
@@ -95,7 +95,7 @@ function ShareContent(p: { text: string }) {
       </Explain>
       <SharePreview text={text} />
       <Button variant="primary" label="复制 Markdown" onPress={() => void copy(text).catch(fail)} style={{ marginHorizontal: 8, marginTop: 10 }} />
-      <If when={typeof system?.share === "function"}>
+      <If when={!!share}>
         <ListItem label="系统分享" icon="upload" onPress={() => void shareSystem()} />
       </If>
       <ListItem label="导出 Markdown" icon="download" onPress={download} />

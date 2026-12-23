@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { readdir, readFile, rename, rmdir, unlink } from "fs/promises";
 import process from "process";
 import { Storage } from "nsh";
+import { browserLocalStorage } from "../platform/storage";
 import { workspaceKey } from "./snapshot";
 
 // NSH's web storage prefixes entries with the app id. Older builds stored the
@@ -14,10 +15,6 @@ const APP_ID = "dev.peri-code.workspace";
 const UUID = /^[a-f0-9-]{36}$/;
 const UUID_JSON = /^[a-f0-9-]{36}\.json$/;
 
-type LocalStore = {
-  getItem(key: string): string | null;
-  removeItem?(key: string): void;
-};
 type FsError = { code?: string };
 
 function codeOf(error: unknown) {
@@ -33,15 +30,6 @@ function codeOf(error: unknown) {
   return value.code;
 }
 
-function backing(): LocalStore | null {
-  try {
-    const store = (globalThis as unknown as { localStorage?: LocalStore }).localStorage;
-    return store && typeof store.getItem === "function" ? store : null;
-  } catch {
-    return null;
-  }
-}
-
 async function removeStorageKey(path: string) {
   const key = workspaceKey(path);
   const slot = "nsh:" + APP_ID + ":" + key;
@@ -50,10 +38,10 @@ async function removeStorageKey(path: string) {
   } catch {
     // Best effort cleanup of the old NSH storage entry.
   }
-  const store = backing();
+  const store = browserLocalStorage();
   if (store) {
     try {
-      store.removeItem?.(slot);
+      store.removeItem(slot);
     } catch {
       // Best effort cleanup of the old backing browser entry.
     }
@@ -217,7 +205,7 @@ export async function openLegacyWorkspace(path: string): Promise<{
   } catch {
     raw = null;
   }
-  const store = backing();
+  const store = browserLocalStorage();
   if (store) {
     try {
       const direct = store.getItem(slot);
