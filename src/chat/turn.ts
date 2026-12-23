@@ -113,7 +113,13 @@ const pending = signal<Action | null>(null);
 // The BFF serializes required actions. Navigating away hides a prompt without
 // responding to it; returning to the owning conversation re-opens it.
 export const ask = computed(() => (activeThread() && current() === activeThread() ? pending() : null));
-export const answering = signal(false);
+const answeringState = signal(false);
+/** Whether an approval or answer is being submitted (tracked where it is read). */
+export const answering = () => answeringState();
+/** Records whether an approval or answer is being submitted. */
+export function setAnswering(next: boolean) {
+  answeringState.set(next);
+}
 let recovery: { draft: Draft; key: string; generation: number } | undefined;
 // Only a deliberate enqueue during this visit grants permission to send after
 // the current turn. A restored queue is always a draft awaiting user input.
@@ -224,14 +230,14 @@ function requestCancel(turn: Turn) {
 async function submit(action: Action, method: "permission" | "answer", fields: object) {
   const turn = active;
   if (!turn || turn.stopping || action !== ask() || answering()) return;
-  answering.set(true);
+  setAnswering(true);
   try {
     await api(method, { turnId: turn.turnId, requestId: action.requestId, ...fields });
     if (active === turn && pending() === action) pending.set(null);
   } catch (e) {
     if (active === turn && pending() === action) fail(e);
   } finally {
-    if (active === turn) answering.set(false);
+    if (active === turn) setAnswering(false);
   }
 }
 export async function reply(optionId: string | null, expected = ask()?.requestId) {
@@ -355,7 +361,7 @@ function resetLive() {
   setLiveUsage(undefined);
   setLiveTools([]);
   pending.set(null);
-  answering.set(false);
+  setAnswering(false);
 }
 async function run(id: string, turnId: string, input?: { text: string; retry: Draft }) {
   const turn: Turn = { id, turnId, controller: new AbortController(), ready: false, stopping: false };
