@@ -5,7 +5,7 @@ set -euo pipefail
 if [[ $# -gt 1 || ${1:-} == --help ]]; then
   printf '%s\n' '用法  bash scripts/package-macos.sh [签名身份]' \
     '面向 Apple Silicon 和 macOS 14 及以上。默认使用 NSH 本地临时签名。' \
-    '优先使用已安装的 nsh 0.9.0，否则临时下载并校验官方 ARM64 工具链。'
+    '优先使用已安装的 nsh 0.11.0，否则临时下载并校验官方 ARM64 工具链。'
   exit 0
 fi
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
@@ -20,7 +20,7 @@ fi
 cd "$(dirname "$0")/.."
 test -f nsh.json && test -f App.tsx || { echo '找不到 Peri 源码。' >&2; exit 1; }
 
-stable='^nsh 0\.9\.0([[:space:]]|$)'
+stable='^nsh 0\.11\.0([[:space:]]|$)'
 if command -v nsh >/dev/null 2>&1 && installed=$(nsh --version) && [[ $installed =~ $stable ]]; then
   cli=$(command -v nsh)
 else
@@ -29,8 +29,8 @@ else
   (
     cd "$tmp"
     /usr/bin/curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 \
-      'https://github.com/longbridge/nsh/releases/download/v0.9.0/nsh-macos-arm64.tar.gz' -o nsh.tgz
-    printf '%s  nsh.tgz\n' eed54ce5bdcafee33fcc99d63203b5bfcae478cb805c72df35c8b65aa27a9913 | /usr/bin/shasum -a 256 -c -
+      'https://github.com/longbridge/nsh/releases/download/v0.11.0/nsh-macos-arm64.tar.gz' -o nsh.tgz
+    printf '%s  nsh.tgz\n' 0a226c02f5fed9f2259394f8aabd0ffb5bbdbdf226711ea4be429639ca91761c | /usr/bin/shasum -a 256 -c -
     /usr/bin/tar -xzf nsh.tgz
   )
   cli="$tmp/nsh/bin/nsh"
@@ -39,7 +39,7 @@ fi
 # Isolate each build so an interrupted retry never removes the last good app.
 mkdir -p .nsh
 out=$(mktemp -d "$PWD/.nsh/macos.XXXXXXXX")
-if [[ $# == 1 ]]; then set -- --sign "$1"; fi
+if [[ $# == 1 ]]; then set -- --sign "$1"; else set -- --sign -; fi
 "$cli" package --target macos --arch arm64 -o "$out" "$@"
 app="$out/Peri.app"
 /usr/bin/plutil -lint "$app/Contents/Info.plist"

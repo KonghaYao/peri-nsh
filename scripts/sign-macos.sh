@@ -1,5 +1,5 @@
 #!/bin/bash
-# Complete the ad-hoc signing step of NSH 0.9.0 on the target machine.
+# Complete the ad-hoc signing step of NSH 0.11.0 on the target machine.
 set -euo pipefail
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
   echo '仅支持 Apple Silicon Mac。' >&2

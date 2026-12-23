@@ -31,10 +31,10 @@ async function developmentHost() {
       throw error
     }
     const version = execFileSync(file, ['--version'], { cwd: root, env: desktopEnvironment(), stdio: 'pipe', encoding: 'utf8', timeout: 5000 })
-    if (!/^nsh 0\.9\.0(?:\s|$)/.test(version)) throw new Error('从源码运行桌面应用需要 NSH 0.9.0')
+    if (!/^nsh 0\.11\.0(?:\s|$)/.test(version)) throw new Error('从源码运行桌面应用需要 NSH 0.11.0')
     return { file, args: ['run'], cwd: root }
   }
-  throw new Error('请安装 NSH 0.9.0 或使用完整桌面包')
+  throw new Error('请安装 NSH 0.11.0 或使用完整桌面包')
 }
 
 async function main() {

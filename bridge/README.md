@@ -23,7 +23,7 @@ mise -E mini exec -- node bridge/server.mjs --cwd /absolute/path/to/project
 mise -E mini exec -- npm run client:dev -- --cwd /absolute/path/to/project
 ```
 
-终端启动输出会打印带一次性 token 的自动进入地址 `http://127.0.0.1:<port>/?token=<token>`。前端读取 URL 中的 token 后会立即从地址栏清除该参数；服务端仅在带同源网页成功配对并返回 `X-Peri-Web-Session` 时消费 token，非法、失败或断连请求不会消耗 token，同一 token 二次使用返回 401。失败后可重新打开终端打印的 URL（若 token 仍有效）或手动输入配对码；成功配对后需重启 bridge 获取新 token。`npm run dev` 仅为 UI 预览，无 bridge API，不支持自动进入。网页手动配对默认打开 `http://127.0.0.1:49168/`。`client:dev` 启动器优先使用完整桌面包里的原生程序。源码版在客户端目录运行 PATH 中的 NSH 0.9.0。macOS 打包目录中的 `Peri.command` 会验签并启动服务和应用。
+终端启动输出会打印带一次性 token 的自动进入地址 `http://127.0.0.1:<port>/?token=<token>`。前端读取 URL 中的 token 后会立即从地址栏清除该参数；服务端仅在带同源网页成功配对并返回 `X-Peri-Web-Session` 时消费 token，非法、失败或断连请求不会消耗 token，同一 token 二次使用返回 401。失败后可重新打开终端打印的 URL（若 token 仍有效）或手动输入配对码；成功配对后需重启 bridge 获取新 token。`npm run dev` 仅为 UI 预览，无 bridge API，不支持自动进入。网页手动配对默认打开 `http://127.0.0.1:49168/`。`client:dev` 启动器优先使用完整桌面包里的原生程序。源码版在客户端目录运行 PATH 中的 NSH 0.11.0。macOS 打包目录中的 `Peri.command` 会验签并启动服务和应用。
 
 网页可打开终端打印的一次性自动进入 URL，或手动输入终端显示的本次配对码；桌面还需填写服务端口。配对码只在标准错误输出接入交互终端时打印，每次启动都会更换。关闭启动器打开的桌面窗口，或在终端按 Ctrl+C，会关闭本机服务并等待自己启动的 Mini 排空。
 

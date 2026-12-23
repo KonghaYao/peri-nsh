@@ -214,7 +214,7 @@ test('source and packaged desktop entries close the bridge with their trusted ru
   const marker = join(root, 'launched')
   const script = '#!' + process.execPath + '\n' + [
     "if (process.env.PERI_SWARM_API_KEY || process.env.PERI_NSH_MINI_URL) process.exit(5)",
-    "if (process.argv[2] === '--version') console.log(process.env.NSH_TEST_VERSION || 'nsh 0.9.0 (test)')",
+    "if (process.argv[2] === '--version') console.log(process.env.NSH_TEST_VERSION || 'nsh 0.11.0 (test)')",
     "else require('node:fs').writeFileSync(process.env.MARKER, JSON.stringify([process.cwd(), process.argv.slice(2)]))",
     "if (process.argv[2] === 'run' && process.env.NSH_TEST_STOP) process.kill(process.pid, 'SIGTERM')",
   ].join('\n')
@@ -245,8 +245,8 @@ test('source and packaged desktop entries close the bridge with their trusted ru
   }
   await writeFile(join(root, 'nsh'), script, { mode: 0o700 })
   await launch(['run'])
-  await launch(null, { version: 'nsh 0.9.0-rc.1', error: /需要 NSH 0\.9\.0/ })
-  await launch(['run'], { version: 'nsh 0.9.0', stop: '1', error: /桌面应用未正常退出.*SIGTERM/ })
+  await launch(null, { version: 'nsh 0.11.0-rc.1', error: /需要 NSH 0\.11\.0/ })
+  await launch(['run'], { version: 'nsh 0.11.0', stop: '1', error: /桌面应用未正常退出.*SIGTERM/ })
   if (process.platform === 'linux' && process.arch === 'x64') {
     await launch(['run'], { arm64: true })
     await mkdir(join(client, 'desktop/linux-x64'), { recursive: true })
