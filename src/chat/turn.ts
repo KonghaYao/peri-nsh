@@ -18,6 +18,7 @@ import {
   flush,
   epoch,
   setActiveThread,
+  setBusy,
 } from "../state/workspace";
 import { drawer, tell, panel, fail, show, close, visit } from "../state/shell";
 import { attached, attachedSources, queued, draft, draftKey, edit, sourceGroup } from "../state/drafts";
@@ -471,7 +472,7 @@ async function dispatch(next?: Draft) {
   };
   preparation = request;
   preparingKey.set(key);
-  busy.set(true);
+  setBusy(true);
   const timeout = setTimeout(() => {
     request.abort();
     tell("准备会话超时，草稿已保留");
@@ -501,7 +502,7 @@ async function dispatch(next?: Draft) {
     clearTimeout(timeout);
     preparation = undefined;
     preparingKey.set("");
-    busy.set(false);
+    setBusy(false);
   }
   const id = prepared.sessionId;
   const turnId = d.unconfirmed && d.unconfirmed.digest === inputDigest(id, text) ? d.unconfirmed.turnId : uid();

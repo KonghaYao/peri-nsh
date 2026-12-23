@@ -1,6 +1,6 @@
 import { batch } from "nsh";
 import { api } from "../client/api";
-import { activeThread, busy, dotLoading, dotSession, epoch, setCurrent, setDotLoading, setDotSession } from "../state/workspace";
+import { activeThread, busy, dotLoading, dotSession, epoch, setBusy, setCurrent, setDotLoading, setDotSession } from "../state/workspace";
 import { close, fail, tell, visit } from "../state/shell";
 import { loadHistory } from "./turn";
 
@@ -24,7 +24,7 @@ export async function openDot() {
   const generation = epoch(), page = visit();
   const valid = () => epoch() === generation && page === visit();
   if (dotLoading()) return;
-  busy.set(true);
+  setBusy(true);
   setDotLoading(true);
   try {
     const result = await api<{ sessionId: string; recovered?: boolean }>("dot", {});
@@ -41,6 +41,6 @@ export async function openDot() {
     if (valid()) fail(e);
   } finally {
     setDotLoading(false);
-    busy.set(false);
+    setBusy(false);
   }
 }

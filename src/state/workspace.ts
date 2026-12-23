@@ -42,8 +42,12 @@ export function setSidebarWidth(width: number) {
 
 // The Mini session list and the loaded messages both live only in
 // memory. The bridge keeps projects, sources, drafts and session ownership.
-export const remote = signal<SessionInfo[]>([]);
-export const cursor = signal("");
+const remoteState = signal<SessionInfo[]>([]);
+const cursorState = signal("");
+/** The Mini session list loaded from the server (tracked where it is read). */
+export const remote = () => remoteState();
+/** The cursor for loading older sessions, or empty when exhausted (tracked where it is read). */
+export const cursor = () => cursorState();
 /** Loaded thread histories keyed by session id (tracked where it is read). */
 export const histories = () => historiesState();
 export const allProjects = computed(() => dataState().projects);
@@ -55,7 +59,9 @@ export const sources = computed(() => dataState().sources.filter((s) => s.projec
 export const ready = () => readyState();
 /** The unreadable workspace payload, or null when none was found (tracked where it is read). */
 export const unreadable = () => unreadableState();
-export const busy = signal(false);
+const busyState = signal(false);
+/** Whether a request is in flight (tracked where it is read). */
+export const busy = () => busyState();
 /** The conversation currently running a turn (tracked where it is read). */
 export const activeThread = () => activeThreadState();
 /** The workspace load generation (tracked where it is read). */
@@ -86,6 +92,18 @@ export function setActiveThread(next: string) {
 /** Applies a transform to the loaded thread histories. */
 export function updateHistories(fn: (all: Record<string, ThreadState>) => Record<string, ThreadState>) {
   historiesState.update(fn);
+}
+/** Records the Mini session list loaded from the server. */
+export function setRemote(next: SessionInfo[]) {
+  remoteState.set(next);
+}
+/** Records the cursor for loading older sessions. */
+export function setCursor(next: string) {
+  cursorState.set(next);
+}
+/** Records whether a request is in flight. */
+export function setBusy(next: boolean) {
+  busyState.set(next);
 }
 
 export function navigate(id: string, t = "") {
@@ -247,8 +265,8 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
     setCwd(path);
     dataState.set(loaded);
     historiesState.set({});
-    remote.set([]);
-    cursor.set("");
+    setRemote([]);
+    setCursor("");
     dotSessionState.set("");
     dotUnavailableState.set(false);
     epochState.update((n) => n + 1);

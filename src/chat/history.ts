@@ -1,6 +1,6 @@
 import { batch } from "nsh";
 import { api, post, type HistoryPage } from "../client/api";
-import { activeThread, current, cursor, epoch, histories, remote } from "../state/workspace";
+import { activeThread, current, cursor, epoch, histories, remote, setCursor, setRemote } from "../state/workspace";
 import { discover, mergeHistory, threads } from "../state/sessions";
 import type { Message } from "../domain";
 
@@ -98,7 +98,7 @@ export async function refreshSessions(more = false) {
   }
   batch(() => {
     discover(items, result);
-    remote.set(items);
-    cursor.set(result.nextCursor || "");
+    setRemote(items);
+    setCursor(result.nextCursor || "");
   });
 }

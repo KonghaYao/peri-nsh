@@ -17,9 +17,10 @@ import {
   busy,
   activeThread,
   ready,
-  remote,
-  cursor,
   dotUnavailable,
+  setBusy,
+  setCursor,
+  setRemote,
   type DotMapping,
 } from "../state/workspace";
 import { tell, fail, visit } from "../state/shell";
@@ -151,7 +152,7 @@ export async function guarded(f: () => Promise<void>) {
     tell("请先等待当前操作完成，或停止生成");
     return;
   }
-  busy.set(true);
+  setBusy(true);
   setPending("");
   try {
     await f();
@@ -159,7 +160,7 @@ export async function guarded(f: () => Promise<void>) {
     setPending(String(e));
     fail(e);
   } finally {
-    busy.set(false);
+    setBusy(false);
   }
 }
 // Session storage is scoped to this tab and origin. Disabled storage only
@@ -197,8 +198,8 @@ async function attach(newPort: string, secret: string, page: number) {
     setPairing(next.pairing);
     setInstance(next.instance);
     discover(history.sessions, history.dotSessionId !== undefined || history.dotUnavailable ? history : info);
-    remote.set(history.sessions);
-    cursor.set(history.nextCursor || "");
+    setRemote(history.sessions);
+    setCursor(history.nextCursor || "");
   });
   return true;
 }
