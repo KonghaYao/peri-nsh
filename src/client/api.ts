@@ -1,5 +1,15 @@
 import { batch, UrlScheme, signal } from "nsh";
-import { desktopAvailable, miniMode, port, pairing, instance } from "../state/connection";
+import {
+  desktopAvailable,
+  port,
+  pairing,
+  instance,
+  setDesktopAvailable,
+  setMiniMode,
+  setPort,
+  setPairing,
+  setInstance,
+} from "../state/connection";
 import { api, live, post, web, webSession } from "./http";
 export { ApiError, origin, post, api, web } from "./http";
 import {
@@ -161,11 +171,11 @@ async function attach(newPort: string, secret: string, page: number) {
   if (!Array.isArray(history.sessions)) throw Error("会话列表格式无效");
   if (!(await switchWorkspace(info.cwd, page, next))) return false;
   batch(() => {
-    desktopAvailable.set(info.desktop === true);
-    miniMode.set(info.miniMode);
-    port.set(next.port);
-    pairing.set(next.pairing);
-    instance.set(next.instance);
+    setDesktopAvailable(info.desktop === true);
+    setMiniMode(info.miniMode);
+    setPort(next.port);
+    setPairing(next.pairing);
+    setInstance(next.instance);
     discover(history.sessions, history.dotSessionId !== undefined || history.dotUnavailable ? history : info);
     remote.set(history.sessions);
     cursor.set(history.nextCursor || "");

@@ -3,7 +3,7 @@ import { cleanWorkspaceValue, readWorkspace, snapshot, workspaceKey } from "../s
 import { clearLegacyStorage, LegacyWorkspaceError, openLegacyWorkspace } from "../storage/legacy";
 import { workspace, type Workspace, type SessionInfo, type ThreadState } from "../domain";
 import { close, compact, drawer, tab, visit } from "./shell";
-import { cwd } from "./connection";
+import { setCwd } from "./connection";
 import { api, ApiError } from "../client/http";
 
 export const current = signal("");
@@ -196,7 +196,7 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
     changedElsewhere = false;
     storageError.set("");
     unreadable.set(null);
-    cwd.set(path);
+    setCwd(path);
     data.set(loaded);
     histories.set({});
     remote.set([]);

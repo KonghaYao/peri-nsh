@@ -20,7 +20,23 @@ import {
 } from "../state/workspace";
 import { drawer, tell, panel, fail, show, close, visit } from "../state/shell";
 import { attached, attachedSources, queued, draft, draftKey, edit, sourceGroup } from "../state/drafts";
-import { liveStartedAt, liveThought, livePlan, liveUsage, liveTools, status, streaming } from "../state/live";
+import {
+  appendStreaming,
+  livePlan,
+  liveThought,
+  liveTools,
+  liveUsage,
+  setLivePlan,
+  setLiveStartedAt,
+  setLiveThought,
+  setLiveTools,
+  setLiveUsage,
+  setStatus,
+  setStreaming,
+  streaming,
+  updateLiveThought,
+  updateLiveTools,
+} from "../state/live";
 import { mergeHistory, updateHistory, thread } from "../state/sessions";
 
 type Permission = {
@@ -171,7 +187,7 @@ export function confirmRecovery() {
 
 function applyTool({ type: _type, phase, ...frame }: ToolFrame) {
   const at = Date.now();
-  liveTools.update((list) => {
+  updateLiveTools((list) => {
     const old = list.find((item) => item.id === frame.id);
     const startedAt = old?.startedAt ?? at;
     const next: ToolEntry = {
@@ -189,7 +205,7 @@ export function stop() {
   turn.stopping = true;
   automatic.set(null);
   pending.set(null);
-  status.set("正在停止…");
+  setStatus("正在停止…");
   // The HTTP response acknowledges a request. Only a terminal event confirms
   // the outcome, so a timeout leaves history available for recovery.
   turn.timeout = setTimeout(() => turn.controller.abort(), 15000);
@@ -200,7 +216,7 @@ function requestCancel(turn: Turn) {
   void api("cancel", { turnId: turn.turnId }).catch((error) => {
     if (active !== turn) return;
     turn.stopError = "未确认停止 · " + (error instanceof Error ? error.message : String(error));
-    status.set(turn.stopError);
+    setStatus(turn.stopError);
     tell(turn.stopError);
   });
 }
@@ -280,18 +296,18 @@ async function readTurn(turn: Turn, text?: string) {
         if (!turn.ready) throw Error("服务未确认本轮会话");
         switch (event.type) {
           case "delta":
-            if (!turn.stopping) status.set("");
-            streaming.update((s) => s + event.text);
+            if (!turn.stopping) setStatus("");
+            appendStreaming(event.text);
             break;
           case "thought":
-            if (!turn.stopping) status.set("正在思考…");
-            liveThought.update((s) => event.replace ? event.text : s + event.text);
+            if (!turn.stopping) setStatus("正在思考…");
+            updateLiveThought((s) => event.replace ? event.text : s + event.text);
             break;
           case "plan":
-            livePlan.set(event.entries);
+            setLivePlan(event.entries);
             break;
           case "usage":
-            liveUsage.set({ used: event.used, size: event.size });
+            setLiveUsage({ used: event.used, size: event.size });
             break;
           case "permission":
           case "question":
@@ -299,10 +315,10 @@ async function readTurn(turn: Turn, text?: string) {
             break;
           case "status":
             if (event.requestId && event.requestId === pending()?.requestId) pending.set(null);
-            status.set(event.text);
+            setStatus(event.text);
             break;
           case "tool":
-            if (!turn.stopping) status.set(event.phase === "start" ? "正在调用工具…" : "");
+            if (!turn.stopping) setStatus(event.phase === "start" ? "正在调用工具…" : "");
             applyTool(event);
             break;
           case "done":
@@ -332,11 +348,11 @@ function restoreDraft(id: string, d: Draft) {
   change({ drafts: { ...data().drafts, [key]: { ...d, sources } } });
 }
 function resetLive() {
-  streaming.set("");
-  liveThought.set("");
-  livePlan.set([]);
-  liveUsage.set(undefined);
-  liveTools.set([]);
+  setStreaming("");
+  setLiveThought("");
+  setLivePlan([]);
+  setLiveUsage(undefined);
+  setLiveTools([]);
   pending.set(null);
   answering.set(false);
 }
@@ -346,8 +362,8 @@ async function run(id: string, turnId: string, input?: { text: string; retry: Dr
   batch(() => {
     resetLive();
     activeThread.set(id);
-    liveStartedAt.set(Date.now());
-    status.set(input ? "正在等待 Peri…" : "正在恢复回合…");
+    setLiveStartedAt(Date.now());
+    setStatus(input ? "正在等待 Peri…" : "正在恢复回合…");
   });
   let text = "", error = "", cancelled = false;
   let next: Draft | undefined;
@@ -398,9 +414,9 @@ async function run(id: string, turnId: string, input?: { text: string; retry: Dr
       if (error && retry) restoreDraft(id, retry);
       automatic.set(null);
       activeThread.set("");
-      liveStartedAt.set(0);
+      setLiveStartedAt(0);
       resetLive();
-      status.set("");
+      setStatus("");
     });
     void flush();
   }
