@@ -1,9 +1,9 @@
 import { Overlay, Scroll, Text, View, windowSize, type ViewRef, token } from "nsh";
-import { BaseButton } from "../base";
+import { BaseButton } from "../../ui/base";
 import { allProjects } from "../../state/workspace";
 import { sidebarThreads } from "../../state/sessions";
-import { hover, row, shadows } from "../shared/controls";
-import { Icon, type Glyph } from "../index";
+import { hover, row, shadows } from "../../ui/controls";
+import { Icon, type Glyph } from "../../ui/index";
 import type { Insertion, SidebarRow } from "./sidebarOrder";
 
 export function adjacent(item: SidebarRow, direction: -1 | 1): Insertion | undefined {

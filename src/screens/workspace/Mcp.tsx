@@ -23,9 +23,9 @@ import {
 } from "../../client/api";
 import { instance } from "../../state/connection";
 import { visit } from "../../state/shell";
-import { hover, row } from "../shared/controls";
-import { Explain } from "../shared/form";
-import { Button, Empty, Field, ListItem, Separator } from "../index";
+import { hover, row } from "../../ui/controls";
+import { Explain } from "../../ui/form";
+import { Button, Empty, Field, ListItem, Separator } from "../../ui/index";
 import { mcpLocalNameProblem } from "../../../shared/mcp-name.mjs";
 import {
   MCP_CURSOR_MAX, MCP_DESCRIPTION_MAX, MCP_ERROR_MAX, MCP_LOCAL_NAME_MAX, MCP_NAME_MAX,

@@ -2,8 +2,8 @@ import { Scroll, Text, View, signal, effect, token } from "nsh";
 import type { ToolEntry, ToolTodo } from "../../domain";
 import { copy } from "../../client/system";
 import { fail } from "../../state/shell";
-import { hover, row } from "../shared/controls";
-import { Icon, IconButton, type Glyph } from "../index";
+import { hover, row } from "../../ui/controls";
+import { Icon, IconButton, type Glyph } from "../../ui/index";
 
 const statusText = (status: ToolEntry["status"]) =>
   status === "completed"

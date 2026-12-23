@@ -1,7 +1,7 @@
 import { Scroll, Text, View, windowSize, token, type JSX } from "nsh";
 import { BaseDialog, type DialogChangeReason } from "./base";
 import { IconButton } from "./icon-button";
-import { row, shadows } from "./shared/controls";
+import { row, shadows } from "./controls";
 
 export interface DialogProps {
   open?: boolean;

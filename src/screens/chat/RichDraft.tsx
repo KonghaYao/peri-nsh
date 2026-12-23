@@ -3,8 +3,8 @@ import { addFiles } from "../../workspace/sources";
 import { browse } from "../../client/system";
 import { draft } from "../../state/drafts";
 import { fail, phone, tell } from "../../state/shell";
-import { hover, row } from "../shared/controls";
-import { Icon, Input } from "../index";
+import { hover, row } from "../../ui/controls";
+import { Icon, Input } from "../../ui/index";
 
 // Keep one native editor mounted throughout composition and link preview.
 // Replacing it with a read-only paragraph on blur drops selection and undo.

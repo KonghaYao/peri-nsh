@@ -3,8 +3,8 @@ import { activeThread } from "../../state/workspace";
 import { close } from "../../state/shell";
 import { threads } from "../../state/sessions";
 import { ask, answer, answering, reply, confirmRecovery, type Question } from "../../chat/turn";
-import { Explain, Section } from "../shared/form";
-import { Button, Field, ListItem } from "../index";
+import { Explain, Section } from "../../ui/form";
+import { Button, Field, ListItem } from "../../ui/index";
 
 export function Restore() {
   return (

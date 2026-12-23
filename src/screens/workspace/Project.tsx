@@ -10,8 +10,8 @@ import {
   hover,
   maxWidth,
   row,
-} from "../shared/controls";
-import { Button, Empty, Icon, IconButton, type Glyph } from "../index";
+} from "../../ui/controls";
+import { Button, Empty, Icon, IconButton, type Glyph } from "../../ui/index";
 import { Composer } from "../chat/Composer";
 
 const starters: { icon: Glyph; label: string; prompt: string }[] = [

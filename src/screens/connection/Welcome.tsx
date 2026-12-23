@@ -2,8 +2,8 @@ import { Text, View, signal, token } from "nsh";
 import { autoConnect, connecting, connectError, web } from "../../client/api";
 import { phone, show } from "../../state/shell";
 import { unreadable, storageError } from "../../state/workspace";
-import { Brand, row } from "../shared/controls";
-import { Button, Field, ListItem } from "../index";
+import { Brand, row } from "../../ui/controls";
+import { Button, Field, ListItem } from "../../ui/index";
 
 export function Welcome() {
   const error = () => storageError() || connectError();

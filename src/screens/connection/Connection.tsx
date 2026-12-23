@@ -6,8 +6,8 @@ import { close, fail, show, tell } from "../../state/shell";
 import { cwd, miniMode, desktopAvailable, pairing, port } from "../../state/connection";
 import { model, setModel } from "../../state/drafts";
 import { browse } from "../../client/system";
-import { Explain } from "../shared/form";
-import { Button, Field, ListItem, Separator } from "../index";
+import { Explain } from "../../ui/form";
+import { Button, Field, ListItem, Separator } from "../../ui/index";
 
 export function Connect() {
   const address = signal(port()),

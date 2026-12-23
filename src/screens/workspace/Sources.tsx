@@ -5,9 +5,9 @@ import { data, project } from "../../state/workspace";
 import { draft, sourceGroup } from "../../state/drafts";
 import { addFiles, collectSource, removeSource, saveSource, selected, toggleSource } from "../../workspace/sources";
 import { browse, copy } from "../../client/system";
-import { Explain } from "../shared/form";
-import { row } from "../shared/controls";
-import { Button, Empty, Field, ListItem, Separator } from "../index";
+import { Explain } from "../../ui/form";
+import { row } from "../../ui/controls";
+import { Button, Empty, Field, ListItem, Separator } from "../../ui/index";
 
 const kind = signal<Source["kind"]>("note");
 const attachNew = signal(true);

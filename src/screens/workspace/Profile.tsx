@@ -1,7 +1,7 @@
 import { signal, View } from "nsh";
 import { close, show } from "../../state/shell";
 import { data, change, flush } from "../../state/workspace";
-import { Button, Field, ListItem, Separator } from "../index";
+import { Button, Field, ListItem, Separator } from "../../ui/index";
 
 export function Profile() {
   const name = signal(data().profile);

@@ -7,8 +7,8 @@ import { draft, edit } from "../../state/drafts";
 import { thread } from "../../state/sessions";
 import { ask, recover, loadHistory } from "../../chat/turn";
 import { dotTemplates } from "../../chat/dot";
-import { maxWidth, row, shadows } from "../shared/controls";
-import { Button, Icon, IconButton, Input } from "../index";
+import { maxWidth, row, shadows } from "../../ui/controls";
+import { Button, Icon, IconButton, Input } from "../../ui/index";
 import { focusDraft } from "./Composer";
 import { ChatMessage, LiveReply } from "./ChatMessage";
 

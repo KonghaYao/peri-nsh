@@ -85,7 +85,7 @@ MCP 管理不包含 Registry 源编辑、OAuth/凭据管理、执行/修复、�
 
 ## 代码组织
 
-NSH 从根目录的 [App.tsx](App.tsx) 挂载窗口。[Workbench](src/ui/shell/Workbench.tsx) 组合各区域、绑定快捷键，并在启动时观察应用生命周期与自动连接。
+NSH 从根目录的 [App.tsx](App.tsx) 挂载窗口。[Workbench](src/screens/shell/Workbench.tsx) 组合各区域、绑定快捷键，并在启动时观察应用生命周期与自动连接。
 
 | 修改内容 | 代码位置 |
 | --- | --- |
@@ -95,12 +95,12 @@ NSH 从根目录的 [App.tsx](App.tsx) 挂载窗口。[Workbench](src/ui/shell/W
 | 工作区切换与保存时序、会话列表、草稿、实时回复、窗口与连接状态 | [src/state/](src/state/) |
 | 快照校验、旧 localStorage/桌面快照一次性导入、导出文件 | [src/storage/](src/storage/) |
 | 本地服务请求、剪贴板与外部链接 | [src/client/](src/client/) |
-| 视图与交互 | [src/ui/](src/ui/) 按 shell、chat、sidebar、workspace、connection 分组。通用控件在 [shared/](src/ui/shared/) |
+| 视图与交互 | [src/screens/](src/screens/) 按 shell、chat、sidebar、workspace、connection 分组；通用控件与样式基础在 [src/ui/](src/ui/) |
 | Mini 生命周期、HTTP 路由与 Managed Agents 协议 | [bridge/](bridge/README.md) |
 | 界面与服务共用的输入大小校验 | [shared/input-size.mjs](shared/input-size.mjs) |
 | 界面与服务共用的 workspace 校验与白名单清理 | [shared/workspace.mjs](shared/workspace.mjs) |
 
-界面调用业务模块并读取状态。业务模块不导入视图。例如打开会话时，[navigation.ts](src/chat/navigation.ts) 选择会话，[turn.ts](src/chat/turn.ts) 将恢复回合的回调传给 [history.ts](src/chat/history.ts)。历史模块负责合并请求、校验归属并更新尾页。[historyWindow.ts](src/ui/chat/historyWindow.ts) 只管理当前阅读窗口。
+界面调用业务模块并读取状态。业务模块不导入视图。例如打开会话时，[navigation.ts](src/chat/navigation.ts) 选择会话，[turn.ts](src/chat/turn.ts) 将恢复回合的回调传给 [history.ts](src/chat/history.ts)。历史模块负责合并请求、校验归属并更新尾页。[historyWindow.ts](src/screens/chat/historyWindow.ts) 只管理当前阅读窗口。
 
 客户端通过回环 HTTP 调用 Node 服务。`src/` 与 `bridge/` 互不导入。跨运行时共用的纯函数放在根目录 `shared/`，避免引入 NSH 或 Node 专用依赖。
 

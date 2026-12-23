@@ -4,8 +4,8 @@ import { browse, copy } from "../../client/system";
 import { ask, recover } from "../../chat/turn";
 import { fail, panel, phone } from "../../state/shell";
 import { livePlan, liveStartedAt, liveThought, liveTools, liveUsage, status, streaming } from "../../state/live";
-import { hover, row } from "../shared/controls";
-import { Button, Icon, IconButton, RichText } from "../index";
+import { hover, row } from "../../ui/controls";
+import { Button, Icon, IconButton, RichText } from "../../ui/index";
 import { PlanRows, ToolCard } from "./ToolCard";
 import { focusDraft } from "./Composer";
 

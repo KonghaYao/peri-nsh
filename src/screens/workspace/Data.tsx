@@ -3,8 +3,8 @@ import { close, show } from "../../state/shell";
 import { data, flush, ready, storageError, unreadable } from "../../state/workspace";
 import { exportText } from "../../storage/export";
 import { autoConnect, web } from "../../client/api";
-import { Explain } from "../shared/form";
-import { Button, ListItem, Separator } from "../index";
+import { Explain } from "../../ui/form";
+import { Button, ListItem, Separator } from "../../ui/index";
 
 export function LocalData() {
   const status = signal("");

@@ -3,8 +3,8 @@ import { activeThread, busy, current, data, navigate, project } from "../../stat
 import { adding, drawer, fail, panel, phone, show, tell } from "../../state/shell";
 import { attached, draft, draftKey, edit, model, queued, sourceGroup, toggleDraftSource } from "../../state/drafts";
 import { thread } from "../../state/sessions";
-import { hover, row, shadows } from "../shared/controls";
-import { Button, Icon, IconButton, type Glyph } from "../index";
+import { hover, row, shadows } from "../../ui/controls";
+import { Button, Icon, IconButton, type Glyph } from "../../ui/index";
 import {
   ask,
   send,

@@ -16,8 +16,8 @@ import {
   centered,
   hover,
   row,
-} from "../shared/controls";
-import { Button, Icon, IconButton, type Glyph, type IconTone } from "../index";
+} from "../../ui/controls";
+import { Button, Icon, IconButton, type Glyph, type IconTone } from "../../ui/index";
 import { SidebarTree } from "./SidebarTree";
 import { SidebarResize } from "./SidebarResize";
 import { railWidth } from "./sidebarOrder";

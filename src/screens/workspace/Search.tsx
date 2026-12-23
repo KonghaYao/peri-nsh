@@ -5,8 +5,8 @@ import { show, sourceId } from "../../state/shell";
 import { recents, threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { searchBodies, type SearchFailure } from "../../chat/transcript";
-import { Explain, Section } from "../shared/form";
-import { Empty, Field, ListItem } from "../index";
+import { Explain, Section } from "../../ui/form";
+import { Empty, Field, ListItem } from "../../ui/index";
 
 export function Search() {
   const query = signal("");

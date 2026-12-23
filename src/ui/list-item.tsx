@@ -1,7 +1,7 @@
 import { Text, View, token } from "nsh";
 import { BaseButton } from "./base";
 import { Icon, type Glyph } from "./icon";
-import { hover, row } from "./shared/controls";
+import { hover, row } from "./controls";
 
 export interface ListItemProps {
   label: string;

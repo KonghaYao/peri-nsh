@@ -5,8 +5,8 @@ import { openThread } from "../../chat/navigation";
 import { refreshSessions } from "../../chat/history";
 import { forgetThread, updateThread } from "../../workspace/projects";
 import { guarded } from "../../client/api";
-import { Explain, Section } from "../shared/form";
-import { Button, Empty, ListItem, Separator } from "../index";
+import { Explain, Section } from "../../ui/form";
+import { Button, Empty, ListItem, Separator } from "../../ui/index";
 
 export function ThreadPanel() {
   const t = thread()!;

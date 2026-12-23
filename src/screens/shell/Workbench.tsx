@@ -3,8 +3,8 @@ import { observe, activeThread, collapsed, current, ready, storageError } from "
 import { compact, drawer, panel, show, close, toast } from "../../state/shell";
 import { threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
-import { row, fill, maxWidth } from "../shared/controls";
-import { Button, IconButton } from "../index";
+import { row, fill, maxWidth } from "../../ui/controls";
+import { Button, IconButton } from "../../ui/index";
 import { Sidebar, Topbar, shortcut, dismissSidebarDrag } from "../sidebar/Sidebar";
 import { Project } from "../workspace/Project";
 import { dismissComposerMenu } from "../chat/Composer";

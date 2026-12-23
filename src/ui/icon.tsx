@@ -1,5 +1,5 @@
 import { Canvas, Path2D, token } from "nsh";
-import { glyphs } from "./shared/glyphs";
+import { glyphs } from "./glyphs";
 
 export type Glyph = keyof typeof glyphs;
 const toneTokens = {

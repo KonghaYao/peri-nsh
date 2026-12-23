@@ -2,8 +2,8 @@ import { signal, View } from "nsh";
 import { data, navigate, project } from "../../state/workspace";
 import { panel, show } from "../../state/shell";
 import { discardProject, saveProject } from "../../workspace/projects";
-import { Explain } from "../shared/form";
-import { Button, Field, ListItem, Separator } from "../index";
+import { Explain } from "../../ui/form";
+import { Button, Field, ListItem, Separator } from "../../ui/index";
 
 export function ProjectForm() {
   const isNew = panel() === "project";

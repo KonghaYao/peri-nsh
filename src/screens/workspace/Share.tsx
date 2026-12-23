@@ -5,9 +5,9 @@ import { fail } from "../../state/shell";
 import { thread } from "../../state/sessions";
 import { shared } from "../../chat/transcript";
 import { copy } from "../../client/system";
-import { row } from "../shared/controls";
-import { Explain } from "../shared/form";
-import { Button, IconButton, ListItem } from "../index";
+import { row } from "../../ui/controls";
+import { Explain } from "../../ui/form";
+import { Button, IconButton, ListItem } from "../../ui/index";
 
 // Bound layout work in the dialog. Copy, download and system sharing always
 // receive the entire snapshot, including the parts outside the current page.
