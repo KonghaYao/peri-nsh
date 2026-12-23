@@ -5,8 +5,8 @@ import { show, sourceId } from "../../state/shell";
 import { recents, threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { searchBodies, type SearchFailure } from "../../chat/transcript";
-import { Explain, Field, Section } from "../shared/form";
-import { Empty, ListItem } from "../index";
+import { Explain, Section } from "../shared/form";
+import { Empty, Field, ListItem } from "../index";
 
 export function Search() {
   const query = signal("");
@@ -85,7 +85,7 @@ export function Search() {
         label="搜索内容"
         autoFocus
         value={query()}
-        set={changeQuery}
+        onChange={changeQuery}
         placeholder="聊天标题、本次打开过的聊天正文、项目和来源"
       />
       <If when={hits().length}>

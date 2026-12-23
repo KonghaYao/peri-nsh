@@ -1,5 +1,4 @@
 import { List, Scroll, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
-import { Input } from "nsh/base";
 import type { Message } from "../../domain";
 import { historyWindow } from "./historyWindow";
 import { activeThread, current, dotActive, navigate, project } from "../../state/workspace";
@@ -9,7 +8,7 @@ import { thread } from "../../state/sessions";
 import { ask, recover, loadHistory } from "../../chat/turn";
 import { dotTemplates } from "../../chat/dot";
 import { maxWidth, row, shadows } from "../shared/controls";
-import { Button, Icon, IconButton } from "../index";
+import { Button, Icon, IconButton, Input } from "../index";
 import { focusDraft } from "./Composer";
 import { ChatMessage, LiveReply } from "./ChatMessage";
 
@@ -71,9 +70,9 @@ function Conversation() {
       <If when={searching()}>
         <View style={{ ...row, ...maxWidth, paddingLeft: 12, gap: 5, borderColor: token("border"), borderWidth: 1, borderRadius: 11, height: 42 }}>
           <Icon name="search" tone="muted" size={16} />
-          <Input accessibilityLabel="查找聊天内容" placeholder="查找消息和工具输出" value={query()}
-            ref={(ref) => { findField = ref; }} autoFocus style={{ flex: 1, fontSize: 14, color: token("foreground"), padding: 4 }}
-            onChange={(e) => view.change(e.value)}
+          <Input variant="inline" accessibilityLabel="查找聊天内容" placeholder="查找消息和工具输出" value={query()}
+            ref={(ref) => { findField = ref; }} autoFocus style={{ flex: 1 }}
+            onChange={view.change}
             onSubmit={() => move(1)} submitBehavior="submit" />
           <Text style={{ color: token("muted-foreground"), fontSize: 12 }}>
             {pending() === "search" ? "查找中…" : query().trim() && !view.error() ? total() ? (hit() + 1) + " / " + total() : "无结果" : ""}

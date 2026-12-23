@@ -1,8 +1,7 @@
 import { signal, View } from "nsh";
 import { close, show } from "../../state/shell";
 import { data, change, flush } from "../../state/workspace";
-import { Field } from "../shared/form";
-import { Button, ListItem, Separator } from "../index";
+import { Button, Field, ListItem, Separator } from "../index";
 
 export function Profile() {
   const name = signal(data().profile);
@@ -15,7 +14,7 @@ export function Profile() {
   };
   return (
     <View>
-      <Field label="本地显示名" value={name()} set={name.set} submit={submit} />
+      <Field label="本地显示名" value={name()} onChange={name.set} onSubmit={submit} />
       <Button variant="primary" label="保存" onPress={submit} style={{ marginHorizontal: 8, marginTop: 10 }} />
       <Separator />
       <ListItem label="连接管理" onPress={() => show("connect")} icon="plug" />

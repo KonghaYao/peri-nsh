@@ -24,8 +24,8 @@ import {
 import { instance } from "../../state/connection";
 import { visit } from "../../state/shell";
 import { hover, row } from "../shared/controls";
-import { Explain, Field } from "../shared/form";
-import { Button, Empty, ListItem, Separator } from "../index";
+import { Explain } from "../shared/form";
+import { Button, Empty, Field, ListItem, Separator } from "../index";
 import { mcpLocalNameProblem } from "../../../shared/mcp-name.mjs";
 import {
   MCP_CURSOR_MAX, MCP_DESCRIPTION_MAX, MCP_ERROR_MAX, MCP_LOCAL_NAME_MAX, MCP_NAME_MAX,
@@ -1308,7 +1308,7 @@ export function Mcp() {
                               <Field
                                 label="本机名称"
                                 value={installName()}
-                                set={(value) => { installName.set(value); installAttempted.set(false); }}
+                                onChange={(value) => { installName.set(value); installAttempted.set(false); }}
                                 placeholder={d().install.suggestedName ?? ""}
                               />
                               <Explain>
@@ -1388,9 +1388,9 @@ export function Mcp() {
                 <Field
                   label="搜索 Market"
                   value={marketQuery()}
-                  set={marketQuery.set}
+                  onChange={marketQuery.set}
                   placeholder="搜索服务名或关键词"
-                  submit={submitMarketSearch}
+                  onSubmit={submitMarketSearch}
                 />
                 <View style={{ ...row, gap: 8, paddingHorizontal: 8, paddingBottom: 4, flexWrap: "wrap" }}>
                   <Button

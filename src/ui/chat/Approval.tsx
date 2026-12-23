@@ -3,8 +3,8 @@ import { activeThread } from "../../state/workspace";
 import { close } from "../../state/shell";
 import { threads } from "../../state/sessions";
 import { ask, answer, answering, reply, confirmRecovery, type Question } from "../../chat/turn";
-import { Explain, Field, Section } from "../shared/form";
-import { Button, ListItem } from "../index";
+import { Explain, Section } from "../shared/form";
+import { Button, Field, ListItem } from "../index";
 
 export function Restore() {
   return (
@@ -62,7 +62,7 @@ function Choices(p: { request: Question }) {
               }}
             </Each>
             <If when={q().options.length} else={
-              <Field label={q().title} value={selected(q().id)[0] || ""} set={(text) => change(q().id, [text])} />
+              <Field label={q().title} value={selected(q().id)[0] || ""} onChange={(text) => change(q().id, [text])} />
             }>
               <If when={extra()[q().id] !== undefined} else={
                 <Button accessibilityLabel={"自行填写 " + q().title} label="自行填写" icon="pencil" iconSize={14} textSize={13}
@@ -70,7 +70,7 @@ function Choices(p: { request: Question }) {
                   onPress={() => write(q().id, "")} />
               }>
                 <Field label={"自定义回答 · " + q().title} autoFocus value={extra()[q().id] ?? ""}
-                  set={(text) => {
+                  onChange={(text) => {
                     if (!q().multiple && text.trim()) change(q().id, []);
                     write(q().id, text);
                   }} />

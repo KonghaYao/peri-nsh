@@ -3,8 +3,7 @@ import { autoConnect, connecting, connectError, web } from "../../client/api";
 import { phone, show } from "../../state/shell";
 import { unreadable, storageError } from "../../state/workspace";
 import { Brand, row } from "../shared/controls";
-import { Field } from "../shared/form";
-import { Button, ListItem } from "../index";
+import { Button, Field, ListItem } from "../index";
 
 export function Welcome() {
   const error = () => storageError() || connectError();
@@ -29,7 +28,7 @@ export function Welcome() {
         </If>
         <If when={web && (!connecting() || !!code())}>
           <Field label="本次配对码" masked autoFocus placeholder="从启动服务的终端复制"
-            value={code()} set={code.set} submit={submit} />
+            value={code()} onChange={code.set} onSubmit={submit} />
         </If>
         <Button variant="primary" label={web && error() ? "重试连接" : "连接 Peri"} disabled={connecting() || (web && !code().trim())}
           onPress={submit} style={{ marginHorizontal: 8, marginTop: 10 }} />

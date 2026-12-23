@@ -6,8 +6,8 @@ import { close, fail, show, tell } from "../../state/shell";
 import { cwd, miniMode, desktopAvailable, pairing, port } from "../../state/connection";
 import { model, setModel } from "../../state/drafts";
 import { browse } from "../../client/system";
-import { Explain, Field } from "../shared/form";
-import { Button, ListItem, Separator } from "../index";
+import { Explain } from "../shared/form";
+import { Button, Field, ListItem, Separator } from "../index";
 
 export function Connect() {
   const address = signal(port()),
@@ -19,14 +19,14 @@ export function Connect() {
         {cwd() ? "当前工作区 · " + cwd() : "连接后，可以继续这个工作区里的会话。"}
       </Explain>
       <If when={!web}>
-        <Field label="本机端口" value={address()} set={address.set} />
+        <Field label="本机端口" value={address()} onChange={address.set} />
       </If>
       <Field
         label={web ? "本次配对码" : "桌面配对码"}
         masked
         placeholder={web ? "仅在服务重启后需要填写" : "从启动服务的终端复制"}
         value={secret()}
-        set={secret.set}
+        onChange={secret.set}
       />
       <Explain>
         {miniMode() === "managed" ? "由客户端启动 Mini，退出启动器时一起关闭。" :
@@ -75,7 +75,7 @@ export function Models() {
       <If when={current()} else={
         <View>
           <Explain>仅用于即将创建的会话。留空使用 Mini 默认模型。可用的模型由服务端配置决定。</Explain>
-          <Field label="模型 ID" value={value()} set={value.set} placeholder="Mini 默认模型" submit={done} />
+          <Field label="模型 ID" value={value()} onChange={value.set} placeholder="Mini 默认模型" onSubmit={done} />
           <Button variant="primary" label="应用于新会话" onPress={done} disabled={busy()} style={{ marginHorizontal: 8, marginTop: 10 }} />
         </View>
       }>

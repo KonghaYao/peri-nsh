@@ -1,16 +1,14 @@
 import { Scroll, Text, View, signal, effect, computed, token } from "nsh";
-import { TextView } from "nsh/base";
 import type { Message, Usage } from "../../domain";
 import { browse, copy } from "../../client/system";
 import { ask, recover } from "../../chat/turn";
 import { fail, panel, phone } from "../../state/shell";
 import { livePlan, liveStartedAt, liveThought, liveTools, liveUsage, status, streaming } from "../../state/live";
 import { hover, row } from "../shared/controls";
-import { Button, Icon, IconButton } from "../index";
+import { Button, Icon, IconButton, RichText } from "../index";
 import { PlanRows, ToolCard } from "./ToolCard";
 import { focusDraft } from "./Composer";
 
-const mono = "Menlo, ui-monospace, monospace";
 const rich = (text: string) => /[\x60*_[\]#>|$~]|^(?:- |\d+[.)] )|https?:\/\//m.test(text);
 const body = { fontSize: 16, lineHeight: 27 };
 
@@ -22,36 +20,11 @@ function MessageBody(p: { text: string; live?: boolean; literal?: boolean }) {
         {markdown() ? "" : p.text}
         <If when={p.live}><Text style={{ color: token("primary") }}>▍</Text></If>
       </Text>
-      <TextView
+      <RichText
         style={{ display: markdown() ? "flex" : "none" }}
         markdown={markdown() ? p.text : ""}
-        selectable
-        links="report"
-        onLinkPress={(e) => void browse(e.url).catch(fail)}
-        codeBlockActions={[{ id: "copy", label: "复制代码" }]}
-        contextMenu={[
-          { id: "copy", label: "复制" },
-          { id: "openLink", label: "打开链接" },
-          { id: "copyLink", label: "复制链接" },
-        ]}
-        streamingCaret={p.live ? <Text style={{ color: token("primary") }}>▍</Text> : undefined}
-        styles={{
-          root: { ...body, color: token("foreground"), gap: 14 },
-          paragraph: { ...body, color: token("foreground") },
-          heading: { fontWeight: 600, color: token("foreground"), marginTop: 5 },
-          heading1: { fontSize: 24, lineHeight: 34 },
-          heading2: { fontSize: 21, lineHeight: 31 },
-          heading3: { fontSize: 18, lineHeight: 28 },
-          link: { color: token("link") },
-          blockquote: { borderLeftColor: token("input"), paddingLeft: 14, color: token("secondary-foreground") },
-          listMarker: { color: token("primary") },
-          tableHeaderCell: { backgroundColor: token("muted"), color: token("foreground"), fontWeight: 550 },
-          codeBlock: { borderRadius: 11, borderColor: token("border"), borderWidth: 1, backgroundColor: token("code-surface") },
-          codeBlockHeader: { color: token("muted-foreground"), fontSize: 12 },
-          codeBlockCode: { fontSize: 13, lineHeight: 21, fontFamily: mono },
-          code: { fontSize: 13.5, backgroundColor: token("muted"), fontFamily: mono },
-        }}
-        renderImage={(img) => <Text style={{ fontSize: 13, color: token("muted-foreground") }}>{img.alt || "远程图片已隐藏"}</Text>}
+        live={p.live}
+        onLinkPress={(url) => void browse(url).catch(fail)}
       />
     </View>
   );

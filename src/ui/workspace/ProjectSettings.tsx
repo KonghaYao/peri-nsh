@@ -2,8 +2,8 @@ import { signal, View } from "nsh";
 import { data, navigate, project } from "../../state/workspace";
 import { panel, show } from "../../state/shell";
 import { discardProject, saveProject } from "../../workspace/projects";
-import { Explain, Field } from "../shared/form";
-import { Button, ListItem, Separator } from "../index";
+import { Explain } from "../shared/form";
+import { Button, Field, ListItem, Separator } from "../index";
 
 export function ProjectForm() {
   const isNew = panel() === "project";
@@ -12,11 +12,11 @@ export function ProjectForm() {
   const submit = () => saveProject(name(), rules(), isNew);
   return (
     <View>
-      <Field label="项目名称" value={name()} set={name.set} placeholder="新项目" autoFocus submit={submit} />
+      <Field label="项目名称" value={name()} onChange={name.set} placeholder="新项目" autoFocus onSubmit={submit} />
       <Field
         label="项目说明"
         value={rules()}
-        set={rules.set}
+        onChange={rules.set}
         placeholder="在这个项目中，Peri 需要遵守哪些要求？"
         multiline
       />

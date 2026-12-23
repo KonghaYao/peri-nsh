@@ -5,9 +5,9 @@ import { data, project } from "../../state/workspace";
 import { draft, sourceGroup } from "../../state/drafts";
 import { addFiles, collectSource, removeSource, saveSource, selected, toggleSource } from "../../workspace/sources";
 import { browse, copy } from "../../client/system";
-import { Explain, Field } from "../shared/form";
+import { Explain } from "../shared/form";
 import { row } from "../shared/controls";
-import { Button, Empty, ListItem, Separator } from "../index";
+import { Button, Empty, Field, ListItem, Separator } from "../index";
 
 const kind = signal<Source["kind"]>("note");
 const attachNew = signal(true);
@@ -63,7 +63,7 @@ export function Note() {
         label="名称"
         autoFocus
         value={name()}
-        set={name.set}
+        onChange={name.set}
         placeholder={link ? "默认使用网址" : "例如，项目验收标准"}
       />
       <Field
@@ -71,8 +71,8 @@ export function Note() {
         placeholder={link ? "https://" : "在这里粘贴文字"}
         multiline={!link}
         value={content()}
-        set={content.set}
-        submit={submit}
+        onChange={content.set}
+        onSubmit={submit}
       />
       <If when={link}>
         <Explain>仅引用网址，不自动访问网页。</Explain>
@@ -106,7 +106,7 @@ export function Files() {
       <If when={manage}>
         <Explain>仅管理「{project()?.title}」中的资料。添加资料不会自动附到消息中。</Explain>
       </If>
-      <Field label="查找资料" placeholder="按名称搜索" value={q()} set={q.set} />
+      <Field label="查找资料" placeholder="按名称搜索" value={q()} onChange={q.set} />
       <If when={!collect}>
         <View style={{ ...row, marginHorizontal: 3, gap: 5 }}>
           <Button

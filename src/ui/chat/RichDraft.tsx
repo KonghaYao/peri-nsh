@@ -1,11 +1,10 @@
 import { signal, Text, View, type InputRef, token } from "nsh";
-import { Input } from "nsh/base";
 import { addFiles } from "../../workspace/sources";
 import { browse } from "../../client/system";
 import { draft } from "../../state/drafts";
 import { fail, phone, tell } from "../../state/shell";
 import { hover, row } from "../shared/controls";
-import { Icon } from "../index";
+import { Icon, Input } from "../index";
 
 // Keep one native editor mounted throughout composition and link preview.
 // Replacing it with a read-only paragraph on blur drops selection and undo.
@@ -32,25 +31,23 @@ export function RichDraft(p: {
   return (
     <View style={{ gap: 6, marginHorizontal: 10 }}>
       <Input
+        variant="editor"
         multiline
         value={draft().text}
         placeholder={phone() ? "发消息给 Peri" : "发消息给 Peri，输入 / 查看命令，@ 引用资料"}
         ref={(ref) => p.register(ref)}
         accessibilityLabel="消息"
-        style={{
-          height: height(), fontSize: 16, color: token("foreground"), lineHeight: 25, padding: 0,
-          textAlignVertical: "top", placeholderColor: token("muted-foreground"),
-        }}
+        style={{ height: height() }}
         pasteMaxSize={1048576}
         onPaste={(e) => {
           if (e.files.length) void addFiles(true, e.files).catch(fail);
           if (e.tooLarge.length) tell("单个附件最大 1 MiB");
         }}
-        onChange={(e) => p.change(e.value)}
+        onChange={p.change}
         onBlur={() => focus(false)}
         onFocus={() => focus(true)}
-        onCompositionChange={(e) => p.composing(e.composing)}
-        onContentSizeChange={({ size }) => h.set(size.height)}
+        onCompositionChange={p.composing}
+        onContentSizeChange={(size) => h.set(size.height)}
         submitBehavior="submit"
         onSubmit={() => p.submit()}
       />
