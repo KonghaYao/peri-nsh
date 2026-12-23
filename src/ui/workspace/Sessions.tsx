@@ -5,9 +5,8 @@ import { openThread } from "../../chat/navigation";
 import { refreshSessions } from "../../chat/history";
 import { forgetThread, updateThread } from "../../workspace/projects";
 import { guarded } from "../../client/api";
-import { Empty } from "../shared/controls";
-import { Action, Explain, Rule, Section } from "../shared/form";
-import { Button } from "../index";
+import { Explain, Section } from "../shared/form";
+import { Button, Empty, ListItem, Separator } from "../index";
 
 export function ThreadPanel() {
   const t = thread()!;
@@ -18,33 +17,33 @@ export function ThreadPanel() {
       <Section title="移动聊天" />
       <Each of={data().projects}>
         {(p) => (
-          <Action
+          <ListItem
             icon="folder"
             label={p().title}
             selected={t.project === p().id}
-            on={() => {
+            onPress={() => {
               if (updateThread(t, { project: p().id })) openThread(t.id);
             }}
           />
         )}
       </Each>
-      <Rule />
-      <Action
+      <Separator />
+      <ListItem
         label="归档聊天"
         icon="archive"
-        on={() => {
+        onPress={() => {
           if (updateThread(t, { archived: true })) navigate(t.project);
         }}
       />
       <If
         when={removing()}
-        else={<Action label="移除本地归属" danger icon="x" on={() => removing.set(true)} />}
+        else={<ListItem label="移除本地归属" danger icon="x" onPress={() => removing.set(true)} />}
       >
         <Explain>
           将移除本机的「{t.title}」归属和它的未发送草稿。Peri 中的会话和消息会保留。
         </Explain>
         <Button variant="danger" label="确认移除本地归属" onPress={() => forgetThread(t.id)} style={{ marginHorizontal: 8, marginTop: 10 }} />
-        <Action label="保留归属" on={() => removing.set(false)} />
+        <ListItem label="保留归属" onPress={() => removing.set(false)} />
       </If>
     </View>
   );
@@ -58,11 +57,11 @@ export function Archive() {
       </If>
       <Each of={items()} key={(t) => t.id}>
         {(t) => (
-          <Action
+          <ListItem
             label={t().title}
             detail="恢复并打开"
             icon="rotate-ccw"
-            on={() => {
+            onPress={() => {
               const item = t();
               if (updateThread(item, { archived: false })) openThread(item.id);
             }}
@@ -97,31 +96,31 @@ export function History() {
   const sessions = () => threads().filter((t) => !t.dot);
   return (
     <View>
-      <Action
+      <ListItem
         label="刷新 Peri 会话"
         detail="仅显示已归属项目的 Peri 会话；打开后按需读取历史，不写入本地。"
         icon="refresh-cw"
         disabled={busy()}
-        on={sync}
+        onPress={sync}
       />
-      <Rule />
+      <Separator />
       <Each of={sessions()} key={(t) => t.sessionId}>
         {(t) => (
-          <Action
+          <ListItem
             label={t().title?.trim() || "未命名会话"}
             detail={historyDetail(t())}
             icon="square-pen"
             disabled={busy()}
-            on={() => openThread(t().sessionId)}
+            onPress={() => openThread(t().sessionId)}
           />
         )}
       </Each>
       <If when={cursor()}>
-        <Action
+        <ListItem
           label="加载下一页"
           icon="chevron-down"
           disabled={busy()}
-          on={() => void guarded(() => refreshSessions(true))}
+          onPress={() => void guarded(() => refreshSessions(true))}
         />
       </If>
       <If when={!busy() && !sessions().length}>

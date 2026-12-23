@@ -2,8 +2,8 @@ import { signal, View } from "nsh";
 import { data, navigate, project } from "../../state/workspace";
 import { panel, show } from "../../state/shell";
 import { discardProject, saveProject } from "../../workspace/projects";
-import { Action, Explain, Field, Rule } from "../shared/form";
-import { Button } from "../index";
+import { Explain, Field } from "../shared/form";
+import { Button, ListItem, Separator } from "../index";
 
 export function ProjectForm() {
   const isNew = panel() === "project";
@@ -28,12 +28,12 @@ export function ProjectForm() {
 export function ProjectMenu() {
   return (
     <View>
-      <Action label="在项目中新建聊天" icon="square-pen" on={() => navigate(data().project)} />
-      <Action label="项目设置" icon="settings-2" detail="编辑名称和项目说明" on={() => show("settings")} />
-      <Action label="管理项目来源" icon="files" on={() => show("manage")} />
-      <Action label="分享项目摘要" icon="upload" on={() => show("share")} />
-      <Rule />
-      <Action label="移除项目" icon="x" danger on={() => show("delete")} />
+      <ListItem label="在项目中新建聊天" icon="square-pen" onPress={() => navigate(data().project)} />
+      <ListItem label="项目设置" icon="settings-2" detail="编辑名称和项目说明" onPress={() => show("settings")} />
+      <ListItem label="管理项目来源" icon="files" onPress={() => show("manage")} />
+      <ListItem label="分享项目摘要" icon="upload" onPress={() => show("share")} />
+      <Separator />
+      <ListItem label="移除项目" icon="x" danger onPress={() => show("delete")} />
     </View>
   );
 }

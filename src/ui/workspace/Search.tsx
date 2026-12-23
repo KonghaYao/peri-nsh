@@ -5,8 +5,8 @@ import { show, sourceId } from "../../state/shell";
 import { recents, threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { searchBodies, type SearchFailure } from "../../chat/transcript";
-import { Empty } from "../shared/controls";
-import { Action, Explain, Field, Section } from "../shared/form";
+import { Explain, Field, Section } from "../shared/form";
+import { Empty, ListItem } from "../index";
 
 export function Search() {
   const query = signal("");
@@ -92,16 +92,16 @@ export function Search() {
         <Section title="聊天" />
         <Each of={hits().slice(0, take())} key={(t) => t.id}>
           {(t) => (
-            <Action
+            <ListItem
               icon="square-pen"
               label={t().title}
               detail={bodies().has(t().id) ? "聊天正文中有匹配" : preview(t()).slice(0, 90)}
-              on={() => openThread(t().id, bodies().has(t().id) ? query().trim() : undefined)}
+              onPress={() => openThread(t().id, bodies().has(t().id) ? query().trim() : undefined)}
             />
           )}
         </Each>
         <If when={hits().length > take()}>
-          <Action label="显示更多" icon="chevron-down" on={() => take.update((v) => v + 24)} />
+          <ListItem label="显示更多" icon="chevron-down" onPress={() => take.update((v) => v + 24)} />
         </If>
       </If>
       <If when={pending()}>
@@ -111,13 +111,13 @@ export function Search() {
         <Explain>关键词过长。搜索聊天正文时请缩短到 4096 个字符以内。</Explain>
       </If>
       <If when={!pending() && failed().length}>
-        <Action label="重试搜索" detail={failureDetail()} icon="search" on={() => void scan(true)} />
+        <ListItem label="重试搜索" detail={failureDetail()} icon="search" onPress={() => void scan(true)} />
       </If>
       <If when={!pending() && more()}>
-        <Action label="继续搜索聊天正文" icon="chevron-down" on={() => void scan()} />
+        <ListItem label="继续搜索聊天正文" icon="chevron-down" onPress={() => void scan()} />
       </If>
       <If when={!pending() && !more() && unopened().length}>
-        <Action label="搜索未打开的聊天正文" icon="search" on={() => {
+        <ListItem label="搜索未打开的聊天正文" icon="search" onPress={() => {
           queued = unopened();
           unopened.set([]);
           void scan();
@@ -126,17 +126,17 @@ export function Search() {
       <If when={groups().length}>
         <Section title="项目" />
         <Each of={groups()} key={(p) => p.id}>
-          {(p) => <Action icon="folder" label={p().title} on={() => navigate(p().id)} />}
+          {(p) => <ListItem icon="folder" label={p().title} onPress={() => navigate(p().id)} />}
         </Each>
       </If>
       <If when={docs().length}>
         <Section title="来源" />
         <Each of={docs()} key={(s) => s.id}>
           {(s) => (
-            <Action
+            <ListItem
               icon="file-text"
               label={s().title}
-              on={() => {
+              onPress={() => {
                 sourceId.set(s().id);
                 show("source");
               }}

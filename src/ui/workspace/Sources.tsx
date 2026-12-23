@@ -5,9 +5,9 @@ import { data, project } from "../../state/workspace";
 import { draft, sourceGroup } from "../../state/drafts";
 import { addFiles, collectSource, removeSource, saveSource, selected, toggleSource } from "../../workspace/sources";
 import { browse, copy } from "../../client/system";
-import { Action, Explain, Field, Rule } from "../shared/form";
-import { Empty, row } from "../shared/controls";
-import { Button } from "../index";
+import { Explain, Field } from "../shared/form";
+import { row } from "../shared/controls";
+import { Button, Empty, ListItem, Separator } from "../index";
 
 const kind = signal<Source["kind"]>("note");
 const attachNew = signal(true);
@@ -24,16 +24,16 @@ export function Add() {
   const attach = addToDraft;
   return (
     <View>
-      <Action
+      <ListItem
         label="上传文本文件"
         detail="UTF-8 文本或代码"
         icon="paperclip"
-        on={() => void addFiles(attach()).catch(fail)}
+        onPress={() => void addFiles(attach()).catch(fail)}
       />
-      <Action label="添加链接" icon="globe" on={() => startNote(true, attach())} />
-      <Action label="粘贴文字" icon="text-quote" on={() => startNote(false, attach())} />
-      <Rule />
-      <Action label="从资料空间选择" icon="files" on={() => show(attach() ? "files" : "collect")} />
+      <ListItem label="添加链接" icon="globe" onPress={() => startNote(true, attach())} />
+      <ListItem label="粘贴文字" icon="text-quote" onPress={() => startNote(false, attach())} />
+      <Separator />
+      <ListItem label="从资料空间选择" icon="files" onPress={() => show(attach() ? "files" : "collect")} />
       <Explain>
         {attach() ? "文件保存在本机，选中的内容会随消息一起发送。" : "添加到项目的资料不会自动附到消息中。"}
       </Explain>
@@ -132,24 +132,24 @@ export function Files() {
           />
         </View>
         <If when={manage}>
-          <Action label="从资料空间选择" icon="files" on={() => show("collect")} />
+          <ListItem label="从资料空间选择" icon="files" onPress={() => show("collect")} />
         </If>
         <If when={all}>
           <Explain>新资料将保存到「{location(sourceGroup())}」。</Explain>
         </If>
         <Explain>{limits}</Explain>
       </If>
-      <Rule />
+      <Separator />
       <Each of={items()} key={(s) => s.id}>
         {(s) => (
-          <Action
+          <ListItem
             label={s().title}
             detail={
               all || collect ? location(s().project) : s().body.slice(0, 90)
             }
             icon={s().kind === "link" ? "globe" : "file-text"}
             selected={pick && draft().sources.includes(s().id)}
-            on={() => {
+            onPress={() => {
               if (collect) collectSource(s());
               else if (pick) toggleSource(s());
               else {
@@ -188,12 +188,12 @@ export function SourceView() {
       <Text style={{ margin: 10, color: token("secondary-foreground"), fontSize: 14, lineHeight: 24, userSelect: "text" }}>
         {s.body.slice(0, 5000) + (s.body.length > 5000 ? "\n… 仅预览前 5000 字" : "")}
       </Text>
-      <Rule />
+      <Separator />
       <If when={s.project === sourceGroup()}>
-        <Action
+        <ListItem
           icon="paperclip"
           label={used() ? "从消息中取消引用" : "在当前消息中引用"}
-          on={() => {
+          onPress={() => {
             if (toggleSource(s)) {
               close();
               tab.set("chats");
@@ -202,14 +202,14 @@ export function SourceView() {
         />
       </If>
       <If when={s.kind === "link"}>
-        <Action icon="external-link" label="打开网址" on={() => void browse(s.body).catch(fail)} />
+        <ListItem icon="external-link" label="打开网址" onPress={() => void browse(s.body).catch(fail)} />
       </If>
-      <Action icon="copy" label="复制全文" on={() => void copy(s.body).catch(fail)} />
+      <ListItem icon="copy" label="复制全文" onPress={() => void copy(s.body).catch(fail)} />
       <If when={s.kind === "note" || s.kind === "link"}>
-        <Action
+        <ListItem
           label="编辑来源"
           icon="pencil"
-          on={() => {
+          onPress={() => {
             kind.set(s.kind);
             attachNew.set(false);
             show("note");
@@ -219,11 +219,11 @@ export function SourceView() {
       <If when={confirm()}>
         <Explain>删除后，所有草稿都将取消引用这份资料。已发送的消息不受影响。</Explain>
       </If>
-      <Action
+      <ListItem
         icon="x"
         label={confirm() ? "确认删除这份本地资料" : "删除来源"}
         danger
-        on={() => (confirm() ? removeSource(s.id) : confirm.set(true))}
+        onPress={() => (confirm() ? removeSource(s.id) : confirm.set(true))}
       />
     </View>
   );

@@ -3,8 +3,8 @@ import { autoConnect, connecting, connectError, web } from "../../client/api";
 import { phone, show } from "../../state/shell";
 import { unreadable, storageError } from "../../state/workspace";
 import { Brand, row } from "../shared/controls";
-import { Action, Field } from "../shared/form";
-import { Button } from "../index";
+import { Field } from "../shared/form";
+import { Button, ListItem } from "../index";
 
 export function Welcome() {
   const error = () => storageError() || connectError();
@@ -34,7 +34,7 @@ export function Welcome() {
         <Button variant="primary" label={web && error() ? "重试连接" : "连接 Peri"} disabled={connecting() || (web && !code().trim())}
           onPress={submit} style={{ marginHorizontal: 8, marginTop: 10 }} />
         <If when={storageError() || unreadable() !== null}>
-          <Action label="检查本地数据" icon="files" on={() => show("storage")} />
+          <ListItem label="检查本地数据" icon="files" onPress={() => show("storage")} />
         </If>
       </View>
     </View>

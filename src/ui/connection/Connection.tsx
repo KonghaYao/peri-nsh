@@ -6,8 +6,8 @@ import { close, fail, show, tell } from "../../state/shell";
 import { cwd, miniMode, desktopAvailable, pairing, port } from "../../state/connection";
 import { model, setModel } from "../../state/drafts";
 import { browse } from "../../client/system";
-import { Action, Explain, Field, Rule } from "../shared/form";
-import { Button } from "../index";
+import { Explain, Field } from "../shared/form";
+import { Button, ListItem, Separator } from "../index";
 
 export function Connect() {
   const address = signal(port()),
@@ -40,22 +40,22 @@ export function Connect() {
         disabled={busy() || !!activeThread()}
         style={{ marginHorizontal: 8, marginTop: 10 }}
       />
-      <Action label="Peri 会话" icon="clock-3" on={() => show("history")} />
+      <ListItem label="Peri 会话" icon="clock-3" onPress={() => show("history")} />
       <If when={pending()}>
         <Explain>{pending()}</Explain>
       </If>
       <If when={unreadable() !== null}>
-        <Action
+        <ListItem
           label="导出未读取的记录"
           icon="download"
-          on={() =>
+          onPress={() =>
             void exportText(unreadable() || "", "json")
               .then(tell)
               .catch(fail)
           }
         />
       </If>
-      <Rule />
+      <Separator />
       <Explain>
         会话在 Mini 的独立目录执行工具。项目目录用于区分工作区，文件需要主动添加。请只在信任的设备上使用。
       </Explain>
@@ -103,7 +103,7 @@ export function Desktop() {
         else={
           <View>
             <Explain>当前已在 Peri 桌面应用中。</Explain>
-            <Action icon="globe" label="打开网页版" on={() => void browse(origin() + "/").catch(fail)} />
+            <ListItem icon="globe" label="打开网页版" onPress={() => void browse(origin() + "/").catch(fail)} />
           </View>
         }
       >

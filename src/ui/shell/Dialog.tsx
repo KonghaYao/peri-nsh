@@ -3,8 +3,8 @@ import { Scroll, Text, View, windowSize, token } from "nsh";
 import { toast, close, panel, phone, type Sheet } from "../../state/shell";
 import { ask, answer, reply } from "../../chat/turn";
 import { row, shadows } from "../shared/controls";
-import { IconButton } from "../index";
-import { Explain, Rule } from "../shared/form";
+import { IconButton, Separator } from "../index";
+import { Explain } from "../shared/form";
 import { Add, Files, Note, SourceView } from "../workspace/Sources";
 import { Dialog as Modal } from "nsh/base";
 import { Restore, Approval } from "../chat/Approval";
@@ -22,11 +22,11 @@ function Help() {
       <Explain>Ctrl / ⌘ + K　搜索聊天和资料</Explain>
       <Explain>Ctrl / ⌘ + F　在当前聊天内查找</Explain>
       <Explain>Ctrl / ⌘ + Shift + O　新建会话</Explain>
-      <Rule />
+      <Separator />
       <Explain>输入 / 选择命令，输入 @ 引用来源。</Explain>
       <Explain>Enter 发送，Shift + Enter 换行。</Explain>
       <Explain>Esc 关闭最上层菜单或停止当前生成。关闭授权窗口会拒绝请求。</Explain>
-      <Rule />
+      <Separator />
       <Explain>拖动侧栏里的项目或聊天可重新排序。只有选中的来源会随消息发送。</Explain>
     </View>
   );

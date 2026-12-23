@@ -23,9 +23,9 @@ import {
 } from "../../client/api";
 import { instance } from "../../state/connection";
 import { visit } from "../../state/shell";
-import { Empty, hover, row } from "../shared/controls";
-import { Action, Explain, Field, Rule } from "../shared/form";
-import { Button } from "../index";
+import { hover, row } from "../shared/controls";
+import { Explain, Field } from "../shared/form";
+import { Button, Empty, ListItem, Separator } from "../index";
 import { mcpLocalNameProblem } from "../../../shared/mcp-name.mjs";
 import {
   MCP_CURSOR_MAX, MCP_DESCRIPTION_MAX, MCP_ERROR_MAX, MCP_LOCAL_NAME_MAX, MCP_NAME_MAX,
@@ -1182,11 +1182,11 @@ export function Mcp() {
                                 onPress={confirmUpdateNow}
                                 style={{ marginHorizontal: 8, marginTop: 10 }}
                               />
-                              <Action
+                              <ListItem
                                 label="取消更新"
                                 icon="x"
                                 disabled={writeState()?.kind === "pending"}
-                                on={() => updateTarget.set(null)}
+                                onPress={() => updateTarget.set(null)}
                               />
                             </View>
                           </If>
@@ -1223,11 +1223,11 @@ export function Mcp() {
                               onPress={confirmUninstallNow}
                               style={{ marginHorizontal: 8, marginTop: 10 }}
                             />
-                            <Action
+                            <ListItem
                               label="取消卸载"
                               icon="x"
                               disabled={writeState()?.kind === "pending"}
-                              on={() => uninstallTarget.set(null)}
+                              onPress={() => uninstallTarget.set(null)}
                             />
                           </View>
                         </If>
@@ -1237,7 +1237,7 @@ export function Mcp() {
                 </View>
               )}
             </If>
-            <Rule />
+            <Separator />
             <View style={{ paddingLeft: 12, paddingRight: 8, marginTop: 12, gap: 4 }}>
               <Text style={{ fontSize: 12, fontWeight: 500, color: token("muted-foreground") }}>当前会话</Text>
               <Explain>
@@ -1279,7 +1279,7 @@ export function Mcp() {
                       <If when={installedLabelFor(d().source, d().name, globalData()?.servers ?? [])}>
                         {(label) => <Info label="安装状态" value={label()} />}
                       </If>
-                      <Rule />
+                      <Separator />
                       <Info label="可安装" value={d().install.allowed ? "是（可安装）" : "否（不可安装）"} />
                       <If when={d().install.reason}>
                         <Info label="原因" value={d().install.reason || ""} />
@@ -1360,11 +1360,11 @@ export function Mcp() {
                                 onPress={performInstall}
                                 style={{ marginHorizontal: 8, marginTop: 10 }}
                               />
-                              <Action
+                              <ListItem
                                 label="取消安装"
                                 icon="x"
                                 disabled={writeState()?.kind === "pending"}
-                                on={() => confirmInstall.set(false)}
+                                onPress={() => confirmInstall.set(false)}
                               />
                             </View>
                           </If>

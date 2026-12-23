@@ -1,4 +1,5 @@
 import { Overlay, Scroll, Text, View, windowSize, type ViewRef, token } from "nsh";
+import { Button as BaseButton } from "nsh/base";
 import { allProjects } from "../../state/workspace";
 import { sidebarThreads } from "../../state/sessions";
 import { hover, row, shadows } from "../shared/controls";
@@ -12,19 +13,19 @@ export function adjacent(item: SidebarRow, direction: -1 | 1): Insertion | undef
   return { project: item.project, before: siblings[direction < 0 ? i - 1 : i + 2]?.id };
 }
 
-function Action(p: { title: string; icon: Glyph; click: () => void; disabled?: boolean }) {
+function MenuRow(p: { title: string; icon: Glyph; onPress: () => void; disabled?: boolean }) {
   return (
-    <View
+    <BaseButton
       role="menuitem"
       accessibilityLabel={p.title}
       disabled={p.disabled}
-      onPress={p.click}
+      onPress={p.onPress}
       class={p.disabled ? "" : hover}
       style={{ ...row, borderRadius: 7, height: 38, gap: 9, paddingHorizontal: 9, opacity: p.disabled ? 0.4 : 1 }}
     >
       <Icon name={p.icon} size={15} tone="secondary" />
       <Text style={{ fontSize: 14, flex: 1, numberOfLines: 1, color: token("foreground") }}>{p.title}</Text>
-    </View>
+    </BaseButton>
   );
 }
 
@@ -54,8 +55,8 @@ export function SidebarMenu(p: {
         backgroundColor: token("popover"), boxShadow: shadows.menu(),
       }}
     >
-      <Action title="上移" icon="arrow-up" disabled={!adjacent(p.item, -1)} click={() => shift(-1)} />
-      <Action title="下移" icon="arrow-down" disabled={!adjacent(p.item, 1)} click={() => shift(1)} />
+      <MenuRow title="上移" icon="arrow-up" disabled={!adjacent(p.item, -1)} onPress={() => shift(-1)} />
+      <MenuRow title="下移" icon="arrow-down" disabled={!adjacent(p.item, 1)} onPress={() => shift(1)} />
       <If when={p.item.kind === "thread" && allProjects().length > 1}>
         <View style={{ marginHorizontal: 8, marginTop: 5, paddingTop: 10, borderTopWidth: 1, borderColor: token("border") }}>
           <Text style={{ color: token("muted-foreground"), fontSize: 12, marginBottom: 4 }}>移到项目</Text>
@@ -63,10 +64,10 @@ export function SidebarMenu(p: {
         <Scroll style={{ maxHeight: Math.min(204, windowSize().height * 0.34) }}>
           <Each of={allProjects().filter((project) => project.id !== p.item.project)} key={(v) => v.id}>
             {(v) => (
-              <Action
+              <MenuRow
                 title={v().title}
                 icon="folder-input"
-                click={() => p.move({ project: v().id })}
+                onPress={() => p.move({ project: v().id })}
               />
             )}
           </Each>

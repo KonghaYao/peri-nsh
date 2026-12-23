@@ -1,8 +1,8 @@
 import { signal, View } from "nsh";
 import { close, show } from "../../state/shell";
 import { data, change, flush } from "../../state/workspace";
-import { Action, Field, Rule } from "../shared/form";
-import { Button } from "../index";
+import { Field } from "../shared/form";
+import { Button, ListItem, Separator } from "../index";
 
 export function Profile() {
   const name = signal(data().profile);
@@ -17,26 +17,26 @@ export function Profile() {
     <View>
       <Field label="本地显示名" value={name()} set={name.set} submit={submit} />
       <Button variant="primary" label="保存" onPress={submit} style={{ marginHorizontal: 8, marginTop: 10 }} />
-      <Rule />
-      <Action label="连接管理" on={() => show("connect")} icon="plug" />
-      <Action label="归档聊天" on={() => show("archive")} icon="archive" />
-      <Action label="本地数据" on={() => show("storage")} icon="files" />
-      <Action label="快捷键与帮助" on={() => show("help")} icon="book-open" />
+      <Separator />
+      <ListItem label="连接管理" onPress={() => show("connect")} icon="plug" />
+      <ListItem label="归档聊天" onPress={() => show("archive")} icon="archive" />
+      <ListItem label="本地数据" onPress={() => show("storage")} icon="files" />
+      <ListItem label="快捷键与帮助" onPress={() => show("help")} icon="book-open" />
     </View>
   );
 }
 export function More() {
   return (
     <View>
-      <Action label="新建项目" icon="folder-plus" on={() => show("project")} />
-      <Action label="搜索聊天" icon="search" on={() => show("search")} />
-      <Action label="Peri 会话" icon="clock-3" on={() => show("history")} />
-      <Action label="已归档" icon="archive" on={() => show("archive")} />
-      <Rule />
-      <Action label="MCP 管理" icon="plug" on={() => show("mcp")} />
-      <Action label="连接管理" icon="plug" on={() => show("connect")} />
-      <Action label="打开桌面应用" icon="monitor" on={() => show("desktop")} />
-      <Action label="快捷键与帮助" icon="book-open" on={() => show("help")} />
+      <ListItem label="新建项目" icon="folder-plus" onPress={() => show("project")} />
+      <ListItem label="搜索聊天" icon="search" onPress={() => show("search")} />
+      <ListItem label="Peri 会话" icon="clock-3" onPress={() => show("history")} />
+      <ListItem label="已归档" icon="archive" onPress={() => show("archive")} />
+      <Separator />
+      <ListItem label="MCP 管理" icon="plug" onPress={() => show("mcp")} />
+      <ListItem label="连接管理" icon="plug" onPress={() => show("connect")} />
+      <ListItem label="打开桌面应用" icon="monitor" onPress={() => show("desktop")} />
+      <ListItem label="快捷键与帮助" icon="book-open" onPress={() => show("help")} />
     </View>
   );
 }

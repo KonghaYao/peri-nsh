@@ -1,6 +1,4 @@
-import { Canvas, Path2D, Text, View, token, type ViewStyle } from "nsh";
-import { Button } from "../button";
-import { Icon, type Glyph } from "../icon";
+import { Canvas, Path2D, View, token, type ViewStyle } from "nsh";
 
 export const hover = "cursor-pointer hover:bg-accent-hover active:bg-accent-active focus-visible:bg-accent-focus";
 // Shadows share the scrim token's black base so their exact alpha values stay in one place.
@@ -34,24 +32,6 @@ export function Brand(p: { size?: number }) {
           c.fill(new Path2D("M14.5 23.8C14.5 20.3 16.1 18.5 19 18.5H22.8C22.6 21.8 20.9 23.8 17.6 23.8Z"));
         }}
       />
-    </View>
-  );
-}
-
-export function Empty(p: { icon: Glyph; title: string; detail: string; label?: string; click?: () => void }) {
-  return (
-    <View class="gap-3 items-center justify-center p-6" style={{ minHeight: 180 }}>
-      <Icon name={p.icon} tone="muted" size={30} stroke={1.45} />
-      <Text style={{ fontSize: 16, fontWeight: 500, color: token("foreground") }}>{p.title}</Text>
-      <Text style={{ fontSize: 13, lineHeight: 22, color: token("secondary-foreground"), textAlign: "center" }}>{p.detail}</Text>
-      <If when={p.label}>
-        <Button
-          accessibilityLabel={p.label}
-          label={p.label}
-          variant="outline"
-          onPress={() => p.click?.()}
-        />
-      </If>
     </View>
   );
 }

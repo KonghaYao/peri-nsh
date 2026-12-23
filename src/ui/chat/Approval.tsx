@@ -3,15 +3,15 @@ import { activeThread } from "../../state/workspace";
 import { close } from "../../state/shell";
 import { threads } from "../../state/sessions";
 import { ask, answer, answering, reply, confirmRecovery, type Question } from "../../chat/turn";
-import { Action, Explain, Field, Section } from "../shared/form";
-import { Button } from "../index";
+import { Explain, Field, Section } from "../shared/form";
+import { Button, ListItem } from "../index";
 
 export function Restore() {
   return (
     <View>
       <Explain>输入框里已有草稿。恢复失败消息会替换当前文字、附件和模型选择。</Explain>
       <Button variant="primary" label="替换当前草稿" onPress={confirmRecovery} style={{ marginHorizontal: 8, marginTop: 10 }} />
-      <Action label="保留现有草稿" on={close} />
+      <ListItem label="保留现有草稿" onPress={close} />
     </View>
   );
 }
@@ -50,8 +50,8 @@ function Choices(p: { request: Question }) {
               {(o) => {
                 const checked = () => selected(q().id).includes(o().value);
                 return (
-                  <Action label={o().label} detail={o().description} selected={checked()} disabled={answering()}
-                    on={() => {
+                  <ListItem label={o().label} detail={o().description} selected={checked()} disabled={answering()}
+                    onPress={() => {
                       const list = selected(q().id);
                       const value = o().value;
                       if (!q().multiple) write(q().id);
@@ -80,7 +80,7 @@ function Choices(p: { request: Question }) {
         )}
       </Each>
       <Button variant="primary" label="提交回答" disabled={!ready() || answering()} onPress={submit} style={{ marginHorizontal: 8, marginTop: 10 }} />
-      <Action label="跳过问题" disabled={answering()} on={() => void answer("decline", undefined, request.requestId)} />
+      <ListItem label="跳过问题" disabled={answering()} onPress={() => void answer("decline", undefined, request.requestId)} />
     </View>
   );
 }
@@ -100,8 +100,8 @@ export function Approval() {
       </If>
       <Explain>仅在了解操作内容并信任来源时允许。关闭窗口会拒绝这次请求。</Explain>
       <Button variant="primary" label="拒绝本次请求" disabled={answering()} onPress={() => void reply(null, request.requestId)} style={{ marginHorizontal: 8, marginTop: 10 }} />
-      <Action icon="shield-check" label="仅允许本次" disabled={answering()}
-        on={() => void reply("approve", request.requestId)} />
+      <ListItem icon="shield-check" label="仅允许本次" disabled={answering()}
+        onPress={() => void reply("approve", request.requestId)} />
     </View>
   );
 }

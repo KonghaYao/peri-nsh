@@ -7,12 +7,11 @@ import { draft, edit } from "../../state/drafts";
 import { openThread } from "../../chat/navigation";
 import {
   Brand,
-  Empty,
   hover,
   maxWidth,
   row,
 } from "../shared/controls";
-import { Button, Icon, IconButton, type Glyph } from "../index";
+import { Button, Empty, Icon, IconButton, type Glyph } from "../index";
 import { Composer } from "../chat/Composer";
 
 const starters: { icon: Glyph; label: string; prompt: string }[] = [
@@ -84,7 +83,7 @@ function Recent() {
           </Each>
           <If when={!sources().length}>
             <Empty icon="files" title="暂时没有来源" detail="添加的资料只在你选中后随消息发送。"
-              label="添加来源" click={() => adding(false)} />
+              label="添加来源" onPress={() => adding(false)} />
           </If>
         </View>
       }>

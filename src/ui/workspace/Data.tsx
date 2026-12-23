@@ -3,8 +3,8 @@ import { close, show } from "../../state/shell";
 import { data, flush, ready, storageError, unreadable } from "../../state/workspace";
 import { exportText } from "../../storage/export";
 import { autoConnect, web } from "../../client/api";
-import { Action, Explain, Rule } from "../shared/form";
-import { Button } from "../index";
+import { Explain } from "../shared/form";
+import { Button, ListItem, Separator } from "../index";
 
 export function LocalData() {
   const status = signal("");
@@ -53,8 +53,8 @@ export function LocalData() {
         <Text style={{ fontSize: 13, margin: 10, color: token("foreground"), userSelect: "text" }}>{status()}</Text>
       </If>
       <If when={storageError()}>
-        <Rule />
-        <Action label="重试存储" icon="refresh-cw" on={() => void retry()} />
+        <Separator />
+        <ListItem label="重试存储" icon="refresh-cw" onPress={() => void retry()} />
       </If>
     </View>
   );

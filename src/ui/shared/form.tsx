@@ -1,52 +1,5 @@
 import { Text, View, type JSX, token } from "nsh";
 import { Input } from "nsh/base";
-import { Icon, type Glyph } from "../icon";
-import { hover, row } from "./controls";
-export function Action(p: {
-  label: string;
-  detail?: string;
-  on: () => void;
-  icon?: Glyph;
-  selected?: boolean;
-  danger?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <View
-      role="button"
-      accessibilityLabel={p.label}
-      class={p.disabled ? "" : hover}
-      disabled={p.disabled}
-      onPress={() => {
-        if (!p.disabled) p.on();
-      }}
-      style={{
-        ...row,
-        borderRadius: 10,
-        gap: 12,
-        paddingHorizontal: 12,
-        minHeight: 46,
-        marginVertical: 1,
-        paddingVertical: 10,
-        opacity: p.disabled ? 0.55 : 1,
-        ...(p.selected ? { backgroundColor: token("accent") } : {}),
-      }}
-    >
-      <If when={p.icon}>{(name) => <Icon name={name()} tone={p.danger ? "danger" : "default"} size={19} />}</If>
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={{ fontSize: 15, color: p.danger ? token("destructive") : token("foreground"), lineHeight: 21, numberOfLines: 2 }}>
-          {p.label}
-        </Text>
-        <If when={p.detail}>
-          <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground"), numberOfLines: 3 }}>{p.detail}</Text>
-        </If>
-      </View>
-      <If when={p.selected}>
-        <Icon name="check" tone="primary" size={17} />
-      </If>
-    </View>
-  );
-}
 export function Field(p: {
   label: string;
   value: string;
@@ -103,7 +56,4 @@ export function Explain(p: { children: JSX.Element }) {
       {p.children}
     </Text>
   );
-}
-export function Rule() {
-  return <View style={{ height: 1, backgroundColor: token("border"), marginVertical: 6, marginHorizontal: 9 }} />;
 }

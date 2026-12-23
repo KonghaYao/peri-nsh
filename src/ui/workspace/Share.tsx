@@ -6,8 +6,8 @@ import { thread } from "../../state/sessions";
 import { shared } from "../../chat/transcript";
 import { copy } from "../../client/system";
 import { row } from "../shared/controls";
-import { Action, Explain } from "../shared/form";
-import { Button, IconButton } from "../index";
+import { Explain } from "../shared/form";
+import { Button, IconButton, ListItem } from "../index";
 
 // Bound layout work in the dialog. Copy, download and system sharing always
 // receive the entire snapshot, including the parts outside the current page.
@@ -61,7 +61,7 @@ export function Share() {
       </If>
       <If when={error()}>
         <Explain>{error()}</Explain>
-        <Action label="重试导出" icon="download" on={() => void prepare()} />
+        <ListItem label="重试导出" icon="download" onPress={() => void prepare()} />
       </If>
       <If when={text()}>
         <ShareContent text={text()} />
@@ -96,9 +96,9 @@ function ShareContent(p: { text: string }) {
       <SharePreview text={text} />
       <Button variant="primary" label="复制 Markdown" onPress={() => void copy(text).catch(fail)} style={{ marginHorizontal: 8, marginTop: 10 }} />
       <If when={typeof system?.share === "function"}>
-        <Action label="系统分享" icon="upload" on={() => void shareSystem()} />
+        <ListItem label="系统分享" icon="upload" onPress={() => void shareSystem()} />
       </If>
-      <Action label="导出 Markdown" icon="download" on={download} />
+      <ListItem label="导出 Markdown" icon="download" onPress={download} />
       <If when={exportStatus()}>
         <Explain>{exportStatus()}</Explain>
       </If>
