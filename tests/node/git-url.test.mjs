@@ -61,6 +61,8 @@ test('Git URL validation allows HTTPS, SSH and scp-like remotes and rejects unsa
   assert.equal(sameGitUrl('git@github.com:acme/demo.git', 'git@github.com:acme/demo'), true)
   assert.equal(sameGitUrl('https://github.com/acme/demo', 'https://github.com/acme/other'), false)
   assert.equal(sameGitUrl('https://github.com/acme/demo', 'ssh://git@github.com/acme/demo'), false)
+  assert.equal(sameGitUrl('ssh://git@github.com:22/acme/demo', 'ssh://git@github.com/acme/demo'), true)
+  assert.equal(sameGitUrl('ssh://git@github.com:2222/acme/demo', 'ssh://git@github.com/acme/demo'), false)
   assert.equal(sameGitUrl('file:///tmp/repo', 'file:///tmp/repo'), false)
 })
 

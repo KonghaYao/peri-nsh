@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, lstat, mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { access, lstat, mkdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { delimiter, isAbsolute, join, resolve } from 'node:path'
-import { gitRepoName, gitUrlProblem, normalizeGitUrl, sameGitUrl } from '../shared/git-url.mjs'
+import { delimiter, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import {
+  gitProjectIdProblem, gitRepoName, gitUrlProblem, normalizeGitUrl, sameGitUrl,
+} from '../shared/git-url.mjs'
 import { HttpError } from './errors.mjs'
-import { writeAtomic } from './file-store.mjs'
+import { withDirectoryLock, writeAtomic } from './file-store.mjs'
 
-const PROJECT_ID = /^[A-Za-z0-9_-]{1,64}$/
 const REPO_NAME = /^[A-Za-z0-9._~-]{1,100}$/
 const STATE_VERSION = 1
 const DEFAULT_CLONE_TIMEOUT = 10 * 60 * 1000
@@ -71,10 +72,22 @@ export function redactGitText(value, url = '') {
   if (url) text = text.split(url).join(url.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/i, '$1'))
   text = text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/gi, '$1[redacted]@')
   text = text.replace(/\/\/[^/\s@]+@/g, '//[redacted]@')
+  text = text.replace(/\b(authorization|proxy-authorization)\s*[:=]\s*[^\r\n]+/gi, '$1: [redacted]')
+  text = text.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]')
+  text = text.replace(
+    /("(?:[A-Za-z0-9_-]*(?:token|password|passwd|pwd|secret|api[_-]?key))"\s*:\s*)"(?:[^"\\]|\\.)*"/gi,
+    '$1"[redacted]"',
+  )
+  text = text.replace(
+    /('(?:[A-Za-z0-9_-]*(?:token|password|passwd|pwd|secret|api[_-]?key))'\s*:\s*)'(?:[^'\\]|\\.)*'/gi,
+    "$1'[redacted]'",
+  )
+  text = text.replace(
+    /\b([A-Za-z0-9_]*(?:token|password|passwd|pwd|secret|api[_-]?key))\s*([=:])\s*("[^"]*"|'[^']*'|[^\s,;]+)/gi,
+    '$1$2[redacted]',
+  )
   text = text.replace(/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{10,}\b/g, '[redacted]')
   text = text.replace(/\bgithub_pat_[A-Za-z0-9_]{10,}\b/g, '[redacted]')
-  text = text.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]')
-  text = text.replace(/\b(token|password|passwd|pwd|secret)\s*[=:]\s*\S+/gi, '$1=[redacted]')
   text = text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ')
   text = text.replace(/\s+/g, ' ').trim()
   return text.slice(0, 500)
@@ -89,8 +102,8 @@ function isNotLoggedIn(text) {
 }
 
 // Runs one executable with a fixed argument vector and no shell. Output is
-// bounded, timeouts and aborts terminate the child, and spawn failures resolve
-// as data instead of throwing.
+// bounded, timeouts and aborts terminate the whole child process tree, and
+// spawn failures resolve as data instead of throwing.
 export function runProcess(file, args, options = {}) {
   const {
     cwd,
@@ -121,6 +134,7 @@ export function runProcess(file, args, options = {}) {
         shell: false,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
+        detached: process.platform !== 'win32',
       })
     } catch (error) {
       resolve(empty({ error }))
@@ -130,50 +144,57 @@ export function runProcess(file, args, options = {}) {
     const err = []
     let outBytes = 0
     let errBytes = 0
-    let outTruncated = false
     let overflow = false
     let timedOut = false
     let aborted = false
     let settled = false
     let spawnError = null
-    let killTimer
     let terminated = false
+    let timeout
+    let killTimer
+    let settleTimer
 
-    const terminate = () => {
-      if (terminated || !child || child.exitCode !== null || child.signalCode) return
-      terminated = true
-      try {
-        child.kill('SIGTERM')
-      } catch {
-        // The process already went away.
-      }
-      killTimer = setTimeout(() => {
+    const signalTree = (sig) => {
+      if (!child) return
+      if (process.platform === 'win32') {
         try {
-          child.kill('SIGKILL')
+          child.kill(sig)
         } catch {
-          // Already gone.
+          // The process already went away.
         }
-      }, 500)
-      killTimer.unref?.()
+        return
+      }
+      if (child.pid && child.pid > 0 && child.pid !== process.pid) {
+        try {
+          process.kill(-child.pid, sig)
+          return
+        } catch {
+          // Fall back to the direct child if the process group is gone.
+        }
+      }
+      try {
+        child.kill(sig)
+      } catch {
+        // Already gone.
+      }
     }
-    const timeout = setTimeout(() => {
-      if (settled) return
-      timedOut = true
-      terminate()
-    }, timeoutMs)
-    timeout.unref?.()
-    const onAbort = () => {
-      if (settled) return
-      aborted = true
-      terminate()
-    }
-    if (signal) {
-      if (signal.aborted) onAbort()
-      else signal.addEventListener('abort', onAbort, { once: true })
+    const taskkill = () => {
+      if (process.platform !== 'win32' || !child?.pid) return
+      try {
+        const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+          shell: false,
+          stdio: 'ignore',
+          windowsHide: true,
+        })
+        killer.once('error', () => {})
+      } catch {
+        // Fall back to child.kill below.
+      }
     }
     const cleanup = () => {
       clearTimeout(timeout)
       if (killTimer) clearTimeout(killTimer)
+      if (settleTimer) clearTimeout(settleTimer)
       signal?.removeEventListener('abort', onAbort)
     }
     const finish = (code, exitSignal) => {
@@ -191,9 +212,50 @@ export function runProcess(file, args, options = {}) {
         error: spawnError,
       })
     }
+    const terminate = () => {
+      if (terminated || !child) return
+      terminated = true
+      if (process.platform === 'win32') taskkill()
+      signalTree('SIGTERM')
+      killTimer = setTimeout(() => {
+        signalTree('SIGKILL')
+        settleTimer = setTimeout(() => {
+          if (settled) return
+          try {
+            child.stdout?.destroy()
+          } catch {
+            // Stream already closed.
+          }
+          try {
+            child.stderr?.destroy()
+          } catch {
+            // Stream already closed.
+          }
+          try {
+            child.unref?.()
+          } catch {
+            // Already gone.
+          }
+          finish(null, 'SIGKILL')
+        }, 300)
+      }, 200)
+    }
+    const onAbort = () => {
+      if (settled) return
+      aborted = true
+      terminate()
+    }
+    timeout = setTimeout(() => {
+      if (settled) return
+      timedOut = true
+      terminate()
+    }, timeoutMs)
+    if (signal) {
+      if (signal.aborted) onAbort()
+      else signal.addEventListener('abort', onAbort, { once: true })
+    }
     child.stdout?.on('data', (chunk) => {
       if (outBytes >= maxStdout) {
-        outTruncated = true
         overflow = true
         if (killOnOverflow) terminate()
         return
@@ -203,7 +265,6 @@ export function runProcess(file, args, options = {}) {
       out.push(part)
       outBytes += part.length
       if (chunk.length > remaining) {
-        outTruncated = true
         overflow = true
         if (killOnOverflow) terminate()
       }
@@ -343,6 +404,15 @@ function parseGithubRepos(text) {
   return repos
 }
 
+function insideDir(base, target) {
+  const rel = relative(base, target)
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
+}
+
+function makeRecords() {
+  return Object.create(null)
+}
+
 export function createGitService({
   cwd,
   reposDir,
@@ -359,12 +429,14 @@ export function createGitService({
   const stateFile = join(workspaceDir, 'git-state.json')
   const active = new Map()
   const abort = new AbortController()
-  let records = {}
+  let records = makeRecords()
+  let workspaceError = ''
   let writing = Promise.resolve()
   let initPromise
   let closing = false
 
   function stateOf(projectId) {
+    if (!Object.prototype.hasOwnProperty.call(records, projectId)) return undefined
     const record = records[projectId]
     return record ? { projectId, ...record } : undefined
   }
@@ -389,24 +461,9 @@ export function createGitService({
     return writeState(projectId, { status: 'failed', url, code, error })
   }
 
-  function persist() {
-    const body =
-      JSON.stringify({ version: STATE_VERSION, projects: { ...records } }, null, 2) + '\n'
-    const runWrite = writing.then(() => writeAtomic(stateFile, body))
-    writing = runWrite.catch(() => {})
-    return runWrite
-  }
-
-  async function failNow(projectId, url, code, error) {
-    markFailed(projectId, url, code, error)
-    await persist().catch(() => {})
-    return stateOf(projectId)
-  }
-
   function readStoredState(id, value) {
-    if (!PROJECT_ID.test(id) || !value || typeof value !== 'object' || Array.isArray(value)) {
-      return null
-    }
+    if (gitProjectIdProblem(id)) return null
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null
     if (!['queued', 'cloning', 'ready', 'failed'].includes(value.status)) return null
     const state = { status: value.status }
     if (typeof value.path === 'string' && isAbsolute(value.path)) state.path = value.path
@@ -420,20 +477,12 @@ export function createGitService({
     return state
   }
 
-  async function load() {
-    let raw
-    try {
-      raw = await readFile(stateFile, 'utf8')
-    } catch {
-      records = {}
-      return
-    }
+  function parseStored(raw) {
     let data
     try {
       data = JSON.parse(raw)
     } catch {
-      records = {}
-      return
+      return makeRecords()
     }
     if (
       !data ||
@@ -444,15 +493,118 @@ export function createGitService({
       typeof data.projects !== 'object' ||
       Array.isArray(data.projects)
     ) {
-      records = {}
-      return
+      return makeRecords()
     }
-    const next = {}
+    const next = makeRecords()
     for (const [id, value] of Object.entries(data.projects)) {
       const state = readStoredState(id, value)
       if (state) next[id] = state
     }
-    records = next
+    return next
+  }
+
+  async function readDiskState() {
+    try {
+      return parseStored(await readFile(stateFile, 'utf8'))
+    } catch {
+      return makeRecords()
+    }
+  }
+
+  async function workspaceProblem() {
+    const rootInfo = await lstatOrNull(root)
+    if (!rootInfo) return ''
+    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) return '仓库根目录不是可用的目录'
+    const rootReal = await realpath(root)
+    const wsInfo = await lstatOrNull(workspaceDir)
+    if (!wsInfo) return ''
+    if (wsInfo.isSymbolicLink() || !wsInfo.isDirectory()) return '工作区克隆目录不能是符号链接或文件'
+    const wsReal = await realpath(workspaceDir)
+    if (!insideDir(rootReal, wsReal)) return '工作区克隆目录指向仓库根目录之外'
+    const stateInfo = await lstatOrNull(stateFile)
+    if (stateInfo && (stateInfo.isSymbolicLink() || !stateInfo.isFile())) {
+      return '克隆状态文件不能是符号链接或目录'
+    }
+    return ''
+  }
+
+  async function ensureWorkspace() {
+    const problem = await workspaceProblem()
+    if (problem) throw new HttpError(409, '克隆目录不安全：' + problem, 'git_target_unsafe')
+    let rootInfo = await lstatOrNull(root)
+    if (!rootInfo) {
+      await mkdir(root, { recursive: true, mode: 0o700 })
+      rootInfo = await lstat(root)
+    }
+    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
+      throw new HttpError(409, '克隆目录不安全：仓库根目录不能是符号链接或文件', 'git_target_unsafe')
+    }
+    const rootReal = await realpath(root)
+    let wsInfo = await lstatOrNull(workspaceDir)
+    if (!wsInfo) {
+      try {
+        await mkdir(workspaceDir, { mode: 0o700 })
+      } catch (error) {
+        if (error?.code !== 'EEXIST') throw error
+      }
+      wsInfo = await lstat(workspaceDir)
+    }
+    if (wsInfo.isSymbolicLink() || !wsInfo.isDirectory()) {
+      throw new HttpError(409, '克隆目录不安全：工作区目录不能是符号链接或文件', 'git_target_unsafe')
+    }
+    const wsReal = await realpath(workspaceDir)
+    if (!insideDir(rootReal, wsReal)) {
+      throw new HttpError(409, '克隆目录不安全：工作区目录指向仓库根目录之外', 'git_target_unsafe')
+    }
+    return { rootReal, wsReal }
+  }
+
+  function persist() {
+    const runWrite = writing.then(async () => {
+      await ensureWorkspace()
+      return withDirectoryLock(
+        stateFile,
+        stateFile + '.write',
+        3000,
+        async () => {
+          const disk = await readDiskState()
+          const merged = makeRecords()
+          for (const [id, state] of Object.entries(disk)) merged[id] = state
+          for (const [id, state] of Object.entries(records)) {
+            const existing = merged[id]
+            if (!existing || (state.updatedAt ?? 0) >= (existing.updatedAt ?? 0)) {
+              merged[id] = state
+            }
+          }
+          records = merged
+          const body =
+            JSON.stringify({ version: STATE_VERSION, projects: merged }, null, 2) + '\n'
+          await writeAtomic(stateFile, body)
+        },
+        { label: 'git 状态' },
+      )
+    })
+    writing = runWrite.catch(() => {})
+    return runWrite
+  }
+
+  async function failNow(projectId, url, code, error) {
+    markFailed(projectId, url, code, error)
+    await persist().catch(() => {})
+    return stateOf(projectId)
+  }
+
+  async function load() {
+    records = makeRecords()
+    workspaceError = await workspaceProblem()
+    if (workspaceError) return
+    let raw
+    try {
+      raw = await readFile(stateFile, 'utf8')
+    } catch {
+      return
+    }
+    records = parseStored(raw)
     let changed = false
     for (const [id, state] of Object.entries(records)) {
       if (state.status === 'queued' || state.status === 'cloning') {
@@ -479,18 +631,29 @@ export function createGitService({
   }
 
   function init() {
-    if (!initPromise) initPromise = load().catch(() => { records = {} })
+    if (!initPromise) initPromise = load().catch(() => { records = makeRecords() })
     return initPromise
   }
 
   async function status(projectIds) {
     await init()
+    if (workspaceError) {
+      throw new HttpError(409, '克隆目录不安全：' + workspaceError, 'git_target_unsafe')
+    }
+    // Report only after any queued state write has reached disk, so callers
+    // never observe a terminal status while git-state.json still says cloning.
+    await writing.catch(() => {})
+    const disk = await readDiskState()
+    for (const [id, state] of Object.entries(disk)) {
+      const local = records[id]
+      if (!local || (state.updatedAt ?? 0) > (local.updatedAt ?? 0)) records[id] = state
+    }
     const ids = Array.isArray(projectIds)
       ? [...new Set(projectIds)]
       : Object.keys(records)
     let changed = false
     for (const id of ids) {
-      if (!PROJECT_ID.test(id)) continue
+      if (gitProjectIdProblem(id)) continue
       const record = records[id]
       if (!record || record.status !== 'ready') continue
       if (!(await isRepoDirectory(record.path))) {
@@ -506,7 +669,7 @@ export function createGitService({
     if (changed) await persist().catch(() => {})
     const states = {}
     for (const id of ids) {
-      if (!PROJECT_ID.test(id)) continue
+      if (gitProjectIdProblem(id)) continue
       const record = stateOf(id)
       if (record) states[id] = record
     }
@@ -516,18 +679,21 @@ export function createGitService({
   async function runClone(projectId, url, finalDir, projectDir) {
     if (closing) {
       markFailed(projectId, url, 'clone_interrupted', '克隆被中断，请重试。')
+      await persist().catch(() => {})
       return
     }
     writeState(projectId, { status: 'cloning', url })
     await persist().catch(() => {})
+    const failure = (code, error) => ({ status: 'failed', code, error })
     let tempDir
     let moved = false
+    let outcome
     try {
       tempDir = join(projectDir, '.clone-' + randomBytes(8).toString('hex'))
       try {
         await mkdir(tempDir, { mode: 0o700 })
       } catch {
-        markFailed(projectId, url, 'clone_target_unavailable', '无法准备克隆目录，请检查目录权限后重试。')
+        outcome = failure('clone_target_unavailable', '无法准备克隆目录，请检查目录权限后重试。')
         return
       }
       const result = await run('git', ['clone', '--', url, tempDir], {
@@ -539,79 +705,73 @@ export function createGitService({
         signal: abort.signal,
       })
       if (closing || abort.signal.aborted || result.aborted) {
-        markFailed(projectId, url, 'clone_interrupted', '克隆被中断，请重试。')
+        outcome = failure('clone_interrupted', '克隆被中断，请重试。')
         return
       }
       if (result.timedOut) {
-        markFailed(projectId, url, 'clone_timeout', '克隆超时，请检查网络后重试。')
+        outcome = failure('clone_timeout', '克隆超时，请检查网络后重试。')
         return
       }
       if (result.error) {
-        if (result.error.code === 'ENOENT') {
-          markFailed(projectId, url, 'clone_missing_git', '未找到 git 命令，请先安装 Git 后重试。')
-        } else {
-          markFailed(projectId, url, 'clone_failed', '无法启动 git clone，请检查 Git 安装后重试。')
-        }
+        outcome = result.error.code === 'ENOENT'
+          ? failure('clone_missing_git', '未找到 git 命令，请先安装 Git 后重试。')
+          : failure('clone_failed', '无法启动 git clone，请检查 Git 安装后重试。')
         return
       }
       if (result.code !== 0) {
         const detail = redactGitText(result.stderr, url)
-        if (isAuthFailure(detail)) {
-          markFailed(
-            projectId,
-            url,
-            'clone_auth_failed',
-            'Git 认证失败，请检查本机 Git 凭据或 SSH 密钥后重试。' +
-              (detail ? '（' + detail + '）' : ''),
-          )
-        } else {
-          markFailed(
-            projectId,
-            url,
-            'clone_failed',
-            detail ? '克隆失败：' + detail : '克隆失败，请检查仓库地址和网络后重试。',
-          )
-        }
+        outcome = isAuthFailure(detail)
+          ? failure(
+              'clone_auth_failed',
+              'Git 认证失败，请检查本机 Git 凭据或 SSH 密钥后重试。' +
+                (detail ? '（' + detail + '）' : ''),
+            )
+          : failure(
+              'clone_failed',
+              detail ? '克隆失败：' + detail : '克隆失败，请检查仓库地址和网络后重试。',
+            )
         return
       }
       const info = await lstatOrNull(tempDir)
       if (!info || info.isSymbolicLink() || !info.isDirectory()) {
-        markFailed(projectId, url, 'clone_failed', '克隆完成但未生成有效的目录，请重试。')
+        outcome = failure('clone_failed', '克隆完成但未生成有效的目录，请重试。')
         return
       }
+      // The target was checked just above. POSIX rename can still replace an
+      // empty directory created in that narrow window; never delete the final
+      // path ourselves, and treat a rename conflict as clone_conflict.
       const existing = await lstatOrNull(finalDir)
       if (existing) {
-        markFailed(projectId, url, 'clone_conflict', '目标目录已存在，未覆盖现有文件。')
+        outcome = failure('clone_conflict', '目标目录已存在，未覆盖现有文件。')
         return
       }
       try {
         await rename(tempDir, finalDir)
         moved = true
       } catch (error) {
-        if (['EEXIST', 'ENOTEMPTY', 'EPERM'].includes(error?.code)) {
-          markFailed(projectId, url, 'clone_conflict', '目标目录已存在，未覆盖现有文件。')
-        } else {
-          markFailed(projectId, url, 'clone_failed', '无法移动到目标目录，请检查目录权限后重试。')
-        }
+        outcome = ['EEXIST', 'ENOTEMPTY', 'EPERM'].includes(error?.code)
+          ? failure('clone_conflict', '目标目录已存在，未覆盖现有文件。')
+          : failure('clone_failed', '无法移动到目标目录，请检查目录权限后重试。')
         return
       }
-      writeState(projectId, { status: 'ready', path: finalDir, url })
+      outcome = { status: 'ready', path: finalDir }
     } catch {
-      if (closing || abort.signal.aborted) {
-        markFailed(projectId, url, 'clone_interrupted', '克隆被中断，请重试。')
-      } else {
-        markFailed(projectId, url, 'clone_failed', '克隆失败，请检查仓库地址和网络后重试。')
-      }
+      outcome = closing || abort.signal.aborted
+        ? failure('clone_interrupted', '克隆被中断，请重试。')
+        : failure('clone_failed', '克隆失败，请检查仓库地址和网络后重试。')
     } finally {
-      if (!moved && tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => {})
+      if (!moved && tempDir) {
+        await rm(tempDir, { recursive: true, force: true, maxRetries: 2, retryDelay: 50 }).catch(() => {})
+      }
+      if (!outcome) outcome = failure('clone_failed', '克隆失败，请检查仓库地址和网络后重试。')
+      writeState(projectId, { ...outcome, url })
       await persist().catch(() => {})
     }
   }
 
   async function clone(projectId, url) {
-    if (typeof projectId !== 'string' || !PROJECT_ID.test(projectId)) {
-      throw new HttpError(400, '请检查 projectId', 'invalid_input')
-    }
+    const projectProblem = gitProjectIdProblem(projectId)
+    if (projectProblem) throw new HttpError(400, projectProblem, 'invalid_input')
     const problem = gitUrlProblem(url)
     if (problem) throw new HttpError(400, problem, 'invalid_input')
     const normalized = normalizeGitUrl(url)
@@ -619,63 +779,122 @@ export function createGitService({
     if (!normalized || !repoName || !REPO_NAME.test(repoName) || repoName === '.' || repoName === '..') {
       throw new HttpError(400, 'Git 仓库地址无法生成安全的本地目录名', 'invalid_input')
     }
-    await init()
-    if (active.has(projectId)) return stateOf(projectId)
-    const projectDir = join(workspaceDir, projectId)
-    const finalDir = join(projectDir, repoName)
-
-    const existingProject = await lstatOrNull(projectDir).catch(() => null)
-    if (existingProject) {
-      if (existingProject.isSymbolicLink() || !existingProject.isDirectory()) {
-        return failNow(projectId, normalized, 'clone_conflict', '目标目录不可用，未覆盖现有文件。')
-      }
-    } else {
-      try {
-        await mkdir(projectDir, { recursive: true, mode: 0o700 })
-        const created = await lstat(projectDir)
-        if (created.isSymbolicLink() || !created.isDirectory()) {
-          return failNow(projectId, normalized, 'clone_conflict', '目标目录不可用，未覆盖现有文件。')
+    const running = active.get(projectId)
+    if (running) {
+      if (!sameGitUrl(running.url, normalized)) {
+        const record = records[projectId]
+        const finishing =
+          running.task && record && (record.status === 'ready' || record.status === 'failed')
+        if (!finishing) {
+          throw new HttpError(409, '该项目正在克隆其他仓库，请等待结束后重试', 'clone_in_progress')
         }
-      } catch {
-        return failNow(projectId, normalized, 'clone_target_unavailable', '无法准备克隆目录，请检查目录权限后重试。')
+        await running.task.catch(() => {})
+        return await clone(projectId, url)
       }
+      await init()
+      await running.ready.promise
+      if (running.error) throw running.error
+      const current = stateOf(projectId)
+      if (current) return current
+      return { projectId, status: 'queued', url: normalized, updatedAt: Date.now() }
     }
-
-    const existing = await lstatOrNull(finalDir).catch(() => null)
-    if (existing) {
-      if (existing.isSymbolicLink() || !existing.isDirectory()) {
-        return failNow(projectId, normalized, 'clone_conflict', '目标目录已存在且不是可用的仓库，未覆盖现有文件。')
+    let resolveReady
+    const token = {
+      url: normalized,
+      task: null,
+      error: undefined,
+      ready: new Promise((resolve) => {
+        resolveReady = resolve
+      }),
+      resolveReady: () => resolveReady?.(),
+    }
+    // Reserve synchronously before any await so concurrent callers for the
+    // same project observe this owner instead of starting a second clone.
+    active.set(projectId, token)
+    let handedOff = false
+    try {
+      await init()
+      if (workspaceError) {
+        throw new HttpError(409, '克隆目录不安全：' + workspaceError, 'git_target_unsafe')
       }
-      if (await matchingRepo(finalDir, normalized)) {
-        if (!closing) {
-          writeState(projectId, { status: 'ready', path: finalDir, url: normalized })
-          await persist().catch(() => {})
+      if (closing) {
+        return await failNow(projectId, normalized, 'clone_interrupted', '克隆被中断，请重试。')
+      }
+      try {
+        await ensureWorkspace()
+      } catch (error) {
+        if (error instanceof HttpError) throw error
+        throw new HttpError(409, '克隆目录不安全，请检查 --repos-dir', 'git_target_unsafe')
+      }
+      if (closing) {
+        return await failNow(projectId, normalized, 'clone_interrupted', '克隆被中断，请重试。')
+      }
+      const projectDir = join(workspaceDir, projectId)
+      const finalDir = join(projectDir, repoName)
+
+      const existingProject = await lstatOrNull(projectDir).catch(() => null)
+      if (existingProject) {
+        if (existingProject.isSymbolicLink() || !existingProject.isDirectory()) {
+          return await failNow(projectId, normalized, 'clone_conflict', '目标目录不可用，未覆盖现有文件。')
         }
+      } else {
+        try {
+          await mkdir(projectDir, { recursive: true, mode: 0o700 })
+          const created = await lstat(projectDir)
+          if (created.isSymbolicLink() || !created.isDirectory()) {
+            return await failNow(projectId, normalized, 'clone_conflict', '目标目录不可用，未覆盖现有文件。')
+          }
+        } catch {
+          return await failNow(projectId, normalized, 'clone_target_unavailable', '无法准备克隆目录，请检查目录权限后重试。')
+        }
+      }
+
+      const existing = await lstatOrNull(finalDir).catch(() => null)
+      if (existing) {
+        if (existing.isSymbolicLink() || !existing.isDirectory()) {
+          return await failNow(projectId, normalized, 'clone_conflict', '目标目录已存在且不是可用的仓库，未覆盖现有文件。')
+        }
+        if (await matchingRepo(finalDir, normalized)) {
+          if (!closing) {
+            writeState(projectId, { status: 'ready', path: finalDir, url: normalized })
+            await persist().catch(() => {})
+          }
+          return stateOf(projectId)
+        }
+        return await failNow(projectId, normalized, 'clone_conflict', '目标目录已存在且不是同一仓库，未覆盖现有文件。')
+      }
+
+      if (closing) {
+        return await failNow(projectId, normalized, 'clone_interrupted', '克隆被中断，请重试。')
+      }
+      writeState(projectId, { status: 'queued', url: normalized })
+      try {
+        await persist()
+      } catch {
+        markFailed(projectId, normalized, 'clone_target_unavailable', '无法保存克隆状态，请检查数据目录权限后重试。')
         return stateOf(projectId)
       }
-      return failNow(projectId, normalized, 'clone_conflict', '目标目录已存在且不是同一仓库，未覆盖现有文件。')
+      const queued = stateOf(projectId)
+      let task
+      task = Promise.resolve()
+        .then(() => runClone(projectId, normalized, finalDir, projectDir))
+        .catch(() => {
+          markFailed(projectId, normalized, 'clone_failed', '克隆失败，请检查仓库地址和网络后重试。')
+          return persist().catch(() => {})
+        })
+        .finally(() => {
+          if (active.get(projectId) === token) active.delete(projectId)
+        })
+      token.task = task
+      handedOff = true
+      return queued
+    } catch (error) {
+      token.error = error
+      throw error
+    } finally {
+      token.resolveReady()
+      if (!handedOff && active.get(projectId) === token) active.delete(projectId)
     }
-
-    writeState(projectId, { status: 'queued', url: normalized })
-    try {
-      await persist()
-    } catch {
-      markFailed(projectId, normalized, 'clone_target_unavailable', '无法保存克隆状态，请检查数据目录权限后重试。')
-      return stateOf(projectId)
-    }
-    const queued = stateOf(projectId)
-    let task
-    task = Promise.resolve()
-      .then(() => runClone(projectId, normalized, finalDir, projectDir))
-      .catch(() => {
-        markFailed(projectId, normalized, 'clone_failed', '克隆失败，请检查仓库地址和网络后重试。')
-        return persist().catch(() => {})
-      })
-      .finally(() => {
-        if (active.get(projectId) === task) active.delete(projectId)
-      })
-    active.set(projectId, task)
-    return queued
   }
 
   async function githubRepos() {
@@ -719,16 +938,19 @@ export function createGitService({
   async function close() {
     closing = true
     abort.abort()
-    const tasks = [...active.values()]
-    if (tasks.length) {
+    const entries = [...active.entries()]
+    if (entries.length) {
+      const tasks = entries.map(([, token]) => token.task).filter(Boolean)
       await Promise.race([
-        Promise.allSettled(tasks),
+        tasks.length ? Promise.allSettled(tasks) : Promise.resolve(),
         new Promise((resolve) => {
           setTimeout(resolve, 1000)
         }),
       ])
-      for (const projectId of [...active.keys()]) {
-        markFailed(projectId, records[projectId]?.url, 'clone_interrupted', '克隆被中断，请重试。')
+      for (const [projectId, token] of entries) {
+        if (active.get(projectId) === token) {
+          markFailed(projectId, token.url, 'clone_interrupted', '克隆被中断，请重试。')
+        }
       }
       await persist().catch(() => {})
     }

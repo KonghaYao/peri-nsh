@@ -6,7 +6,7 @@ import {
   MCP_VERSION_MAX,
 } from '../../shared/mcp-limits.mjs'
 import { cleanWorkspace } from '../../shared/workspace.mjs'
-import { gitUrlProblem, normalizeGitUrl } from '../../shared/git-url.mjs'
+import { gitProjectIdProblem, gitUrlProblem, normalizeGitUrl } from '../../shared/git-url.mjs'
 import { HttpError } from '../errors.mjs'
 
 // Origin protects against other pages, never against other local users.
@@ -259,12 +259,8 @@ export function validate(method, body) {
       break
     }
     case 'git/clone': {
-      if (
-        typeof body.projectId !== 'string' ||
-        !/^[A-Za-z0-9_-]{1,64}$/.test(body.projectId)
-      ) {
-        throw new HttpError(400, '请检查 projectId', 'invalid_input')
-      }
+      const projectProblem = gitProjectIdProblem(body.projectId)
+      if (projectProblem) throw new HttpError(400, projectProblem, 'invalid_input')
       if (typeof body.url !== 'string') {
         throw new HttpError(400, '请填写 Git 仓库地址', 'invalid_input')
       }
@@ -279,9 +275,8 @@ export function validate(method, body) {
           throw new HttpError(400, '请检查 projectIds', 'invalid_input')
         }
         for (const id of body.projectIds) {
-          if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
-            throw new HttpError(400, '请检查 projectIds', 'invalid_input')
-          }
+          const problem = gitProjectIdProblem(id)
+          if (problem) throw new HttpError(400, problem, 'invalid_input')
         }
       }
       break

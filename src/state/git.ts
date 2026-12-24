@@ -1,5 +1,6 @@
 import { signal } from "nsh";
-import { gitClone, type GitCloneState } from "../client/api";
+import { ApiError, gitClone, type GitCloneState } from "../client/api";
+import { sameGitUrl } from "../../shared/git-url.mjs";
 import { epoch } from "./workspace";
 import { instance } from "./connection";
 
@@ -82,26 +83,59 @@ export function mergeCloneStates(
   if (changed) statesState.set(next);
 }
 
+function cloneRequestFailure(error: unknown): { code: string; error: string } {
+  if (error instanceof ApiError) {
+    if (error.code === "git_target_unsafe") {
+      return { code: "git_target_unsafe", error: "本地克隆目录不安全，请检查 --repos-dir 配置后重试。" };
+    }
+    if (error.code === "clone_in_progress") {
+      return { code: "clone_in_progress", error: "该项目正在克隆其他仓库，请等待结束后重试。" };
+    }
+    if (error.status === 409) {
+      return { code: error.code || "clone_conflict", error: error.message || "状态已变化，请稍后重试。" };
+    }
+    if (error.status === 400) {
+      return { code: "invalid_input", error: error.message || "Git 仓库地址无效，请检查后重试。" };
+    }
+    if (error.status === 401) return { code: "clone_unauthorized", error: "连接凭据已失效，请重新连接。" };
+    if (error.status === 403) return { code: "clone_forbidden", error: "当前操作不被允许。" };
+    if (error.status === 429) return { code: "clone_rate_limited", error: "请求过于频繁，请稍后重试。" };
+    return { code: "clone_unavailable", error: "本机服务暂时不可用，请稍后重试。" };
+  }
+  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+    return { code: "clone_request_timeout", error: "克隆请求超时，请稍后重试。" };
+  }
+  return { code: "clone_request_failed", error: "无法连接本机服务，请检查服务状态后重试。" };
+}
+
 /** Starts a clone for a saved project binding and records its state. */
 export async function requestClone(projectId: string, url: string): Promise<GitCloneState> {
   const requestEpoch = epoch();
   const requestInstance = instance();
-  try {
-    const response = await gitClone(projectId, url);
-    const state = { ...response, projectId };
-    setCloneState(projectId, state, { epoch: requestEpoch, instance: requestInstance });
-    return state;
-  } catch (error) {
-    const message = error instanceof Error && error.message ? error.message : "无法开始克隆，请重试。";
+  const fail = (failure: { code: string; error: string }): GitCloneState => {
     const failed: GitCloneState = {
       projectId,
       status: "failed",
-      code: "clone_request_failed",
-      error: message,
+      code: failure.code,
+      error: failure.error,
       url,
       updatedAt: Date.now(),
     };
     setCloneState(projectId, failed, { epoch: requestEpoch, instance: requestInstance });
     return failed;
+  };
+  try {
+    const response = await gitClone(projectId, url);
+    if (response.url && !sameGitUrl(response.url, url)) {
+      return fail({
+        code: "clone_url_mismatch",
+        error: "该项目正在克隆其他仓库，请等待结束后重试。",
+      });
+    }
+    const state = { ...response, projectId };
+    setCloneState(projectId, state, { epoch: requestEpoch, instance: requestInstance });
+    return state;
+  } catch (error) {
+    return fail(cloneRequestFailure(error));
   }
 }

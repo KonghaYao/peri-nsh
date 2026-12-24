@@ -82,8 +82,8 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | `/api/workspace` | 读取当前规范化工作目录对应的工作区快照。存在时返回 `{revision, workspace}`；无记录时返回 `{revision: "", workspace: null}`。 |
 | `/api/workspace/save` | 传 `baseRevision` 和完整 `workspace`，返回新的 `{revision}`。`baseRevision` 不匹配时返回 HTTP 409 和 `code: "workspace_conflict"`，不覆盖他人写入。字段按 `shared/workspace.mjs` 校验并只保留白名单字段：workspace 序列化总上限 8 MiB、资料（sources）单独上限 3 MiB；请求体上限为 8 MiB + 64 KiB，足以容纳任何通过共享校验的 workspace 及外层字段。 |
 | `/api/git/github` | `{}`。探测本机 `gh` 并运行固定参数 `gh repo list --limit 50 --json nameWithOwner,description,isPrivate,url`。返回 `{status:"ready",repos:[{nameWithOwner,description,isPrivate,url}]}`，或 HTTP 200 的 `{status:"unavailable",reason,message}`；`reason` 为 `gh_missing`、`gh_not_logged_in`、`gh_failed`、`gh_timeout`、`gh_output_limit` 或 `gh_bad_response`。不返回 stderr、账号或令牌。 |
-| `/api/git/clone` | 传 `{projectId,url}`（`projectId` 为 `[A-Za-z0-9_-]{1,64}`）。校验后异步启动克隆并立即返回当前状态 `{projectId,status,path?,error?,code?,url?,updatedAt}`，`status` 为 `queued`、`cloning`、`ready` 或 `failed`。同一项目已有进行中任务时不重复启动；目标已是同一 URL 的仓库时直接返回 `ready`；目标冲突或为符号链接时返回 `failed`/`clone_conflict` 且不覆盖。非法参数返回 `400 invalid_input`。 |
-| `/api/git/status` | 可传 `{projectIds?: string[]}`，返回 `{states: Record<projectId, GitCloneState>}`；不传时返回当前 workspace 记录的全部状态。每个 `projectId` 同样限制为 `[A-Za-z0-9_-]{1,64}`，最多 256 个。 |
+| `/api/git/clone` | 传 `{projectId,url}`（`projectId` 为 `[A-Za-z0-9_-]{1,64}`，拒绝 `__proto__`/`constructor`/`prototype` 等保留键）。校验后异步启动克隆并立即返回当前状态 `{projectId,status,path?,error?,code?,url?,updatedAt}`，`status` 为 `queued`、`cloning`、`ready` 或 `failed`。同一项目首个请求在 await 前同步占位：同 URL（含 `.git` 及 SSH 默认端口等价）直接返回当前状态且不重复启动；活动期间请求不同 URL 返回 HTTP 409 `code: "clone_in_progress"`，不启动新任务、不影响旧任务，旧任务完成后再请求新 URL 才会开始。目标已是同一 URL 的仓库时直接返回 `ready`；目标冲突或为符号链接时返回 `failed`/`clone_conflict` 且不覆盖。非法参数返回 `400 invalid_input`；仓库根目录、workspace 目录或状态文件为符号链接/越界时返回 `409 git_target_unsafe`。 |
+| `/api/git/status` | 可传 `{projectIds?: string[]}`，返回 `{states: Record<projectId, GitCloneState>}`；不传时返回当前 workspace 记录的全部状态。每个 `projectId` 同样限制为 `[A-Za-z0-9_-]{1,64}` 并拒绝原型保留键，最多 256 个；前端只为当前带 Git 绑定的项目查询状态。 |
 | `/api/mcp` | `{}` 直接读取 Peri 全局 settings 中已持久化的 MCP 配置；`{sessionId, serverName?}` 不再读取在线运行态，固定返回 `403 mcp_session_unsupported`，不联系 Mini。 |
 | `/api/mcp/market/list` | 传可选 `q`、`cursor`、`source`（配置别名或规范化 URL），由 nsh 后端直接访问已配置的 Registry；空 `q` 不发送，短搜索在本地拒绝。 |
 | `/api/mcp/market/detail` | 传 `name`、精确 `version`（拒绝 `latest`）和可选 `source`，由 nsh 后端读取 Registry 详情并转换受控安装计划。 |
@@ -123,16 +123,16 @@ Git 绑定是项目记录中的可选字段 `projects[].git = {url}`，由 `shar
 
 ### 目录、状态与生命周期
 
-- 克隆根目录由 `--repos-dir` 指定，默认 `$XDG_DATA_HOME/peri-nsh/repos`（未设置 `XDG_DATA_HOME` 时为 `~/.local/share/peri-nsh/repos`）；实际仓库目录为 `<reposDir>/<sha256(realpath cwd)>/<projectId>/<repoName>`。`repoName` 从 URL 最后一段派生并去掉 `.git`，只允许单段安全字符，拒绝 `.`、`..`、路径分隔符和控制字符。`--cwd` 目录不会被写入。
-- 克隆状态保存在 `<reposDir>/<workspaceHash>/git-state.json`（目录 0700、文件 0600、`writeAtomic` 原子替换），结构为 `{version:1, projects:{<projectId>:{status,path?,error?,code?,url?,updatedAt}}}`。它不写入 workspace 快照，也不改变 `workspace/save` 的 `revision`；两种存储可以独立写入。
-- `POST /api/git/clone` 先校验参数并检查目标，再写入 `queued` 状态并立即返回；后台任务转为 `cloning`，退出码 0 且临时目录完整后 `rename` 到最终路径并变为 `ready`，任何错误、超时或中断都落为 `failed`，不会留下悬挂的 `cloning`。同一项目同时只允许一个任务，不同项目可并行；Git 路由不占用聊天前台回合的 `busy`/读取槽位。
-- 克隆在项目目录内以 `.clone-<random>` 临时目录进行，同一文件系统内成功后 `rename` 到 `<repoName>`；失败、超时、取消或桥关闭时只清理本次创建的临时目录，绝不删除已有最终目录。目标已存在为符号链接、非目录、非 Git 仓库或 remote 不匹配时返回 `failed`/`clone_conflict` 并保留用户文件；若目标已是同一 URL 的仓库（`.git` 存在且 `remote.origin.url` 规范化后匹配，忽略 `.git` 后缀）则幂等返回 `ready`。
+- 克隆根目录由 `--repos-dir` 指定，默认 `$XDG_DATA_HOME/peri-nsh/repos`（未设置 `XDG_DATA_HOME` 时为 `~/.local/share/peri-nsh/repos`）；实际仓库目录为 `<reposDir>/<sha256(realpath cwd)>/<projectId>/<repoName>`。`repoName` 从 URL 最后一段派生并去掉 `.git`，只允许单段安全字符，拒绝 `.`、`..`、路径分隔符和控制字符。`--cwd` 目录不会被写入。仓库根目录、workspace 目录和 `git-state.json` 不得是符号链接或指向仓库根目录之外；检测到异常时拒绝并返回 `git_target_unsafe`，不会写入外部目录。
+- 克隆状态保存在 `<reposDir>/<workspaceHash>/git-state.json`（目录 0700、文件 0600、`writeAtomic` 原子替换），结构为 `{version:1, projects:{<projectId>:{status,path?,error?,code?,url?,updatedAt}}}`。它不写入 workspace 快照，也不改变 `workspace/save` 的 `revision`；两种存储可以独立写入。写入使用 `bridge/file-store.mjs` 的跨进程目录锁，并在持锁时读取磁盘状态、按项目 `updatedAt` 合并后再原子替换，因此不同 bridge 实例克隆不同项目时不会互相覆盖状态。多个实例同时操作同一 project/workspace 时仍无法完全避免竞争，建议同一 workspace 只运行一个 bridge 实例或避免并发操作同一项目。
+- `POST /api/git/clone` 先校验参数并同步占位，再检查目标并写入 `queued` 状态后立即返回；后台任务转为 `cloning`，退出码 0 且临时目录完整后 `rename` 到最终路径并变为 `ready`，任何错误、超时或中断都落为 `failed`，不会留下悬挂的 `cloning`。同一项目同时只允许一个任务（同 URL 幂等返回当前状态，不同 URL 返回 409 `clone_in_progress`），不同项目可并行；Git 路由不占用聊天前台回合的 `busy`/读取槽位。
+- 克隆在项目目录内以 `.clone-<random>` 临时目录进行，同一文件系统内成功后 `rename` 到 `<repoName>`；失败、超时、取消或桥关闭时只清理本次创建的临时目录，绝不删除已有最终目录。目标已存在为符号链接、非目录、非 Git 仓库或 remote 不匹配时返回 `failed`/`clone_conflict` 并保留用户文件；若目标已是同一 URL 的仓库（`.git` 存在且 `remote.origin.url` 规范化后匹配，忽略 `.git` 后缀与 SSH 默认端口 22）则幂等返回 `ready`。Lstat 与 rename 之间仍存在极窄的并发窗口（POSIX rename 可替换该瞬间出现的空目录），不会主动删除最终路径。
 - bridge 重启后，原 `queued`/`cloning` 记录恢复为 `failed`/`clone_interrupted` 并可重试；`ready` 记录在目录或 `.git` 丢失时降级为 `failed`/`clone_missing`（启动和 `/api/git/status` 都会校验）。状态文件损坏时按空记录启动，不覆盖原文件，下一次状态变化时重新原子写入。
-- 清除项目 Git 绑定或移除项目不会调用任何删除接口，也不会删除已克隆的文件或状态记录；需要删除本地仓库时由用户自行处理。`/api/git/status` 只返回当前 workspace（按 `realpath --cwd` 哈希隔离）的状态。
+- 清除项目 Git 绑定或移除项目不会调用任何删除接口，也不会删除已克隆的文件或状态记录；需要删除本地仓库时由用户自行处理。`/api/git/status` 只返回当前 workspace（按 `realpath --cwd` 哈希隔离）的状态；前端加载状态时只查询当前带 Git 绑定项目的 id，并在展示前校验 `state.url` 与当前绑定是否等价，不匹配时显示待重试而不是已克隆。
 
 ### 进程、环境与错误码
 
-克隆固定执行 `git clone -- <url> <tempDir>`（`shell: false`，`stdio: ['ignore','pipe','pipe']`，`cwd` 为项目目录），默认超时 10 分钟。子进程环境删除 `PERI_*`、`PG*` 和 `DATABASE_URL`，保留 `HOME`、`PATH`、`SSH_AUTH_SOCK` 与用户 Git credential 配置，并设置 `GIT_TERMINAL_PROMPT=0`。stderr 最多保留 64 KiB；失败消息限制 800 字符并清洗 URL userinfo、`ghp_`/`github_pat_` 等令牌、Bearer/Basic 凭据和 `token=`/`password=` 值。Git 不读取或写入 Mini 会话目录，不修改 `prepare` 请求或会话 cwd；克隆文件只存在于 bridge 主机。
+克隆固定执行 `git clone -- <url> <tempDir>`（`shell: false`，`stdio: ['ignore','pipe','pipe']`，`cwd` 为项目目录），默认超时 10 分钟。子进程环境删除 `PERI_*`、`PG*` 和 `DATABASE_URL`，保留 `HOME`、`PATH`、`SSH_AUTH_SOCK` 与用户 Git credential 配置，并设置 `GIT_TERMINAL_PROMPT=0`。超时或桥关闭时会终止整棵子进程树：POSIX 以独立进程组启动（`detached: true`），先向进程组发送 `SIGTERM`，约 200ms 后发送 `SIGKILL`，若管道仍被子进程占用，再等待约 300ms 后销毁 stdio 并结束任务；Windows 使用 `taskkill /pid <pid> /T /F` 并回退到 `child.kill`，平台差异由有限宽限兜底。临时目录随后清理，任务在合理时间内落为 `failed`/`clone_timeout` 或 `clone_interrupted`。stderr 最多保留 64 KiB；失败消息限制 800 字符并清洗 URL userinfo、`ghp_`/`github_pat_`/`gh*_` 等令牌、`Authorization`/`Bearer`/`Basic` 凭据、`GH_TOKEN`/`GITHUB_TOKEN`/`PGPASSWORD` 以及任意 `*_TOKEN`/`*_PASSWORD`/`*_SECRET`/`*_API_KEY` 的 `=`/`:` 赋值和 JSON 字段，大小写不敏感。Git 不读取或写入 Mini 会话目录，不修改 `prepare` 请求或会话 cwd；克隆文件只存在于 bridge 主机。
 
 克隆失败的 `code` 定义在状态对象中（不是 HTTP 错误码）：
 
@@ -140,14 +140,14 @@ Git 绑定是项目记录中的可选字段 `projects[].git = {url}`，由 `shar
 | --- | --- |
 | `clone_failed` | git 退出非零或启动/落盘失败；`error` 为清洗后的有界说明。 |
 | `clone_auth_failed` | git 认证/权限错误（凭据、SSH 密钥或仓库不可见）。 |
-| `clone_timeout` | 超过克隆超时，子进程已终止且临时目录已清理。 |
+| `clone_timeout` | 超过克隆超时，进程树已终止且临时目录已清理。 |
 | `clone_conflict` | 目标路径已存在且不是匹配的仓库，或为符号链接/非目录；未覆盖任何文件。 |
 | `clone_interrupted` | bridge 关闭或任务被中断；可再次调用 `/api/git/clone` 重试。 |
 | `clone_missing` | 状态为 `ready`，但本地目录或 `.git` 已丢失。 |
 | `clone_missing_git` | 未找到可执行的 `git` 命令。 |
 | `clone_target_unavailable` | 无法创建项目目录或保存状态（权限等问题）。 |
 
-`POST /api/git/clone` 的参数或 URL 校验失败统一返回 HTTP 400 和 `code: "invalid_input"`；`/api/git/status` 的 `projectIds`、请求字段白名单校验同样返回 400 `invalid_input`。
+`POST /api/git/clone` 的参数或 URL 校验失败统一返回 HTTP 400 和 `code: "invalid_input"`；`/api/git/status` 的 `projectIds`、请求字段白名单校验同样返回 400 `invalid_input`。活动克隆期间为同一项目请求不同 URL 返回 HTTP 409 `code: "clone_in_progress"`（不影响旧任务）；仓库根目录/workspace 目录/状态文件为符号链接或越界返回 HTTP 409 `code: "git_target_unsafe"`。前端收到 409 或响应 URL 与当前绑定不一致时显示待重试中文错误，不把旧 URL 的状态当作当前绑定的已克隆结果。
 
 ### GitHub CLI 仓库列表
 

@@ -1,7 +1,7 @@
 import { Scroll, Text, View, cleanup, computed, effect, signal, windowSize, token } from "nsh";
 import { dateLabel } from "../../domain";
 import { adding, phone, show, tab, setSourceId, setTab } from "../../state/shell";
-import { current, data, epoch, project, ready, sources } from "../../state/workspace";
+import { current, data, epoch, group, project, ready, sources } from "../../state/workspace";
 import { instance } from "../../state/connection";
 import { newProject } from "../../state/projectDraft";
 import { cloneState, mergeCloneStates } from "../../state/git";
@@ -118,17 +118,19 @@ function ProjectBody() {
   // The same editor fills the project page and anchors the bottom of a chat.
   // Keep its input, commands and keyboard bindings mounted exactly once.
   const populated = () => !!(chats().length || sources().length);
-  const projectIds = computed(() => JSON.stringify(data().projects.map((p) => p.id)));
+  const gitStatusProject = computed(() => {
+    const projectId = group();
+    const entry = data().projects.find((p) => p.id === projectId);
+    return entry?.git?.url ? projectId : "";
+  });
   effect(() => {
-    const key = projectIds();
-    if (!key || !ready()) return;
-    const ids = JSON.parse(key) as string[];
-    if (!ids.length) return;
-    const requestEpoch = epoch();
+    const projectId = gitStatusProject();
     const requestInstance = instance();
+    if (!projectId || !ready() || !requestInstance) return;
+    const requestEpoch = epoch();
     const controller = new AbortController();
     let stopped = false;
-    void gitStatus(ids, controller.signal)
+    void gitStatus([projectId], controller.signal)
       .then((result) => {
         if (stopped || epoch() !== requestEpoch || instance() !== requestInstance) return;
         if (!result || !result.states || typeof result.states !== "object") return;

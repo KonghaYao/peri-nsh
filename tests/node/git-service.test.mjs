@@ -57,6 +57,49 @@ async function exists(path) {
     return false
   }
 }
+function alive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error?.code !== 'ESRCH'
+  }
+}
+async function fakeGitTree(t, sleepMs = 3000) {
+  const root = await tempRoot(t, 'peri-nsh-fake-git-')
+  const bin = join(root, 'bin')
+  await mkdir(bin)
+  const pids = join(root, 'pids')
+  // argv: [node, script, 'clone', '--', url, tmpDir]
+  const script = `#!${process.execPath}
+const fs = require('node:fs')
+const path = require('node:path')
+const { spawn } = require('node:child_process')
+const url = process.argv[4]
+const tmp = process.argv[5]
+fs.appendFileSync(${JSON.stringify(pids)}, process.pid + '\\n')
+fs.mkdirSync(path.join(tmp, '.git'), { recursive: true })
+fs.writeFileSync(path.join(tmp, '.git', 'config'), '[remote "origin"]\\n\\turl = ' + url + '\\n')
+const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, ${sleepMs})'], { stdio: 'inherit' })
+fs.appendFileSync(${JSON.stringify(pids)}, child.pid + '\\n')
+setTimeout(() => {}, ${sleepMs + 5000})
+`
+  const file = join(bin, 'git')
+  await writeFile(file, script)
+  await chmod(file, 0o700)
+  return { root, bin, pids }
+}
+async function pidsFrom(file, count = 2) {
+  await until(async () => {
+    try {
+      const lines = (await readFile(file, 'utf8')).trim().split('\n').filter(Boolean)
+      return lines.length >= count
+    } catch {
+      return false
+    }
+  }, 2000, '记录进程号')
+  return (await readFile(file, 'utf8')).trim().split('\n').filter(Boolean).map(Number)
+}
 function fakeGitRunner({ fail, delay, gate } = {}) {
   const calls = []
   const runner = async (file, args, options) => {
@@ -144,7 +187,9 @@ test('failure redacts credentials, keeps bounded stderr and removes only tempora
         code: 128,
         stderr:
           "fatal: Authentication failed for 'https://alice:ghp_abcdefghijklmnopqrstuv@github.com/acme/auth' " +
-          'Bearer super-secret-token token=ghp_1234567890abcdefghij',
+          'GH_TOKEN=super-secret-value GITHUB_TOKEN=second-secret PGPASSWORD=third-secret ' +
+          'Authorization: token fourth-secret {"access_token":"fifth-secret","refresh_token":"sixth-secret"} ' +
+          'api_key=seventh-secret Bearer bearer-secret-eighth token=ghp_1234567890abcdefghij',
       })
     }
     return okResult({
@@ -162,9 +207,21 @@ test('failure redacts credentials, keeps bounded stderr and removes only tempora
   assert.match(auth.error, /认证失败/)
   assert.match(auth.error, /\[redacted\]/)
   assert.equal(auth.error.includes('ghp_'), false)
-  assert.equal(auth.error.includes('super-secret-token'), false)
   assert.equal(auth.error.includes('alice'), false)
   assert.equal(auth.error.includes('1234567890'), false)
+  for (const secret of [
+    'super-secret-value', 'second-secret', 'third-secret', 'fourth-secret',
+    'fifth-secret', 'sixth-secret', 'seventh-secret', 'bearer-secret-eighth',
+  ]) {
+    assert.equal(auth.error.includes(secret), false, secret)
+  }
+  const storedText = await readFile(gitStateFile(reposDir, cwd), 'utf8')
+  for (const secret of [
+    'super-secret-value', 'second-secret', 'third-secret', 'fourth-secret',
+    'fifth-secret', 'sixth-secret', 'seventh-secret', 'bearer-secret-eighth', 'ghp_',
+  ]) {
+    assert.equal(storedText.includes(secret), false, secret)
+  }
   const projectDir = join(gitWorkspaceDir(reposDir, cwd), 'p1')
   assert.deepEqual(await readdir(projectDir), [])
   assert.equal(await exists(join(projectDir, 'auth')), false)
@@ -178,12 +235,18 @@ test('failure redacts credentials, keeps bounded stderr and removes only tempora
   assert.ok(net.error.length <= 800)
   assert.deepEqual(await readdir(join(gitWorkspaceDir(reposDir, cwd), 'p2')), [])
 
-  const redacted = redactGitText(
-    'https://user:tok@example.com/x https://example.com/x ghp_abcdefghijklmnop Bearer abc.def',
-  )
-  assert.equal(redacted.includes('tok@'), false)
-  assert.equal(redacted.includes('ghp_'), false)
-  assert.equal(redacted.includes('abc.def'), false)
+  const dirty =
+    'GH_TOKEN=super-secret-value GITHUB_TOKEN=second-secret PGPASSWORD=third-secret ' +
+    'my_api_key: fourth-secret Authorization: token fifth-secret ' +
+    '{"access_token":"sixth-secret"} \'refresh_token\': \'seventh-secret\' ' +
+    'https://user:tok@example.com/x https://example.com/x ghp_abcdefghijklmnop Bearer abc.def'
+  const redacted = redactGitText(dirty)
+  for (const secret of [
+    'super-secret-value', 'second-secret', 'third-secret', 'fourth-secret', 'fifth-secret',
+    'sixth-secret', 'seventh-secret', 'tok@', 'ghp_', 'abc.def',
+  ]) {
+    assert.equal(redacted.includes(secret), false, secret)
+  }
   assert.ok(redacted.length <= 500)
 })
 
@@ -240,6 +303,15 @@ test('runProcess is shell-free, bounds output and terminates on timeout', async 
   )
   assert.equal(noisy.code, 0)
   assert.ok(noisy.stderr.length <= 100)
+
+  const grandchild =
+    "const { spawn } = require('node:child_process'); " +
+    "spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)'], { stdio: 'inherit' }); " +
+    'setTimeout(() => {}, 3000)'
+  const treeStart = Date.now()
+  const tree = await runProcess(process.execPath, ['-e', grandchild], { timeoutMs: 200 })
+  assert.equal(tree.timedOut, true)
+  assert.ok(Date.now() - treeStart < 1500, '进程树超时耗时 ' + (Date.now() - treeStart))
 })
 
 test('existing targets are preserved: conflicts fail, matching remotes are idempotent', async (t) => {
@@ -274,8 +346,8 @@ test('existing targets are preserved: conflicts fail, matching remotes are idemp
   assert.equal(fake.calls.length, 0)
 
   const matching = join(projectDir('p3'), 'demo')
-  await createRepo(matching, 'https://github.com/acme/demo')
-  const idempotent = await svc.clone('p3', 'https://github.com/acme/demo.git')
+  await createRepo(matching, 'ssh://git@github.com:22/acme/demo')
+  const idempotent = await svc.clone('p3', 'ssh://git@github.com/acme/demo')
   assert.equal(idempotent.status, 'ready')
   assert.equal(idempotent.path, matching)
   assert.equal(fake.calls.length, 0)
@@ -321,6 +393,213 @@ test('one in-flight clone per project while different projects run in parallel',
   const repeated = await svc.clone('p1', 'https://github.com/acme/one')
   assert.equal(repeated.status, 'ready')
   assert.equal(started.length, 2)
+})
+
+test('concurrent clone calls for the same project reserve one owner and end ready', async (t) => {
+  const { cwd, reposDir } = await workspaceFixture(t)
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  let started = 0
+  const runner = async (file, args) => {
+    started += 1
+    await gate
+    const tmp = args[3]
+    await mkdir(join(tmp, '.git'), { recursive: true })
+    await writeFile(join(tmp, '.git', 'config'), '[remote "origin"]\n\turl = ' + args[2] + '\n')
+    return okResult()
+  }
+  const svc = createGitService({ cwd, reposDir, runProcess: runner })
+  t.after(() => svc.close())
+  await svc.init()
+  const url = 'https://github.com/acme/demo'
+  const results = await Promise.all([
+    svc.clone('p', url),
+    svc.clone('p', url),
+    svc.clone('p', url + '.git'),
+  ])
+  for (const state of results) {
+    assert.equal(state.projectId, 'p')
+    assert.ok(['queued', 'cloning'].includes(state.status), state.status)
+  }
+  await until(() => started === 1, 2000, 'runner 启动')
+  await sleep(30)
+  assert.equal(started, 1)
+  release()
+  await until(async () => (await svc.status(['p'])).states.p.status === 'ready', 2000, '最终 ready')
+  const result = (await svc.status(['p'])).states.p
+  assert.equal(result.status, 'ready')
+  assert.equal(result.path, join(gitWorkspaceDir(reposDir, cwd), 'p', 'demo'))
+  assert.equal(started, 1)
+})
+
+test('a different URL is rejected while a clone is active, then starts after completion', async (t) => {
+  const { cwd, reposDir } = await workspaceFixture(t)
+  const gates = new Map()
+  const started = []
+  const runner = async (file, args) => {
+    started.push(args[2])
+    await new Promise((resolve) => {
+      gates.set(args[2], resolve)
+    })
+    const tmp = args[3]
+    await mkdir(join(tmp, '.git'), { recursive: true })
+    await writeFile(join(tmp, '.git', 'config'), '[remote "origin"]\n\turl = ' + args[2] + '\n')
+    return okResult()
+  }
+  const svc = createGitService({ cwd, reposDir, runProcess: runner })
+  t.after(() => svc.close())
+  await svc.init()
+  await svc.clone('p', 'https://github.com/acme/one')
+  await until(() => started.length === 1, 2000, 'one 启动')
+  await assert.rejects(
+    () => svc.clone('p', 'https://github.com/acme/two'),
+    (error) => error?.status === 409 && error?.code === 'clone_in_progress',
+  )
+  const same = await svc.clone('p', 'https://github.com/acme/one.git')
+  assert.ok(['queued', 'cloning'].includes(same.status))
+  assert.equal(started.length, 1)
+  gates.get('https://github.com/acme/one')()
+  await until(async () => (await svc.status(['p'])).states.p.status === 'ready', 2000, 'one 完成')
+  const oldDir = join(gitWorkspaceDir(reposDir, cwd), 'p', 'one')
+  assert.equal(await exists(join(oldDir, '.git')), true)
+  await svc.clone('p', 'https://github.com/acme/two')
+  await until(() => started.length === 2, 2000, 'two 启动')
+  gates.get('https://github.com/acme/two')()
+  await until(async () => {
+    const state = (await svc.status(['p'])).states.p
+    return state.status === 'ready' && state.url === 'https://github.com/acme/two'
+  }, 2000, 'two 完成')
+  assert.equal(await exists(join(gitWorkspaceDir(reposDir, cwd), 'p', 'two', '.git')), true)
+  assert.equal(await exists(oldDir), true)
+})
+
+test('timeout terminates the whole process tree and cleans its temporary directory promptly', {
+  skip: process.platform === 'win32', timeout: 8000,
+}, async (t) => {
+  const { cwd, reposDir } = await workspaceFixture(t)
+  const fake = await fakeGitTree(t, 3000)
+  const svc = createGitService({
+    cwd, reposDir, env: { ...process.env, PATH: fake.bin }, cloneTimeoutMs: 1000,
+  })
+  t.after(() => svc.close())
+  await svc.init()
+  const started = Date.now()
+  await svc.clone('p', 'https://github.com/acme/tree')
+  const pids = await pidsFrom(fake.pids)
+  await until(async () => (await svc.status(['p'])).states.p.status === 'failed', 3000, '超时状态')
+  const elapsed = Date.now() - started
+  const state = (await svc.status(['p'])).states.p
+  assert.equal(state.code, 'clone_timeout')
+  assert.ok(elapsed < 2500, '超时耗时过长: ' + elapsed)
+  const projectDir = join(gitWorkspaceDir(reposDir, cwd), 'p')
+  assert.deepEqual(await readdir(projectDir), [])
+  for (const pid of pids) await until(() => !alive(pid), 1500, '进程 ' + pid + ' 退出')
+})
+
+test('bridge close terminates the whole process tree and marks the clone interrupted', {
+  skip: process.platform === 'win32', timeout: 8000,
+}, async (t) => {
+  const { cwd, reposDir } = await workspaceFixture(t)
+  const fake = await fakeGitTree(t, 3000)
+  const svc = createGitService({
+    cwd, reposDir, env: { ...process.env, PATH: fake.bin }, cloneTimeoutMs: 10000,
+  })
+  await svc.init()
+  await svc.clone('p', 'https://github.com/acme/tree')
+  const pids = await pidsFrom(fake.pids)
+  const started = Date.now()
+  await svc.close()
+  const elapsed = Date.now() - started
+  assert.ok(elapsed < 2000, '关闭耗时过长: ' + elapsed)
+  const stored = JSON.parse(await readFile(gitStateFile(reposDir, cwd), 'utf8'))
+  assert.equal(stored.projects.p.status, 'failed')
+  assert.equal(stored.projects.p.code, 'clone_interrupted')
+  const projectDir = join(gitWorkspaceDir(reposDir, cwd), 'p')
+  assert.deepEqual(await readdir(projectDir), [])
+  for (const pid of pids) await until(() => !alive(pid), 1500, '进程 ' + pid + ' 退出')
+})
+
+test('multiple services sharing one workspace merge their state under a lock', async (t) => {
+  const { cwd, reposDir } = await workspaceFixture(t)
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  const runner = async (file, args) => {
+    await gate
+    const tmp = args[3]
+    await mkdir(join(tmp, '.git'), { recursive: true })
+    await writeFile(join(tmp, '.git', 'config'), '[remote "origin"]\n\turl = ' + args[2] + '\n')
+    return okResult()
+  }
+  const a = createGitService({ cwd, reposDir, runProcess: runner })
+  const b = createGitService({ cwd, reposDir, runProcess: runner })
+  t.after(() => Promise.all([a.close(), b.close()]))
+  await Promise.all([a.init(), b.init()])
+  await a.clone('p1', 'https://github.com/acme/one')
+  await b.clone('p2', 'https://github.com/acme/two')
+  release()
+  await until(async () => {
+    const left = await a.status()
+    if (left.states.p1?.status !== 'ready') return false
+    const right = await b.status()
+    if (right.states.p2?.status !== 'ready') return false
+    try {
+      const disk = JSON.parse(await readFile(gitStateFile(reposDir, cwd), 'utf8'))
+      return disk.projects.p1?.status === 'ready' && disk.projects.p2?.status === 'ready'
+    } catch {
+      return false
+    }
+  }, 3000, '两个实例就绪')
+  const stored = JSON.parse(await readFile(gitStateFile(reposDir, cwd), 'utf8'))
+  assert.equal(stored.projects.p1.status, 'ready')
+  assert.equal(stored.projects.p2.status, 'ready')
+  const restarted = createGitService({ cwd, reposDir, runProcess: runner })
+  t.after(() => restarted.close())
+  await restarted.init()
+  const after = (await restarted.status()).states
+  assert.equal(after.p1?.status, 'ready')
+  assert.equal(after.p2?.status, 'ready')
+})
+
+test('a symlinked workspace directory is rejected without writing outside reposDir', async (t) => {
+  const { root, cwd, reposDir } = await workspaceFixture(t)
+  const workspaceDir = gitWorkspaceDir(reposDir, cwd)
+  const external = join(root, 'external')
+  await mkdir(reposDir, { recursive: true })
+  await mkdir(external)
+  await symlink(external, workspaceDir)
+  const svc = createGitService({ cwd, reposDir, runProcess: fakeGitRunner().runner })
+  t.after(() => svc.close())
+  await svc.init()
+  await assert.rejects(
+    () => svc.clone('p', 'https://github.com/acme/demo'),
+    (error) => error?.status === 409 && error?.code === 'git_target_unsafe',
+  )
+  await assert.rejects(
+    () => svc.status(['p']),
+    (error) => error?.status === 409 && error?.code === 'git_target_unsafe',
+  )
+  assert.deepEqual(await readdir(external), [])
+})
+
+test('reserved project ids are rejected and records use a clean prototype-free map', async (t) => {
+  const { cwd, reposDir } = await workspaceFixture(t)
+  const svc = createGitService({ cwd, reposDir, runProcess: fakeGitRunner().runner })
+  t.after(() => svc.close())
+  await svc.init()
+  for (const id of ['__proto__', 'constructor', 'prototype', 'toString']) {
+    await assert.rejects(
+      () => svc.clone(id, 'https://github.com/acme/demo'),
+      (error) => error?.status === 400 && error?.code === 'invalid_input',
+      id,
+    )
+  }
+  await svc.clone('p1', 'https://github.com/acme/demo')
+  await until(async () => (await svc.status(['p1'])).states.p1?.status === 'ready', 2000)
+  const queried = await svc.status(['__proto__', 'constructor', 'p1'])
+  assert.deepEqual(Object.keys(queried.states), ['p1'])
+  const stored = JSON.parse(await readFile(gitStateFile(reposDir, cwd), 'utf8'))
+  assert.deepEqual(Object.keys(stored.projects), ['p1'])
+  assert.equal(({}).polluted, undefined)
 })
 
 test('failed clones can be retried and restart recovery downgrades stale states', async (t) => {
@@ -638,6 +917,10 @@ test('git API validates inputs, respects auth and workspace scope, and keeps wor
     ['git/clone', { projectId: 'p1', url: 'https://user:token@github.com/acme/demo' }],
     ['git/clone', { projectId: '../x', url: 'https://github.com/acme/demo' }],
     ['git/clone', { projectId: 'p1', url: 'https://github.com/acme/demo', extra: true }],
+    ['git/clone', { projectId: '__proto__', url: 'https://github.com/acme/demo' }],
+    ['git/clone', { projectId: 'constructor', url: 'https://github.com/acme/demo' }],
+    ['git/status', { projectIds: ['__proto__'] }],
+    ['git/status', { projectIds: ['toString'] }],
     ['git/status', { projectIds: 'p1' }],
     ['git/status', { projectIds: ['../x'] }],
     ['git/status', { projectIds: ['p1'], extra: true }],
@@ -652,6 +935,15 @@ test('git API validates inputs, respects auth and workspace scope, and keeps wor
   for (const body of [{}, { projectId: 'a' }, { projectId: 'p1', url: 'file:///etc/passwd' }]) {
     const error = await json(client.post('git/clone', body), 400)
     assert.equal(error.code, 'invalid_input')
+  }
+  for (const id of ['__proto__', 'constructor', 'prototype', 'toString']) {
+    const cloneError = await json(
+      client.post('git/clone', { projectId: id, url: 'https://github.com/acme/demo' }),
+      400,
+    )
+    assert.equal(cloneError.code, 'invalid_input')
+    const statusError = await json(client.post('git/status', { projectIds: [id] }), 400)
+    assert.equal(statusError.code, 'invalid_input')
   }
 
   const saved = await json(client.post('workspace/save', {
@@ -668,6 +960,18 @@ test('git API validates inputs, respects auth and workspace scope, and keeps wor
   const active = await json(client.post('git/status', { projectIds: ['p1', 'p2'] }), 200)
   assert.ok(['queued', 'cloning'].includes(active.states.p1.status))
   assert.equal(active.states.p2, undefined)
+  assert.equal(Object.keys(active.states).includes('__proto__'), false)
+  const sameClone = await json(
+    client.post('git/clone', { projectId: 'p1', url: 'https://github.com/acme/demo.git' }),
+    200,
+  )
+  assert.ok(['queued', 'cloning'].includes(sameClone.status))
+  assert.equal(started, 1)
+  const busy = await json(
+    client.post('git/clone', { projectId: 'p1', url: 'https://github.com/acme/two' }),
+    409,
+  )
+  assert.equal(busy.code, 'clone_in_progress')
 
   const resaved = await json(client.post('workspace/save', {
     baseRevision: saved.revision,
@@ -718,6 +1022,52 @@ test('git API validates inputs, respects auth and workspace scope, and keeps wor
   const otherStatus = await json(other.post('git/status', {}), 200)
   assert.deepEqual(otherStatus, { states: {} })
   assert.equal((await json(other.post('git/status', { projectIds: ['p1'] }), 200)).states.p1, undefined)
+})
+
+test('git status API and state file never expose credentials from stderr', async (t) => {
+  const root = await tempRoot(t, 'peri-nsh-git-redact-api-')
+  const cwd = join(root, 'cwd')
+  await mkdir(cwd)
+  const canonical = await realpath(cwd)
+  const reposDir = join(root, 'repos')
+  const secrets = [
+    'gh-token-value', 'github-token-value', 'pg-value',
+    'auth-token-value', 'json-value', 'bearer-value',
+  ]
+  const stderr =
+    `fatal: clone failed GH_TOKEN=${secrets[0]} GITHUB_TOKEN=${secrets[1]} PGPASSWORD=${secrets[2]} ` +
+    `Authorization: token ${secrets[3]} {"access_token":"${secrets[4]}"} Bearer ${secrets[5]} ` +
+    'https://alice:ghp_abcdefghijklmnop@github.com/acme/demo'
+  const runProcess = async (file, args) => {
+    await writeFile(join(args[3], 'partial'), 'x')
+    return okResult({ code: 128, stderr })
+  }
+  const bridge = await startBridge({
+    port: 0,
+    cwd: canonical,
+    dotFile: join(root, 'dot.json'),
+    workspaceFile: join(root, 'ws.json'),
+    reposDir,
+    gitOptions: { runProcess, findGh: async () => null },
+    transport: { async close() {} },
+  })
+  t.after(() => bridge.close())
+  const client = bridgeClient(bridge)
+  await client.init()
+  await json(client.post('git/clone', { projectId: 'p', url: 'https://github.com/acme/demo' }), 200)
+  let state
+  await until(async () => {
+    const response = await (await client.post('git/status', { projectIds: ['p'] })).json()
+    state = response.states.p
+    return state?.status === 'failed'
+  }, 2000, '失败状态')
+  const response = JSON.stringify(state)
+  const stored = await readFile(gitStateFile(reposDir, canonical), 'utf8')
+  for (const secret of [...secrets, 'ghp_', 'alice']) {
+    assert.equal(response.includes(secret), false, '响应泄漏 ' + secret)
+    assert.equal(stored.includes(secret), false, '状态文件泄漏 ' + secret)
+  }
+  assert.match(state.error, /\[redacted\]/)
 })
 
 test('bridge defaults repos to XDG_DATA_HOME and --repos-dir overrides it', async (t) => {

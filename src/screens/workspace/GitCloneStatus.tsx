@@ -1,5 +1,5 @@
 import { Text, View, cleanup, effect, signal, token } from "nsh";
-import { gitRepoName } from "../../../shared/git-url.mjs";
+import { gitRepoName, sameGitUrl } from "../../../shared/git-url.mjs";
 import { gitStatus } from "../../client/api";
 import { cloneState, requestClone, setCloneState } from "../../state/git";
 import { epoch } from "../../state/workspace";
@@ -9,6 +9,8 @@ import { Button, Icon } from "../../ui/index";
 
 export function GitCloneStatus(props: { projectId: string; url?: string; poll?: boolean }) {
   const state = () => cloneState(props.projectId);
+  const matches = (current: ReturnType<typeof state>) =>
+    !current || !current.url || !props.url || sameGitUrl(current.url, props.url);
   const retrying = signal(false);
   let alive = true;
   cleanup(() => {
@@ -17,7 +19,14 @@ export function GitCloneStatus(props: { projectId: string; url?: string; poll?: 
 
   effect(() => {
     const current = state();
-    if (!props.poll || !current || (current.status !== "queued" && current.status !== "cloning")) return;
+    if (
+      !props.poll ||
+      !current ||
+      !matches(current) ||
+      (current.status !== "queued" && current.status !== "cloning")
+    ) {
+      return;
+    }
     const projectId = props.projectId;
     const requestEpoch = epoch();
     const requestInstance = instance();
@@ -61,27 +70,35 @@ export function GitCloneStatus(props: { projectId: string; url?: string; poll?: 
   return (
     <If when={state()}>
       {(current) => {
+        const mismatch = () => !matches(current());
         const status = () => current().status;
-        const targetUrl = () => current().url || props.url || "";
+        const targetUrl = () => (mismatch() ? (props.url || "") : (current().url || props.url || ""));
         const repo = () => gitRepoName(targetUrl()) || targetUrl() || "仓库";
-        const running = () => status() === "queued" || status() === "cloning";
+        const running = () => !mismatch() && (status() === "queued" || status() === "cloning");
         const failed = () => status() === "failed";
+        const needsRetry = () => mismatch() || failed();
         const title = () =>
-          status() === "queued"
-            ? "等待克隆 " + repo()
-            : status() === "cloning"
-              ? "正在克隆 " + repo()
-              : status() === "ready"
-                ? "已克隆 " + repo()
-                : "克隆失败 " + repo();
+          mismatch()
+            ? "克隆待重试 " + repo()
+            : status() === "queued"
+              ? "等待克隆 " + repo()
+              : status() === "cloning"
+                ? "正在克隆 " + repo()
+                : status() === "ready"
+                  ? "已克隆 " + repo()
+                  : "克隆失败 " + repo();
         const detail = () =>
-          status() === "queued"
-            ? "克隆任务已排队，随后开始下载。"
-            : status() === "cloning"
-              ? "正在从远程仓库拉取到本机。"
-              : status() === "ready"
-                ? current().path || "仓库已克隆到本机。"
-                : current().error || "克隆失败，请重试。";
+          mismatch()
+            ? status() === "queued" || status() === "cloning"
+              ? "该项目正在克隆其他仓库，请等待结束后重试。"
+              : "本地克隆状态与当前绑定的仓库不一致，请重试克隆当前绑定。"
+            : status() === "queued"
+              ? "克隆任务已排队，随后开始下载。"
+              : status() === "cloning"
+                ? "正在从远程仓库拉取到本机。"
+                : status() === "ready"
+                  ? current().path || "仓库已克隆到本机。"
+                  : current().error || "克隆失败，请重试。";
         return (
           <View
             role="status"
@@ -96,8 +113,8 @@ export function GitCloneStatus(props: { projectId: string; url?: string; poll?: 
             }}
           >
             <Icon
-              name={failed() ? "circle-help" : running() ? "download" : "check"}
-              tone={failed() ? "danger" : "default"}
+              name={needsRetry() ? "circle-help" : running() ? "download" : "check"}
+              tone={needsRetry() ? "danger" : "default"}
               size={18}
             />
             <View style={{ flex: 1, gap: 2 }}>
@@ -108,15 +125,15 @@ export function GitCloneStatus(props: { projectId: string; url?: string; poll?: 
                 style={{
                   fontSize: 13,
                   lineHeight: 19,
-                  color: failed() ? token("destructive") : token("secondary-foreground"),
+                  color: needsRetry() ? token("destructive") : token("secondary-foreground"),
                   numberOfLines: 3,
-                  userSelect: status() === "ready" ? "text" : undefined,
+                  userSelect: status() === "ready" && !mismatch() ? "text" : undefined,
                 }}
               >
                 {detail()}
               </Text>
             </View>
-            <If when={failed() && !!props.url}>
+            <If when={needsRetry() && !!props.url}>
               <Button
                 label="重试"
                 variant="outline"

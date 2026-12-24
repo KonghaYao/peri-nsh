@@ -6,6 +6,20 @@ const CONTROL = /[\u0000-\u001f\u007f]/
 const SPACE = /\s/
 const HOST = /^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*$/
 const SEGMENT = /^[A-Za-z0-9._~-]{1,100}$/
+const PROJECT_ID = /^[A-Za-z0-9_-]{1,64}$/
+const RESERVED_PROJECT_IDS = new Set(['__proto__', 'constructor', 'prototype'])
+
+/** Shared projectId rule for Git clone/status requests and stored state keys. */
+export function gitProjectIdProblem(value) {
+  if (typeof value !== 'string' || !PROJECT_ID.test(value)) return '请检查 projectId'
+  if (
+    RESERVED_PROJECT_IDS.has(value) ||
+    Object.prototype.hasOwnProperty.call(Object.prototype, value)
+  ) {
+    return '项目标识不能使用保留名称'
+  }
+  return ''
+}
 
 function pathSegments(path, { absolute = false } = {}) {
   if (!path || path.includes('\\')) return null
@@ -111,8 +125,11 @@ function comparable(url) {
   }
   const parsed = new URL(url)
   const path = stripGitSuffix(parsed.pathname.replace(/\/+$/, ''))
+  const port = parsed.port && !(parsed.protocol === 'ssh:' && parsed.port === '22')
+    ? ':' + parsed.port
+    : ''
   return parsed.protocol + '//' + (parsed.username ? parsed.username + '@' : '') +
-    parsed.host.toLowerCase() + path
+    parsed.hostname.toLowerCase() + port + path
 }
 
 /** Whether two repository URLs identify the same remote (ignoring a .git suffix). */

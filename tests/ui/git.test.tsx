@@ -69,11 +69,24 @@ test("新建项目填写 Git 地址：保存快照含绑定并自动经历排队
   let newId = "";
   const states: Record<string, CloneState> = {};
   let polls = 0;
+  let cloneStarted = false;
   const net = network(
     {
-      ...cloneFixture(states),
+      [route + "git/clone"]: (request: StubRequest) => {
+        const body = JSON.parse(request.body ?? "{}") as { projectId: string; url: string };
+        cloneStarted = true;
+        newId = body.projectId;
+        const state: CloneState = {
+          projectId: body.projectId,
+          status: "queued",
+          url: body.url,
+          updatedAt: 10,
+        };
+        states[body.projectId] = state;
+        return { body: state };
+      },
       ...statusFixture(states, (ids) => {
-        if (!newId || ids.length !== 1 || ids[0] !== newId) return;
+        if (!cloneStarted || !newId || ids.length !== 1 || ids[0] !== newId) return;
         polls += 1;
         if (polls === 1) {
           states[newId] = {
@@ -445,9 +458,198 @@ test("离开项目后停止状态轮询，返回项目后恢复并完成", async
   await a.waitFor("已克隆 demo", { timeout: 5000 });
 });
 
-test("无绑定项目保持原有项目页面", async () => {
+test("无绑定项目保持原有项目页面且不请求克隆状态", async () => {
   const a: App = await openWeb();
+  expect(sent(a, "git/status")).toHaveLength(0);
   expect(a.shows("已克隆")).toBe(false);
   expect(a.shows("正在克隆")).toBe(false);
   expect(a.shows("克隆失败")).toBe(false);
+});
+
+test("克隆请求网络错误显示中文提示并可重试", async () => {
+  const server = workspaceServer();
+  const states: Record<string, CloneState> = {};
+  let fail = true;
+  const net = network(
+    {
+      [route + "git/clone"]: (request: StubRequest) => {
+        const body = JSON.parse(request.body ?? "{}") as { projectId: string; url: string };
+        if (fail) return { error: "Failed to fetch" };
+        const state: CloneState = {
+          projectId: body.projectId,
+          status: "ready",
+          path: "/tmp/repos/acme/demo",
+          url: body.url,
+          updatedAt: Date.now() + 60_000,
+        };
+        states[body.projectId] = state;
+        return { body: state };
+      },
+      ...statusFixture(states),
+    },
+    server,
+  );
+  const a = await openWeb({ network: net });
+  await a.press("label:新建项目 >> nth=0");
+  await a.type("项目名称", "网络错误");
+  await a.type("Git 仓库地址", "https://github.com/acme/demo");
+  await a.press("创建项目");
+  await a.waitUntil(() => sent(a, "git/clone").length === 1);
+  await a.waitFor("克隆失败 demo");
+  expect(a.texts().join(" ")).toContain("无法连接本机服务，请检查服务状态后重试。");
+  expect(a.texts().join(" ")).not.toContain("Failed to fetch");
+  fail = false;
+  await a.press("重试");
+  await a.waitUntil(() => sent(a, "git/clone").length === 2);
+  await a.waitFor("已克隆 demo");
+  expect(a.texts().join(" ")).toContain("/tmp/repos/acme/demo");
+});
+
+test("活动克隆期间修改绑定 URL：保存成功但 clone 409 显示待重试，稍后可重试", async () => {
+  const oldUrl = "https://github.com/acme/one";
+  const newUrl = "https://github.com/acme/two";
+  const server = workspaceServer(workspaceWithGit(oldUrl));
+  const states: Record<string, CloneState> = {
+    super: {
+      projectId: "super",
+      status: "cloning",
+      url: oldUrl,
+      updatedAt: Date.now() - 10_000,
+    },
+  };
+  let busy = true;
+  const net = network(
+    {
+      ...statusFixture(states),
+      [route + "git/clone"]: (request: StubRequest) => {
+        const body = JSON.parse(request.body ?? "{}") as { projectId: string; url: string };
+        if (busy) {
+          return {
+            status: 409,
+            body: {
+              error: "该项目正在克隆其他仓库，请等待结束后重试",
+              code: "clone_in_progress",
+            },
+          };
+        }
+        const state: CloneState = {
+          projectId: body.projectId,
+          status: "ready",
+          path: "/tmp/repos/super/two",
+          url: body.url,
+          updatedAt: Date.now() + 60_000,
+        };
+        states.super = state;
+        return { body: state };
+      },
+    },
+    server,
+  );
+  const a = await openWeb({ network: net });
+  await a.waitFor("正在克隆 one");
+  await a.press("项目选项");
+  await a.press("项目设置");
+  expect(a.value("Git 仓库地址")).toBe(oldUrl);
+  await a.clear("Git 仓库地址");
+  await a.type("Git 仓库地址", newUrl);
+  await a.press("保存更改");
+  await a.waitUntil(() => JSON.stringify(server.workspace).includes("acme/two"));
+  await a.waitUntil(() => sent(a, "git/clone").length === 1);
+  expect(payload(a, "git/clone")).toEqual({ projectId: "super", url: newUrl });
+  await a.waitFor("克隆失败 two");
+  expect(a.texts().join(" ")).toContain("该项目正在克隆其他仓库，请等待结束后重试。");
+  expect(a.shows("已克隆 one")).toBe(false);
+  busy = false;
+  await a.press("重试");
+  await a.waitUntil(() => sent(a, "git/clone").length === 2);
+  await a.waitFor("已克隆 two");
+  expect(a.texts().join(" ")).toContain("/tmp/repos/super/two");
+});
+
+test("状态或响应 URL 与当前绑定不一致时不显示为已克隆并可重试", async () => {
+  const oldUrl = "https://github.com/acme/one";
+  const newUrl = "https://github.com/acme/two";
+  const server = workspaceServer(workspaceWithGit(newUrl));
+  const states: Record<string, CloneState> = {
+    super: {
+      projectId: "super",
+      status: "ready",
+      path: "/tmp/repos/super/one",
+      url: oldUrl,
+      updatedAt: Date.now() - 10_000,
+    },
+  };
+  let attempts = 0;
+  const net = network(
+    {
+      ...statusFixture(states),
+      [route + "git/clone"]: (request: StubRequest) => {
+        const body = JSON.parse(request.body ?? "{}") as { projectId: string; url: string };
+        attempts += 1;
+        if (attempts === 1) {
+          return {
+            body: {
+              projectId: body.projectId,
+              status: "ready",
+              path: "/tmp/repos/super/one",
+              url: oldUrl,
+              updatedAt: Date.now() + 60_000,
+            },
+          };
+        }
+        const state: CloneState = {
+          projectId: body.projectId,
+          status: "ready",
+          path: "/tmp/repos/super/two",
+          url: newUrl,
+          updatedAt: Date.now() + 120_000,
+        };
+        states.super = state;
+        return { body: state };
+      },
+    },
+    server,
+  );
+  const a = await openWeb({ network: net });
+  await a.waitFor("克隆待重试 two");
+  expect(a.texts().join(" ")).toContain("本地克隆状态与当前绑定的仓库不一致");
+  expect(a.shows("已克隆 one")).toBe(false);
+  expect(a.shows("已克隆 two")).toBe(false);
+  await a.press("重试");
+  await a.waitUntil(() => sent(a, "git/clone").length === 1);
+  expect(payload(a, "git/clone")).toEqual({ projectId: "super", url: newUrl });
+  await a.waitFor("克隆失败 two");
+  expect(a.texts().join(" ")).toContain("该项目正在克隆其他仓库，请等待结束后重试。");
+  expect(a.shows("已克隆 one")).toBe(false);
+  await a.press("重试");
+  await a.waitUntil(() => sent(a, "git/clone").length === 2);
+  await a.waitFor("已克隆 two");
+  expect(a.texts().join(" ")).toContain("/tmp/repos/super/two");
+});
+
+test("多项目工作区只查询当前绑定项目的状态，不触发 projectIds 上限", async () => {
+  const workspace = fixture();
+  workspace.projects = Array.from({ length: 260 }, (_, i) => ({
+    id: "p" + i,
+    title: "项目 " + i,
+    instructions: "",
+    ...(i === 259 ? { git: { url: "https://github.com/acme/demo" } } : {}),
+  }));
+  workspace.project = "p259";
+  workspace.sessions = {};
+  workspace.drafts = {};
+  const server = workspaceServer(workspace);
+  const states: Record<string, CloneState> = {
+    p259: {
+      projectId: "p259",
+      status: "ready",
+      path: "/tmp/repos/p259/demo",
+      url: "https://github.com/acme/demo",
+      updatedAt: Date.now() - 10_000,
+    },
+  };
+  const a = await openWeb({ network: network(statusFixture(states), server) });
+  await a.waitFor("已克隆 demo");
+  expect(sent(a, "git/status")).toHaveLength(1);
+  expect(payload(a, "git/status")).toEqual({ projectIds: ["p259"] });
 });
