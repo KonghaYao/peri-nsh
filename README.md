@@ -48,6 +48,17 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 
 **文件与信任范围**　`--cwd` 的规范路径标识工作区，未自动挂载项目目录。每个 `environment.type = "none"` 会话使用 Mini 管理的目录。目录分开不提供操作系统隔离，工具有可能以本机用户权限执行命令。只在可信设备使用，不向公网转发端口。项目说明随该项目每轮消息发送，文件、笔记和链接需手动选中。内容会交给配置的模型提供方。
 
+## 从项目开始工作
+
+在侧栏选择项目后，可以直接写新消息，也可以从「最近聊天」继续上次的任务。首页展示项目名称和说明摘要，打开右上角的项目设置可编辑完整说明和 Git 绑定。点击「规划任务」「审阅代码」或「整理资料」只会补充草稿。
+
+- **保存和引用资料**　在「项目来源」里添加文件、链接或笔记，只保存到项目。点击条目可预览，点右侧「引用」加入当前草稿。输入框里的资料标签可打开详情，旁边的 × 只移除本次引用。
+- **起草**　点击输入框工具栏的「引用」或输入 `@` 筛选本项目资料，点「多选资料」可批量选择。点击「指令」或在行首输入 `/` 查找命令。用方向键选择、Enter 确认、Esc 关闭。窄屏保留图标。
+- **切换任务**　每个项目的起草区、各聊天和 dot 各自保留文字与附件。侧栏标出草稿、待发和当前运行状态。模型偏好本身不会显示为草稿。
+- **查找与跳转**　按 Ctrl/⌘ + K 或点击侧栏搜索，查找聊天、项目、资料及常用操作。方向键选中后按 Enter 打开，Esc 退出。跨项目资料先预览，未打开聊天的正文需显式选择搜索。
+
+[项目首页](docs/verification/workspace.png) · [引用资料](docs/verification/composer.png) · [全局搜索](docs/verification/search.png) · [窄屏布局](docs/verification/workspace-mobile.png)
+
 ## 聊天正文与执行记录
 
 聊天默认保留项目树、会话正文和底部输入框。生成中或当前已加载的消息有工具记录、任务计划时，点标题栏的「执行记录」查看本轮或最近一次执行。宽屏在右侧展开，窄屏放在消息和输入框之间。关闭后工具卡回到原消息。Esc 优先关闭前景交互和面板，切换会话会收起面板。
@@ -147,12 +158,15 @@ mise run verify
 python3 -m pip install playwright
 python3 -m playwright install chromium
 mise exec -- npm run test:chat
+mise exec -- npm run test:workspace
 mise -E mini exec -- npm run dogfood
 ```
 
 `mise run dev` 仅启动绑定 `127.0.0.1` 的 Web 开发宿主（`npm run dev`）用于 UI 预览，不启动 bridge 也不代理 `/api`；完整工作台需先 `mise run build`，再用 `mise -E mini exec -- npm start -- --cwd /path/to/project`（外接模式 `mise exec -- npm start -- --cwd /path/to/project`）由 bridge 同源提供页面和 API。`mise run test` 依次运行 [NSH Web 界面测试](tests/ui/) 和 [Node 测试](tests/node/)，可用 `mise run test:ui` 或 `mise run test:node` 单独运行。默认 Web 测试不包含原生桌面客户端用例；这些用例位于 [tests/client/](tests/client/)，需显式运行 `mise run client:test`（`npm run client:test`）。`mise run verify` 依次执行 check、Web test 与 build。浏览器场景和模拟网关放在 [tests/e2e/](tests/e2e/)，`mise run test:e2e` 用 Python 标准库单独测试网关重试；需要 Playwright 的浏览器验收与性能测试单列，见下文与 [CI 说明](.github/workflows/ci.yml)。
 
 `npm run test:chat` 使用打包后的 NSH Web、实际 Node bridge 和本机模拟网关，无需模型密钥。覆盖 1440×960、390×844、图表缩放、源码切换、追问草稿与外链限制。可加 `-- --screenshot .nsh/chat.png` 生成示例截图。该测试还在独立浏览器环境模拟桌面 WebView 消息收发，原生窗口仍需在目标系统验证。
+
+`npm run test:workspace` 在打包版 Web 上使用同一套本机服务，以示例数据填充初始工作区和会话列表。它通过键盘和点击检查资料引用、搜索预览、跨项目草稿隔离和窄屏导航。追加 `-- --screens .nsh/workspace` 可复现以上四张工作台截图。
 
 Dogfood 用隔离的 HOME、临时模型配置和数据目录，需通过 `mise -E mini install --locked` 准备 Linux peri-mini runtime（`peri-swarm-mini`、`peri-swarm`、`peri-sandbox`、`pgboxdb`），保留 Mini 默认端口空闲。离线启动不读取个人模型密钥。测试走实际 Web 构建、Node 服务、Mini、PGBoxDB 和工具链，上游模型由确定性的回环服务扮演。默认将截图写入 `.nsh/dogfood/`。也可指定 `npm run dogfood -- --chromium /path/to/chromium --screens /path/to/output`。详见[验证步骤及环境差异](docs/verification/nsh-mini.md)。
 
