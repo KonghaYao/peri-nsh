@@ -151,7 +151,7 @@ Git 绑定是项目记录中的可选字段 `projects[].git = {url}`，由 `shar
 
 ### GitHub CLI 仓库列表
 
-`/api/git/github` 每次调用都在 `PATH` 的绝对目录中查找可执行文件（`access(X_OK)`，Windows 使用 `gh.exe`），不调用 `gh auth status`。执行固定参数 `gh repo list --limit 50 --json nameWithOwner,description,isPrivate,url`，不经过 shell，超时 15 秒，stdout 上限 512 KiB、stderr 上限 64 KiB；`gh` 环境保留 `GH_TOKEN`/`GITHUB_TOKEN`/`GH_CONFIG_DIR`，删除 `PERI_*`、`PG*`、`DATABASE_URL` 并设置 `GH_PROMPT_DISABLED=1`。退出码 0 时严格解析 JSON 数组（最多 50 项，要求 `nameWithOwner` 形如 `owner/repo`、`description` 为字符串或 `null`、`isPrivate` 为布尔、`url` 为合法 HTTPS Git 地址），只输出白名单字段并保持 gh 返回顺序；其他情况按原因返回 `gh_missing`、`gh_not_logged_in`、`gh_failed`、`gh_timeout`、`gh_output_limit` 或 `gh_bad_response`，HTTP 状态保持 200，不返回 stderr、账号或令牌。前端只在用户打开选择器时请求该接口；`gh` 不可用时仍可手动填写仓库地址。
+`/api/git/github` 每次调用都在 `PATH` 的绝对目录中查找可执行文件（`access(X_OK)`，Windows 使用 `gh.exe`），不调用 `gh auth status`。执行固定参数 `gh repo list --limit 50 --json nameWithOwner,description,isPrivate,url`，不经过 shell，超时 15 秒，stdout 上限 512 KiB、stderr 上限 64 KiB；`gh` 环境保留 `GH_TOKEN`/`GITHUB_TOKEN`/`GH_CONFIG_DIR`，删除 `PERI_*`、`PG*`、`DATABASE_URL` 并设置 `GH_PROMPT_DISABLED=1`。gh 配置目录遵循标准优先级：显式 `GH_CONFIG_DIR` 原样保留；否则若 `$XDG_CONFIG_HOME/gh/hosts.yml` 存在则保留 `XDG_CONFIG_HOME` 交给 gh 使用；若 `XDG_CONFIG_HOME` 被隔离且其下没有 gh 登录配置，而 `$HOME/.config/gh/hosts.yml` 存在，则仅为 gh 子进程设置 `GH_CONFIG_DIR=$HOME/.config/gh`；两者都无配置时保持未登录行为。回退只检查路径是否存在，不读取、记录或回显 `hosts.yml` 内容或令牌，也不修改 bridge 进程或全局环境变量。退出码 0 时严格解析 JSON 数组（最多 50 项，要求 `nameWithOwner` 形如 `owner/repo`、`description` 为字符串或 `null`、`isPrivate` 为布尔、`url` 为合法 HTTPS Git 地址），只输出白名单字段并保持 gh 返回顺序；其他情况按原因返回 `gh_missing`、`gh_not_logged_in`、`gh_failed`、`gh_timeout`、`gh_output_limit` 或 `gh_bad_response`，HTTP 状态保持 200，不返回 stderr、账号或令牌。前端只在用户打开选择器时请求该接口；`gh` 不可用时仍可手动填写仓库地址。
 
 ## MCP 管理契约与安全边界
 

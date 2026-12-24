@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { constants } from 'node:fs'
+import { constants, existsSync } from 'node:fs'
 import { access, lstat, mkdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -61,9 +61,39 @@ export function gitEnvironment(env = process.env) {
   return { ...filteredEnv(env), GIT_TERMINAL_PROMPT: '0' }
 }
 
+function ghConfigFileExists(path) {
+  try {
+    return existsSync(path)
+  } catch {
+    return false
+  }
+}
+
+// gh resolves its config from GH_CONFIG_DIR, then $XDG_CONFIG_HOME/gh, then
+// $HOME/.config/gh. The bridge may isolate XDG_CONFIG_HOME for its own dot
+// files, so fall back to the real per-user gh directory when the isolated XDG
+// directory has no login config. Only paths are checked, never file contents.
+function ghFallbackConfigDir(env) {
+  if (typeof env.GH_CONFIG_DIR === 'string' && env.GH_CONFIG_DIR !== '') return null
+  if (typeof env.XDG_CONFIG_HOME !== 'string' || env.XDG_CONFIG_HOME === '') return null
+  if (
+    isAbsolute(env.XDG_CONFIG_HOME)
+    && ghConfigFileExists(join(env.XDG_CONFIG_HOME, 'gh', 'hosts.yml'))
+  ) {
+    return null
+  }
+  if (typeof env.HOME !== 'string' || !isAbsolute(env.HOME)) return null
+  const homeConfig = join(env.HOME, '.config', 'gh')
+  return ghConfigFileExists(join(homeConfig, 'hosts.yml')) ? homeConfig : null
+}
+
 // gh keeps GH_TOKEN / GITHUB_TOKEN, which desktopEnvironment deliberately drops.
 export function ghEnvironment(env = process.env) {
-  return { ...filteredEnv(env), GH_PROMPT_DISABLED: '1' }
+  const source = env ?? {}
+  const result = { ...filteredEnv(source), GH_PROMPT_DISABLED: '1' }
+  const configDir = ghFallbackConfigDir(source)
+  if (configDir) result.GH_CONFIG_DIR = configDir
+  return result
 }
 
 export function redactGitText(value, url = '') {

@@ -11,7 +11,8 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import {
-  createGitService, findExecutable, gitStateFile, gitWorkspaceDir, redactGitText, runProcess,
+  createGitService, findExecutable, ghEnvironment, gitStateFile, gitWorkspaceDir, redactGitText,
+  runProcess,
 } from '../../bridge/git.mjs'
 import { startBridge } from '../../bridge/server.mjs'
 import { writeAtomic } from '../../bridge/file-store.mjs'
@@ -795,6 +796,126 @@ test('gh repository listing classifies failures and returns a bounded whitelist'
   found = async () => null
   result = await svc.githubRepos()
   assert.equal(result.reason, 'gh_missing')
+})
+
+test('gh environment falls back to the user config when XDG_CONFIG_HOME is isolated', async (t) => {
+  const root = await tempRoot(t, 'peri-nsh-gh-config-')
+  const isolated = join(root, 'xdg-isolated')
+  const home = join(root, 'home')
+  const homeConfig = join(home, '.config', 'gh')
+  const xdgWithGh = join(root, 'xdg-with-gh')
+  const xdgConfig = join(xdgWithGh, 'gh')
+  const emptyHome = join(root, 'home-empty')
+  await mkdir(isolated)
+  await mkdir(homeConfig, { recursive: true })
+  await mkdir(xdgConfig, { recursive: true })
+  await mkdir(emptyHome)
+  await writeFile(join(homeConfig, 'hosts.yml'), 'placeholder\n')
+  await writeFile(join(xdgConfig, 'hosts.yml'), 'placeholder\n')
+
+  const base = {
+    PATH: '/usr/bin',
+    HOME: home,
+    XDG_CONFIG_HOME: isolated,
+    GH_TOKEN: 'ghp_test_token_value',
+    GITHUB_TOKEN: 'test_github_token_value',
+    PERI_SWARM_API_KEY: 'secret',
+    PG_HOST: 'db',
+    DATABASE_URL: 'postgres://secret',
+  }
+  const env = ghEnvironment(base)
+  assert.equal(env.GH_CONFIG_DIR, homeConfig)
+  assert.equal(env.XDG_CONFIG_HOME, isolated)
+  assert.equal(env.HOME, home)
+  assert.equal(env.GH_TOKEN, 'ghp_test_token_value')
+  assert.equal(env.GITHUB_TOKEN, 'test_github_token_value')
+  assert.equal(env.GH_PROMPT_DISABLED, '1')
+  assert.equal(env.PERI_SWARM_API_KEY, undefined)
+  assert.equal(env.PG_HOST, undefined)
+  assert.equal(env.DATABASE_URL, undefined)
+  assert.equal(Object.hasOwn(base, 'GH_CONFIG_DIR'), false)
+  assert.equal(Object.hasOwn(base, 'GH_PROMPT_DISABLED'), false)
+
+  const preferredXdg = ghEnvironment({ ...base, XDG_CONFIG_HOME: xdgWithGh })
+  assert.equal(preferredXdg.XDG_CONFIG_HOME, xdgWithGh)
+  assert.equal(Object.hasOwn(preferredXdg, 'GH_CONFIG_DIR'), false)
+
+  const explicit = ghEnvironment({ ...base, GH_CONFIG_DIR: '/explicit/gh' })
+  assert.equal(explicit.GH_CONFIG_DIR, '/explicit/gh')
+  const explicitWithXdg = ghEnvironment({
+    ...base,
+    XDG_CONFIG_HOME: xdgWithGh,
+    GH_CONFIG_DIR: '/explicit/gh',
+  })
+  assert.equal(explicitWithXdg.GH_CONFIG_DIR, '/explicit/gh')
+
+  const neither = ghEnvironment({ PATH: '/usr/bin', HOME: emptyHome, XDG_CONFIG_HOME: isolated })
+  assert.equal(Object.hasOwn(neither, 'GH_CONFIG_DIR'), false)
+
+  const relativeXdg = ghEnvironment({ PATH: '/usr/bin', HOME: home, XDG_CONFIG_HOME: 'relative/xdg' })
+  assert.equal(relativeXdg.GH_CONFIG_DIR, homeConfig)
+
+  const noXdg = ghEnvironment({ PATH: '/usr/bin', HOME: home })
+  assert.equal(Object.hasOwn(noXdg, 'GH_CONFIG_DIR'), false)
+  const emptyXdg = ghEnvironment({ PATH: '/usr/bin', HOME: home, XDG_CONFIG_HOME: '' })
+  assert.equal(Object.hasOwn(emptyXdg, 'GH_CONFIG_DIR'), false)
+
+  const noHome = ghEnvironment({ XDG_CONFIG_HOME: isolated })
+  assert.equal(Object.hasOwn(noHome, 'GH_CONFIG_DIR'), false)
+})
+
+test('gh subprocess finds the user config when XDG_CONFIG_HOME is isolated', async (t) => {
+  const root = await tempRoot(t, 'peri-nsh-fake-gh-')
+  const bin = join(root, 'bin')
+  const home = join(root, 'home')
+  const homeConfig = join(home, '.config', 'gh')
+  const isolated = join(root, 'xdg-isolated')
+  const emptyHome = join(root, 'home-empty')
+  await mkdir(bin)
+  await mkdir(homeConfig, { recursive: true })
+  await mkdir(isolated)
+  await mkdir(emptyHome)
+  await writeFile(join(homeConfig, 'hosts.yml'), 'placeholder\n')
+  const script = `#!${process.execPath}
+const fs = require('node:fs')
+const path = require('node:path')
+if (process.env.XDG_CONFIG_HOME !== ${JSON.stringify(isolated)}) process.exit(3)
+if (process.env.GH_PROMPT_DISABLED !== '1') process.exit(2)
+const configDir = process.env.GH_CONFIG_DIR
+  || (process.env.XDG_CONFIG_HOME ? path.join(process.env.XDG_CONFIG_HOME, 'gh') : path.join(process.env.HOME || '', '.config', 'gh'))
+if (!fs.existsSync(path.join(configDir, 'hosts.yml'))) {
+  process.stderr.write('To get started with GitHub CLI, please run: gh auth login\\n')
+  process.exit(1)
+}
+process.stdout.write(JSON.stringify([{ nameWithOwner: 'acme/demo', description: null, isPrivate: false, url: 'https://github.com/acme/demo' }]))
+`
+  const ghFile = join(bin, process.platform === 'win32' ? 'gh.exe' : 'gh')
+  await writeFile(ghFile, script)
+  if (process.platform !== 'win32') await chmod(ghFile, 0o700)
+
+  const svc = createGitService({
+    cwd: root,
+    reposDir: join(root, 'repos'),
+    env: { PATH: bin, HOME: home, XDG_CONFIG_HOME: isolated, PERI_SWARM_API_KEY: 'secret' },
+  })
+  t.after(() => svc.close())
+  await svc.init()
+  const result = await svc.githubRepos()
+  assert.equal(result.status, 'ready')
+  assert.deepEqual(result.repos, [{
+    nameWithOwner: 'acme/demo', description: '', isPrivate: false, url: 'https://github.com/acme/demo',
+  }])
+
+  const missing = createGitService({
+    cwd: root,
+    reposDir: join(root, 'repos-missing'),
+    env: { PATH: bin, HOME: emptyHome, XDG_CONFIG_HOME: isolated },
+  })
+  t.after(() => missing.close())
+  await missing.init()
+  const unavailable = await missing.githubRepos()
+  assert.equal(unavailable.status, 'unavailable')
+  assert.equal(unavailable.reason, 'gh_not_logged_in')
 })
 
 test('findExecutable checks absolute PATH entries for executable files', async (t) => {
