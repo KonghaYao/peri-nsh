@@ -110,7 +110,7 @@ test("来源增加、引用和移除", async () => {
   await a.press("需求记录");
   await a.press("在当前消息中引用");
   expect(a.shows("打开 Peri登录对接问题")).toBe(true);
-  await a.press("需求记录");
+  await a.press("移除引用 需求记录");
   expect(a.shows("需求记录")).toBe(false);
 });
 
@@ -605,7 +605,7 @@ test("会话准备期间移除附件会取消本次发送", async () => {
   await a.type("消息", "尚在准备");
   await a.press("发送");
   await a.waitUntil(() => sent(a, "prepare").length === 1);
-  await a.press("private.txt");
+  await a.press("移除引用 private.txt");
   await a.wait(1300);
   expect(sent(a, "send")).toHaveLength(0);
   expect(a.value("消息")).toBe("尚在准备");

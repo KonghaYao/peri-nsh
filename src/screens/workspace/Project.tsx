@@ -1,22 +1,21 @@
-import { Scroll, Text, View, computed, effect, signal, windowSize, token } from "nsh";
-import { dateLabel } from "../../domain";
-import { adding, phone, show, tab, setSourceId, setTab } from "../../state/shell";
-import { current, data, epoch, group, project, ready, sources } from "../../state/workspace";
+import { Scroll, Text, View, computed, effect, windowSize, token } from "nsh";
+import { adding, phone, show } from "../../state/shell";
+import { current, epoch, project, ready, sources } from "../../state/workspace";
 import { instance } from "../../state/connection";
-import { newProject } from "../../state/projectDraft";
+import { editProjectSettings, newProject } from "../../state/projectDraft";
 import { cloneState, loadCloneState } from "../../state/git";
 import { sameGitUrl } from "../../../shared/git-url.mjs";
 import { chats } from "../../state/sessions";
 import { draft, edit } from "../../state/drafts";
-import { openThread } from "../../chat/navigation";
+import { ProjectActivity } from "./ProjectActivity";
+import { ProjectHeading } from "./ProjectHeading";
 import {
   Brand,
-  hover,
   maxWidth,
   row,
 } from "../../ui/controls";
-import { Button, Empty, Icon, IconButton, type Glyph } from "../../ui/index";
-import { Composer } from "../chat/Composer";
+import { Button, Icon, IconButton, type Glyph } from "../../ui/index";
+import { Composer, focusDraft } from "../chat/Composer";
 import { GitCloneStatus } from "./GitCloneStatus";
 
 const starters: { icon: Glyph; label: string; prompt: string }[] = [
@@ -27,102 +26,26 @@ const starters: { icon: Glyph; label: string; prompt: string }[] = [
 
 function StartPrompts() {
   return (
-    <View style={{ ...row, gap: 8, flexWrap: "wrap", marginTop: 16, justifyContent: "center" }}>
+    <View style={{ ...row, gap: phone() ? 6 : 10, flexWrap: "wrap", marginTop: 16 }}>
       <Each of={starters}>
         {(s) => (
-          <Button label={s().label} icon={s().icon} iconSize={16} textSize={13} tone="secondary"
-            variant="outline" shape="pill" height={36} paddingX={13}
-            onPress={() => edit({ text: draft().text ? draft().text + "\n" + s().prompt : s().prompt })} />
+          <Button label={s().label} icon={s().icon} iconSize={16} textSize={phone() ? 13 : 14} tone="secondary"
+            variant="outline" shape="pill" height={36} paddingX={phone() ? 9 : 13}
+            onPress={() => {
+              edit({ text: draft().text ? draft().text + "\n" + s().prompt : s().prompt });
+              focusDraft();
+            }} />
         )}
       </Each>
     </View>
   );
 }
 
-function Recent() {
-  const take = signal(8);
-  return (
-    <View style={{ marginTop: phone() ? 32 : 54 }}>
-      <View style={{ ...row, height: 46, gap: 18, borderBottomWidth: 1, borderColor: token("border") }}>
-        <Each of={["最近聊天", "项目来源"]}>
-          {(label, i) => {
-            const id = () => i() === 0 ? "chats" : "sources";
-            const selected = () => tab() === id();
-            return (
-              <View role="button" accessibilityLabel={label()} accessibilityState={{ selected: selected() }}
-                onPress={() => setTab(id())}
-                class={hover} style={{ ...row, height: 46, gap: 7, borderBottomWidth: 2,
-                  borderColor: selected() ? token("primary") : "transparent" }}>
-                <Text style={{ color: selected() ? token("primary") : token("secondary-foreground"), fontSize: 14, fontWeight: selected() ? 600 : 450 }}>
-                  {label()}
-                </Text>
-                <Text style={{ fontSize: 12, color: token("muted-foreground") }}>
-                  {String(i() === 0 ? chats().length : sources().length)}
-                </Text>
-              </View>
-            );
-          }}
-        </Each>
-        <View style={{ flex: 1 }} />
-        <If when={tab() === "chats"} else={
-          <Button accessibilityLabel="添加来源" icon="plus" label={phone() ? undefined : "添加来源"} iconSize={16} tone="secondary" onPress={() => adding(false)} />
-        }>
-          <IconButton accessibilityLabel="搜索聊天" icon="search" iconSize={17} tone="secondary" onPress={() => show("search")} />
-        </If>
-      </View>
-      <If when={tab() === "chats"} else={
-        <View>
-          <Each of={sources()} key={(s) => s.id}>
-            {(s) => (
-              <View role="button" accessibilityLabel={s().title} class={hover}
-                onPress={() => { setSourceId(s().id); show("source"); }}
-                style={{ ...row, gap: 12, paddingVertical: 14, borderBottomWidth: 1, borderColor: token("border") }}>
-                <Icon name={s().kind === "link" ? "link" : "file-text"} tone="secondary" size={18} />
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={{ fontSize: 15, color: token("foreground"), numberOfLines: 1 }}>{s().title}</Text>
-                  <Text style={{ fontSize: 13, color: token("secondary-foreground"), numberOfLines: 1 }}>{s().body.slice(0, 120)}</Text>
-                </View>
-                <Icon name="chevron-right" size={16} tone="muted" />
-              </View>
-            )}
-          </Each>
-          <If when={!sources().length}>
-            <Empty icon="files" title="暂时没有来源" detail="添加的资料只在你选中后随消息发送。"
-              label="添加来源" onPress={() => adding(false)} />
-          </If>
-        </View>
-      }>
-        <Each of={chats().slice(0, take())} key={(t) => t.id}>
-          {(t) => (
-            <View role="button" accessibilityLabel={"打开 " + t().title} class={hover}
-              onPress={() => openThread(t().id)} style={{ ...row, height: 54, gap: 12,
-                paddingHorizontal: 5, borderBottomWidth: 1, borderColor: token("border") }}>
-              <Icon name="message-square" tone="muted" size={17} />
-              <Text style={{ color: token("foreground"), fontSize: 15, numberOfLines: 1, flex: 1 }}>{t().title}</Text>
-              <Text style={{ fontSize: 13, color: token("muted-foreground") }}>{dateLabel(t().updated)}</Text>
-              <Icon name="arrow-up-right" size={15} tone="muted" />
-            </View>
-          )}
-        </Each>
-        <If when={chats().length > take()}>
-          <Button accessibilityLabel="更多聊天" label="更多聊天" onPress={() => take.update((n) => n + 12)} />
-        </If>
-        <If when={!chats().length}>
-          <Text style={{ fontSize: 14, color: token("secondary-foreground"), marginTop: 18 }}>发送第一条消息后，聊天记录会出现在这里。</Text>
-        </If>
-      </If>
-    </View>
-  );
-}
 function ProjectBody() {
   // The same editor fills the project page and anchors the bottom of a chat.
   // Keep its input, commands and keyboard bindings mounted exactly once.
   const populated = () => !!(chats().length || sources().length);
-  const gitStatusProject = computed(() => {
-    const projectId = group();
-    const entry = data().projects.find((p) => p.id === projectId);
-    return entry?.git?.url ? projectId : "";
-  });
+  const gitStatusProject = computed(() => project()?.git?.url ? project()!.id : "");
   const showCloneStatus = computed(() => {
     const target = project();
     const state = cloneState(target?.id ?? "");
@@ -142,10 +65,13 @@ function ProjectBody() {
     <View style={{ flexGrow: current() ? 0 : 1, flexShrink: current() ? 0 : 1 }}>
       <View accessibilityElementsHidden={!!current()}
         style={{ ...row, display: current() ? "none" : "flex", gap: 9, paddingHorizontal: phone() ? 15 : 26, height: 62 }}>
-        <Icon name="folder" tone="default" size={21} />
-        <Text style={{ fontSize: 16, fontWeight: 600, color: token("foreground"), numberOfLines: 1, flex: 1 }}>
-          {project()?.title}
+        <Icon name="folder" tone="secondary" size={19} />
+        <Text style={{ fontSize: 15, fontWeight: 500, color: token("secondary-foreground"), numberOfLines: 1, flex: 1 }}>
+          项目工作台
         </Text>
+        <Button accessibilityLabel="编辑项目说明与 Git 绑定" icon={project()?.git ? "git-branch" : "settings-2"}
+          label={phone() ? undefined : project()?.git ? "Git 绑定与设置" : "项目设置"} iconSize={17}
+          tone="secondary" onPress={editProjectSettings} />
         <Button accessibilityLabel="管理项目来源" icon="files" label={phone() ? undefined : "来源"} tone="secondary" iconSize={17} onPress={() => show("manage")} />
         <IconButton accessibilityLabel="项目选项" icon="ellipsis" iconSize={20} tone="secondary" onPress={() => show("options")} />
       </View>
@@ -162,29 +88,26 @@ function ProjectBody() {
         contentStyle={{ paddingHorizontal: current() ? (phone() ? 12 : 22) : (phone() ? 14 : 34),
           paddingBottom: current() ? (phone() ? 14 : 24) : 42 }}>
         <View style={{ ...maxWidth,
-          paddingTop: current() ? 8 : Math.max(12, (windowSize().height - (populated() ? 560 : 434)) * (phone() ? 0.18 : 0.38)) }}>
-          <View accessibilityElementsHidden={!!current()}
-            style={{ display: current() ? "none" : "flex", flexDirection: "column",
-              alignItems: "center", gap: 16, marginBottom: phone() ? 22 : 30 }}>
-            <Text style={{ color: token("foreground"), fontSize: phone() ? 24 : 30, fontWeight: 550, textAlign: "center" }}>
-              今天想一起完成什么？
-            </Text>
-          </View>
+          paddingTop: current() ? 8 : Math.max(16, Math.min(116, (windowSize().height - (populated() ? 620 : 470)) * (phone() ? 0.14 : 0.24))) }}>
+          <If when={!current()}><ProjectHeading /></If>
           <Composer home={!current()} />
-          <View accessibilityElementsHidden={!!current()}
-            style={{ display: current() ? "none" : "flex", flexDirection: "column" }}>
+          <If when={!current()}>
             <StartPrompts />
-            <If when={populated() || tab() === "sources"} else={
-              <View style={{ ...row, marginTop: 38, gap: 8, justifyContent: "center" }}>
-                <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: token("primary") }} />
-                <Text style={{ color: token("muted-foreground"), fontSize: 13 }}>
+            <If when={populated()} else={
+              <View style={{ marginTop: phone() ? 28 : 42, gap: 14, paddingTop: 22, borderTopWidth: 1, borderColor: token("border") }}>
+                <View style={{ ...row, gap: 8, flexWrap: "wrap" }}>
+                  <Button label="添加项目资料" icon="files" variant="outline" iconSize={16} onPress={() => adding(false)} />
+                  <Button label={project()?.instructions ? "修改项目说明" : "添加项目说明"} icon="book-open"
+                    iconSize={16} tone="secondary" onPress={editProjectSettings} />
+                </View>
+                <Text style={{ color: token("muted-foreground"), fontSize: 13, lineHeight: 21 }}>
                   仅发送你选中的资料。托管 Mini 在克隆就绪后可在会话原工作目录中使用 Git worktree。
                 </Text>
               </View>
             }>
-              <Recent />
+              <ProjectActivity />
             </If>
-          </View>
+          </If>
         </View>
       </Scroll>
     </View>

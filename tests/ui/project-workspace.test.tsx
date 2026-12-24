@@ -1,0 +1,56 @@
+import { expect, test } from "nsh/test";
+import { fixture, network, openWeb, payload, sent, workspaceServer } from "./helpers";
+
+test("项目说明、引用和文字草稿跟随所属项目，发出前允许预览和撤回", async () => {
+  const w = fixture();
+  w.projects[1].instructions = "先复核输入再提交";
+  const a = await openWeb({ network: network({}, workspaceServer(w)) });
+  expect(a.shows("先复核输入再提交")).toBe(true);
+  await a.press("编辑项目说明与 Git 绑定");
+  expect(a.value("项目说明")).toBe("先复核输入再提交");
+  await a.keyboard.press("escape");
+  await a.type("消息", "整理要点");
+  await a.press("项目来源");
+  await a.press("引用 Native Shell");
+  expect(a.shows("取消引用 Native Shell")).toBe(true);
+  expect(a.shows("移除引用 Native Shell")).toBe(true);
+  await a.press("取消引用 Native Shell");
+  expect(a.shows("移除引用 Native Shell")).toBe(false);
+  await a.press("引用 Native Shell");
+  await a.press("id:sidebar >> label:Math Agent");
+  expect(a.value("消息")).toBe("");
+  expect(a.shows("移除引用 Native Shell")).toBe(false);
+  await a.press("id:sidebar >> label:SuperAgent");
+  expect(a.value("消息")).toBe("整理要点");
+  expect(a.shows("移除引用 Native Shell")).toBe(true);
+  await a.press("Native Shell");
+  await a.waitFor("来源详情");
+  await a.keyboard.press("escape");
+  expect(sent(a, "send")).toHaveLength(0);
+  await a.press("发送");
+  await a.waitFor("复制回复");
+  expect(payload(a, "send").text).toContain("先复核输入再提交");
+  expect(payload(a, "send").text).toContain("https://nsh.dev/");
+});
+
+test("新项目可以先保存资料或起草请求，不自动附加或发送", async () => {
+  const w = fixture();
+  w.sessions = {};
+  w.sources = [];
+  const a = await openWeb({ width: 390, height: 844, network: network({}, workspaceServer(w)) });
+  await a.press("添加项目说明");
+  expect(a.value("项目名称")).toBe("SuperAgent");
+  await a.keyboard.press("escape");
+  await a.press("添加项目资料");
+  await a.press("粘贴文字");
+  await a.type("名称", "今日计划");
+  await a.type("正文", "准备清单");
+  await a.press("保存来源");
+  await a.press("规划任务");
+  expect(a.value("消息")).toContain("拆解下面的任务");
+  expect(a.shows("移除引用 今日计划")).toBe(false);
+  await a.press("项目来源");
+  await a.press("引用 今日计划");
+  expect(a.shows("移除引用 今日计划")).toBe(true);
+  expect(sent(a, "send")).toHaveLength(0);
+});

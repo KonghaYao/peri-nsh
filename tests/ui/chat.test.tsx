@@ -30,7 +30,7 @@ test("引用资料补全只替换末尾词，允许撤回并保留正文", async
   await a.submit("消息");
   expect(a.value("消息")).toBe("请总结 ");
   expect(a.shows("Native Shell")).toBe(true);
-  await a.press("Native Shell");
+  await a.press("移除引用 Native Shell");
   await a.submit("消息");
   await a.waitFor("复制回复");
   expect(payload(a, "send").text).not.toContain("https://nsh.dev");
