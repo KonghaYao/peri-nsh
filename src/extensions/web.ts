@@ -1,5 +1,6 @@
 import { api } from "../client/http";
 import type { PeriUiApi } from "./api";
+import { ActivationError } from "./index";
 import { hostApi, publish, type Registration } from "./registry";
 
 export type PackageRef = { id: string; build: number; sha256: string };
@@ -30,13 +31,15 @@ export async function removeWeb(id: string) {
 }
 
 /** Keep the working generation visible until both activation and persistence succeed. */
-export async function activateWeb(pkg: PackageRef, restore: boolean, live: () => boolean) {
+export async function activateWeb(pkg: PackageRef & { ticket?: string }, restore: boolean, live: () => boolean) {
   const load = webImporter();
   if (!load) throw Error("请从本机服务打开已打包的工作台");
   const { id, sha256, build } = pkg;
   const old = active.get(id);
   if (old?.sha256 === sha256) return;
-  const receipt = await api<Receipt>("extensions/prepare", { sha256 });
+  const receipt = await api<Receipt>("extensions/prepare", {
+    sha256, ...(!restore && pkg.ticket ? { ticket: pkg.ticket } : {}),
+  });
   if (receipt.id !== id || receipt.build !== build || receipt.sha256 !== sha256 || !live())
     throw Error("安装包已更改，请刷新清单");
   const activate = await load(receipt);
@@ -49,10 +52,14 @@ export async function activateWeb(pkg: PackageRef, restore: boolean, live: () =>
   });
   let dispose: Disposer | undefined;
   try {
-    dispose = await activate(host);
+    try {
+      dispose = await activate(host);
+    } catch {
+      throw new ActivationError("插件启用失败");
+    }
     open = false;
     if (typeof dispose !== "function" || !candidate || candidate.released)
-      throw Error("请在启用时注册界面并返回清理函数");
+      throw new ActivationError("请在启用时注册界面并返回清理函数");
     if (!live()) throw Error("工作区已切换");
     if (!restore) {
       const result = await api<{ ok: boolean }>("extensions/accept", { sha256, digest: receipt.digest });

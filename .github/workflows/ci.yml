@@ -67,6 +67,10 @@ jobs:
               if: matrix.suite == 'node'
               run: mise exec -- npm ci --ignore-scripts
 
+            - name: Build the NSH package and updater adapter
+              if: matrix.suite == 'node'
+              run: mise exec -- npm run build:extensions
+
             - name: Run tests
               run: mise run ${{ matrix.task }}
 

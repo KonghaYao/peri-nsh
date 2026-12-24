@@ -1,0 +1,61 @@
+name: Live extension releases
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/dynamic-tsx-extensions]
+
+permissions:
+  contents: write
+
+jobs:
+  live:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.event.head_commit.message, 'test(extensions): publish')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      MISE_ENABLE_TOOLS: node,python,http:nsh
+      PREFIX: ${{ github.event_name == 'push' && 'p0' || format('demo-{0}', github.run_id) }}
+      PERI_EXTENSION_PRERELEASES: '1'
+      PERI_EXTENSION_CHECK_INTERVAL_MS: '15000'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - name: Prepare the runner
+        run: |
+          echo "D=$RUNNER_TEMP/demo" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y libgtk-4-1 libxdo3 xdotool fonts-noto-cjk xvfb xauth
+          mise exec -- npm ci --ignore-scripts
+          mise exec -- npm run build:extensions
+          mise exec -- python3 -m pip install pillow playwright
+          mise exec -- python3 -m playwright install --with-deps chromium
+      - name: Sign two independent series using a disposable test authority
+        run: mise exec -- bash tests/extensions/github/prepare.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-test-inputs
+          path: ${{ env.D }}/dist
+          if-no-files-found: error
+          retention-days: 7
+      - name: Freeze both product hosts once
+        run: |
+          export PERI_EXTENSION_ROOT="$D/dist/$PREFIX-review-v1.0.1/root.pub"
+          export PERI_EXTENSION_UPDATE_KEY="$D/dist/$PREFIX-review-v1.0.1/update.pub"
+          echo "PERI_EXTENSION_ROOT=$PERI_EXTENSION_ROOT" >> "$GITHUB_ENV"
+          echo "PERI_EXTENSION_UPDATE_KEY=$PERI_EXTENSION_UPDATE_KEY" >> "$GITHUB_ENV"
+          mise exec -- npm run build
+          mise exec -- npm run package:desktop -- --target linux -o "$D/product"
+      - name: Publish test prereleases and exercise both live clients
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: mise exec -- bash tests/extensions/github/live.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extension-evidence
+          path: ${{ env.D }}/results
+          retention-days: 14

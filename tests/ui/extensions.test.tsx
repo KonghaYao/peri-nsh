@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { endpoint, network, pairWeb, payload, sent } from "./helpers";
+import { endpoint, network, pairWeb, payload, sent, testCode } from "./helpers";
 
 const id = "dev.example.review";
 const digest = "d".repeat(64);
@@ -145,3 +145,195 @@ test("启用后服务拒绝过期回执，撤销候选版本并保留原面板",
   await a.press("审阅清单");
   expect(a.shows("已检查 0 项")).toBe(true);
 });
+
+const source = "example/plugins#review";
+
+async function github(automatic = false) {
+  let offered = automatic ? 2 : 1;
+  let accepted = automatic ? 1 : 0;
+  let policy = automatic ? "auto" : "notify";
+  let failedSha256 = "";
+  let tracked = source;
+  let staged = source;
+  const prefix = "POST " + endpoint + "extensions/";
+  const ok = { body: { ok: true } };
+  const a = await open("../../ExtensionTest.tsx", {
+    platform: "web", width: 1365, height: 940, storage: {}, clock: {},
+    network: network({
+      [prefix + "list"]: () => ({ body: {
+        github: true, enabled: false, items: [], checkIntervalMs: 1500,
+        installed: accepted ? [pkg(accepted)] : [],
+        subscriptions: accepted ? [{ ...pkg(accepted), source: tracked, policy, failedSha256 }] : [],
+      } }),
+      [prefix + "resolve"]: r => {
+        staged = JSON.parse(r.body!).source;
+        if (staged === "example/plugins") return { body: { items: [], choices: [source, "example/plugins#git"] } };
+        return { body: { items: offered > accepted ? [{
+          ...pkg(offered), source: staged, name: "review", version: "1.0." + offered, ticket: "ticket-" + offered,
+          url: "https://github.com/example/plugins/releases/download/review-v1.0." + offered + "/latest.json",
+        }] : [], choices: [] } };
+      },
+      [prefix + "stage"]: r => {
+        policy = JSON.parse(r.body!).policy;
+        return ok;
+      },
+      [prefix + "prepare"]: r => ({
+        body: { ...pkg(Number(JSON.parse(r.body!).sha256[0])), host: "e".repeat(64), digest },
+      }),
+      [prefix + "accept"]: r => {
+        accepted = Number(JSON.parse(r.body!).sha256[0]);
+        failedSha256 = "";
+        tracked = staged;
+        return ok;
+      },
+      [prefix + "policy"]: r => {
+        policy = JSON.parse(r.body!).policy;
+        if (policy !== "pinned") tracked = tracked.split("@")[0];
+        return ok;
+      },
+      [prefix + "failed"]: () => {
+        failedSha256 = pkg(offered).sha256;
+        return ok;
+      },
+      [prefix + "remove"]: () => {
+        accepted = 0;
+        return ok;
+      },
+    }),
+  });
+  await pairWeb(a);
+  await a.waitFor("消息");
+  return { a, offer: (build: number) => { offered = build; } };
+}
+
+test("GitHub 同仓多插件可选系列，安装前只查清单，默认仅通知更新，可手动更新和卸载", async () => {
+  const { a, offer } = await github();
+  await a.press("界面插件");
+  await a.press("从 GitHub 安装");
+  await a.type("GitHub 仓库", "example/plugins");
+  await a.press("查找插件");
+  await a.press(source);
+  await a.waitFor("安装并启用");
+  expect(payload(a, "extensions/resolve")).toEqual({ source });
+  expect(sent(a, "extensions/stage")).toHaveLength(0);
+  await a.press("安装并启用");
+  await a.waitFor("已启用 · 构建 1");
+  expect(payload(a, "extensions/stage")).toEqual({ ticket: "ticket-1", policy: "notify" });
+  expect(payload(a, "extensions/prepare")).toEqual({ sha256: pkg(1).sha256, ticket: "ticket-1" });
+  offer(2);
+  await a.press("关闭");
+  await a.wait(2000);
+  expect(sent(a, "extensions/stage")).toHaveLength(1);
+  await a.press("界面插件");
+  await a.press("更新…");
+  await a.press("更新并启用");
+  await a.waitFor("已启用 · 构建 2");
+  await a.press("手动检查");
+  expect(payload(a, "extensions/policy")).toEqual({ id, policy: "manual" });
+  await a.press("卸载…");
+  await a.press("确认卸载");
+  await a.waitFor("暂无界面插件");
+  await a.press("关闭");
+  const checks = sent(a, "extensions/resolve").length;
+  await a.wait(3500);
+  expect(sent(a, "extensions/resolve")).toHaveLength(checks);
+  expect(a.shows("审阅 2")).toBe(false);
+});
+
+test("GitHub 自动更新仅在空闲时执行，激活失败保留上版并跳过同一失败包", async () => {
+  const { a, offer } = await github(true);
+  await a.waitFor("审阅清单");
+  await a.press("审阅清单");
+  await a.wait(2200);
+  expect(sent(a, "extensions/stage")).toHaveLength(0);
+  await a.press("关闭");
+  await a.waitFor("审阅 2");
+  expect(payload(a, "extensions/stage")).toEqual({ ticket: "ticket-2", policy: "auto" });
+  offer(3);
+  await a.wait(5000);
+  expect(sent(a, "extensions/failed")).toHaveLength(1);
+  expect(payload(a, "extensions/failed")).toEqual({ ticket: "ticket-3" });
+  expect(sent(a, "extensions/accept")).toHaveLength(1);
+  expect(a.shows("审阅 2")).toBe(true);
+  await a.press("界面插件");
+  await a.waitFor("更新失败，已保留构建 2，自动更新将跳过此包。");
+  await a.press("关闭");
+  offer(5);
+  await a.waitFor("审阅 5");
+});
+
+test("GitHub 指定版本安装不自动查询更新，更改偏好后可以手动检查", async () => {
+  const { a, offer } = await github();
+  await a.press("界面插件");
+  await a.press("从 GitHub 安装");
+  await a.type("GitHub 仓库", source + "@1.0.1");
+  await a.press("查找插件");
+  await a.waitFor("已固定指定版本，停止检查更新。");
+  expect(a.shows("自动更新")).toBe(false);
+  await a.press("安装并启用");
+  await a.waitFor("已启用 · 构建 1");
+  expect(payload(a, "extensions/stage")).toEqual({ ticket: "ticket-1", policy: "pinned" });
+  await a.press("关闭");
+  await a.wait(4500);
+  expect(sent(a, "extensions/resolve")).toHaveLength(1);
+  offer(2);
+  await a.press("界面插件");
+  expect(a.shows("检查更新")).toBe(false);
+  await a.press("手动检查");
+  await a.press("检查更新");
+  await a.waitFor("更新…");
+  expect(payload(a, "extensions/resolve")).toEqual({ source });
+  expect(sent(a, "extensions/stage")).toHaveLength(1);
+});
+
+async function nativeTrial(changed: boolean) {
+  const url = "https://github.com/example/plugins/releases/download/review-v1.0.1/latest.json";
+  const offered = { id, version: "1.0.1", build: 1, size: 1234 };
+  const calls: string[] = [];
+  const a = await open("../../Desktop.tsx", {
+    platform: "linux", width: 1365, height: 940, storage: {}, clock: {},
+    modules: {
+      "nsh/extensions": {
+        "Extensions.list": [],
+        "Extensions.activate": [],
+        "Extensions.install": (key: string) => {
+          calls.push("install " + key);
+          return { id, ok: false };
+        },
+      },
+      "nsh/updater": {
+        checkForExtension: (key: string, options: { url: string }) => {
+          calls.push("check " + key + " " + options.url);
+          return changed && calls.length > 1 ? { ...offered, size: 1235 } : offered;
+        },
+        downloadExtension: (item: typeof offered) => { calls.push("download " + item.build); },
+      },
+    },
+    network: network({
+      ["POST " + endpoint + "extensions/list"]: { body: {
+        github: true, enabled: true, items: [], installed: [], subscriptions: [],
+      } },
+      ["POST " + endpoint + "extensions/resolve"]: { body: {
+        items: [{ ...offered, source, url, sha256: "a".repeat(64), name: "review", ticket: "t", native: true }], choices: [],
+      } },
+    }),
+  });
+  await a.press("连接 Peri");
+  await a.type("桌面配对码", testCode);
+  await a.press("连接本机 Peri");
+  await a.waitFor("消息");
+  await a.press("界面插件");
+  await a.press("从 GitHub 安装");
+  await a.type("GitHub 仓库", source);
+  await a.press("查找插件");
+  await a.waitFor("安装并启用");
+  const check = "check " + id + " " + url;
+  expect(calls).toEqual([check]);
+  await a.press("安装并启用");
+  await a.waitFor("操作未完成。请刷新清单，核对安装状态及插件兼容性。");
+  expect(calls).toEqual(changed ? [check, check] : [check, check, "download 1", "install " + id]);
+  for (const path of ["stage", "bytes", "installed"]) expect(sent(a, "extensions/" + path)).toHaveLength(0);
+}
+
+test("桌面使用 NSH 检查签名清单，用户同意后才下载，试运行失败不保存订阅", () => nativeTrial(false));
+test("桌面在安装前重新确认清单，拒绝下载大小已变化的插件包", () => nativeTrial(true));

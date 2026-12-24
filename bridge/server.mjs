@@ -108,6 +108,7 @@ function createApi({ extensions, cwd, desktop, transport, turns, dots, workspace
     }
     if (res.destroyed && !MCP_WRITE.has(method)) return
     validate(method, body)
+    const client = req.headers.origin ? 'web' : 'desktop'
     switch (method) {
       case 'info': {
         const data = { cwd, version: '1', backend: 'mini', miniMode, desktop: Boolean(desktop), instanceId, ...await dots.mapping() }
@@ -118,14 +119,23 @@ function createApi({ extensions, cwd, desktop, transport, turns, dots, workspace
         return json(res, data)
       }
       case 'extensions/list':
-        return json(res, await extensions.list())
+        return json(res, await extensions.list(client))
+      case 'extensions/resolve':
+        return json(res, await extensions.resolve(client, body.source))
+      case 'extensions/stage':
+        return json(res, await extensions.stage(client, body))
+      case 'extensions/installed':
+      case 'extensions/failed':
+      case 'extensions/policy':
+      case 'extensions/unsubscribe':
+        return json(res, await extensions.subscription(client, method.slice('extensions/'.length), body))
       case 'extensions/prepare':
-        return json(res, await extensions.prepare(body.sha256))
+        return json(res, await extensions.prepare(body.sha256, body.ticket))
       case 'extensions/accept':
       case 'extensions/remove':
         return json(res, await extensions.change(body))
       case 'extensions/bytes': {
-        const bytes = await extensions.bytes(body.sha256)
+        const bytes = await extensions.bytes(body.sha256, body.ticket)
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length })
         return res.end(bytes)
       }

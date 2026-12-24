@@ -13,6 +13,7 @@
     "check": "nsh check",
     "dev": "nsh dev --target web --host 127.0.0.1",
     "build": "nsh package --target web && node scripts/extension-web.mjs .nsh/out/Peri",
+    "build:extensions": "cargo build --locked --release --manifest-path tools/nsh-extension/Cargo.toml",
     "package:desktop": "node scripts/package-desktop.mjs",
     "client:dev": "node scripts/desktop.mjs",
     "desktop": "node scripts/desktop.mjs",

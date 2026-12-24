@@ -88,10 +88,16 @@ const schemas = new Map([
   ['info', []],
   ['desktop', []],
   ['extensions/list', []],
-  ['extensions/prepare', ['sha256']],
+  ['extensions/resolve', ['source']],
+  ['extensions/stage', ['ticket', 'policy']],
+  ['extensions/installed', ['ticket', 'policy']],
+  ['extensions/failed', ['ticket']],
+  ['extensions/policy', ['id', 'policy']],
+  ['extensions/unsubscribe', ['id']],
+  ['extensions/prepare', ['sha256', 'ticket']],
   ['extensions/accept', ['sha256', 'digest']],
   ['extensions/remove', ['id', 'sha256']],
-  ['extensions/bytes', ['sha256']],
+  ['extensions/bytes', ['sha256', 'ticket']],
   ['list', ['cursor']],
   ['load', ['sessionId', 'cursor']],
   ['search', ['sessionId', 'query', 'index']],
@@ -231,7 +237,13 @@ export function validate(method, body) {
   if (mcpMethods.has(method)) return validateMcp(method, body)
   fields(body, allowed)
   if (method.startsWith('extensions/')) {
-    if (allowed.some(key => key === 'id' ? !validId(body.id) : !validDigest(body[key]))) {
+    if (method === 'extensions/resolve') return id(body.source, 'GitHub 插件地址', 256)
+    if (allowed.some(key => {
+      if (key === 'id') return !validId(body.id)
+      if (key === 'policy') return !['auto', 'notify', 'pinned', 'manual'].includes(body.policy)
+      if (key === 'ticket' && allowed.includes('sha256') && !(key in body)) return false
+      return !validDigest(body[key])
+    })) {
       throw new HttpError(400, '插件标识或摘要无效')
     }
     return
