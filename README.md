@@ -25,6 +25,8 @@ mise run build
 mise -E mini exec -- npm start -- --cwd /path/to/project
 ```
 
+首次执行 `mise run build` 会按 [web/package-lock.json](web/package-lock.json) 安装本地渲染依赖。未使用 mise 时，先执行 `npm ci --prefix web --ignore-scripts`，再运行 `npm run build`。发布 Web 包时保留整个 `.nsh/out/Peri/` 目录，包括 `chat/`。直接执行 `nsh package --target web` 只完成第一步。
+
 外接模式启动服务用 `mise exec -- npm start -- --cwd /path/to/project`。
 
 在交互终端启动后，终端会打印带一次性 token 的自动进入地址 `http://127.0.0.1:<port>/?token=<token>`。前端读取 URL 中的 token 后会立即从地址栏清除该参数；服务端仅在带同源网页成功配对并返回 `X-Peri-Web-Session` 时消费 token，非法、失败或断连请求不会消耗 token，同一 token 二次使用返回 401。因此自动进入失败后可重新打开终端打印的 URL（若 token 仍有效），或手动输入配对码；成功配对后需重启 bridge 获取新 token。`npm run dev` 仅为 UI 预览，不启动 bridge、不代理 `/api`，因此不支持自动进入或连接 Mini。同一标签页刷新仍可通过 sessionStorage 恢复连接；若浏览器禁用临时存储、独立打开新标签页或服务重启，需重新配对。关闭标签页不会停止服务。在终端按 Ctrl+C 退出。启动器仅在 Mini 就绪、网关身份和受保护的会话接口通过校验后提供工作台。已有实例继续由原启动者管理。访问密钥只由服务端读取，网页不能指定可执行路径。详见[启动参数、复用策略和本机接口](bridge/README.md)。
@@ -33,7 +35,10 @@ mise -E mini exec -- npm start -- --cwd /path/to/project
 
 原生桌面客户端不会随默认 dev 或 test 运行，需要显式调用 `client:dev`。`desktop` 保留为兼容别名，指向同一命令。
 
+从源码直接启动或执行 macOS 打包脚本前，先构建一次聊天预览资源。已执行完整 Web 构建可跳过第一行。修改 `web/` 后请重新构建。没有 mise 时，安装上述依赖后可用 `npm run build:chat`。
+
 ```sh
+mise run chat:assets
 mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 ```
 
@@ -42,6 +47,18 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 从交互终端启动，保持终端打开。在窗口中输入本次配对码和服务端口。配对码只在本次启动有效。关闭启动器打开的窗口后，启动器等待自己创建的 Mini 退出。源码运行使用 NSH 本机开发宿主。macOS 14 以上的 Apple Silicon 机器可以用 `bash scripts/package-macos.sh` 构建签名应用，从生成的 `Peri.command` 启动。完整桌面发行目录使用随包提供的程序，临时签名包在目标 Mac 上按需执行 `bash scripts/sign-macos.sh`。Windows 需要[接入独立运行的 Mini](bridge/README.md#接入独立运行的-mini)。
 
 **文件与信任范围**　`--cwd` 的规范路径标识工作区，未自动挂载项目目录。每个 `environment.type = "none"` 会话使用 Mini 管理的目录。目录分开不提供操作系统隔离，工具有可能以本机用户权限执行命令。只在可信设备使用，不向公网转发端口。项目说明随该项目每轮消息发送，文件、笔记和链接需手动选中。内容会交给配置的模型提供方。
+
+## 聊天正文与执行记录
+
+聊天默认保留项目树、会话正文和底部输入框。生成中或当前已加载的消息有工具记录、任务计划时，点标题栏的「执行记录」查看本轮或最近一次执行。宽屏在右侧展开，窄屏放在消息和输入框之间。关闭后工具卡回到原消息。Esc 优先关闭前景交互和面板，切换会话会收起面板。
+
+- 助手回复支持流式 Markdown、表格、引用和代码复制。用户输入按原文显示。复制整条回复或导出时保留原始内容。
+- `mermaid` 和 `mmd` 代码块可预览，点图放大或缩小。包含外部资源、交互指令或不支持的样式时显示源码。
+- 一条回复可包含一个顶层 `openui` 或 `openui-lang` 围栏，周围可以混排 Markdown 和图表。多个围栏、嵌套示例或结束时仍未闭合的程序保留为代码。完整的裸 `root = Stack(...)` 也可识别。
+- OpenUI 的 `@ToAssistant` 只将简短的追问文字填入草稿。已有草稿时可选择保留，发送前仍可编辑。不会附带隐藏上下文或表单值，也不会直接打开链接、调用工具或批准操作。工具审批始终使用工作台的确认窗口。
+- Web 仅在出现相关内容时加载本地渲染器。桌面端默认显示源码，点「预览」后使用回环服务的本地页面。两端均可切换和复制源码，加载失败时可重试。若指定了 `--dist`，请确认该目录包含 `chat/desktop.html`。
+
+[查看打包版 Web 实测截图](docs/verification/chat.png) · [查看混排示例与复现测试](tests/e2e/rich_chat.py)
 
 ## 聊天与 TUI 的对应关系
 
@@ -91,7 +108,7 @@ MCP 管理不包含 Registry 源编辑、OAuth/凭据管理、执行/修复、�
 
 ### 能力边界
 
-当前以会话主流程为范围。模型接收文本，图片输入会明确报错。聊天工具卡展示已调用的工具与服务声明的 MCP；MCP 管理面板只提供上述受控的全局配置查看、安装/卸载/更新，不承担任意插件管理、凭据管理、Registry 源编辑或完整配置中心职责。没有将终端专用按键、子 Agent 管理、工作流控制、GenUI、Mermaid 图形渲染和主题切换移植成完整面板。思考力度、会话内切换模型等缺少当前 Mini 契约支持的设置不提供虚假入口。每个本机服务同时读取一个前台回合，生成中可浏览已存在的会话。
+当前以会话主流程为范围。模型接收文本，图片输入会明确报错。聊天工具卡展示已调用的工具与服务声明的 MCP；MCP 管理面板只提供上述受控的全局配置查看、安装/卸载/更新，不承担任意插件管理、凭据管理、Registry 源编辑或完整配置中心职责。没有将终端专用按键、子 Agent 管理、工作流控制和主题切换移植成完整面板。思考力度、会话内切换模型等缺少当前 Mini 契约支持的设置不提供虚假入口。每个本机服务同时读取一个前台回合，生成中可浏览已存在的会话。
 
 ## 代码组织
 
@@ -106,6 +123,7 @@ NSH 从根目录的 [App.tsx](App.tsx) 挂载窗口。[Workbench](src/screens/sh
 | 快照校验、旧 localStorage/桌面快照一次性导入、导出文件 | [src/storage/](src/storage/) |
 | 本地服务请求、剪贴板与外部链接 | [src/client/](src/client/) |
 | 视图与交互 | [src/screens/](src/screens/) 按 shell、chat、sidebar、workspace、connection 分组；通用控件与样式基础在 [src/ui/](src/ui/) |
+| Markdown 与图表、OpenUI | [NSH TextView](src/ui/rich-text.tsx) 与[预览控件](src/ui/chat-block.tsx)负责原生交互。[web/](web/) 按需加载 Mermaid 和 Peri SDK 的 OpenUIProgram。构建时校验[围栏切分器](src/chat/openui-fence.ts)与 SDK 一致。 |
 | Mini 生命周期、HTTP 路由与 Managed Agents 协议 | [bridge/](bridge/README.md) |
 | 界面与服务共用的输入大小校验 | [shared/input-size.mjs](shared/input-size.mjs) |
 | 界面与服务共用的 Git 仓库地址校验 | [shared/git-url.mjs](shared/git-url.mjs) |
@@ -128,10 +146,13 @@ mise run build
 mise run verify
 python3 -m pip install playwright
 python3 -m playwright install chromium
+mise exec -- npm run test:chat
 mise -E mini exec -- npm run dogfood
 ```
 
 `mise run dev` 仅启动绑定 `127.0.0.1` 的 Web 开发宿主（`npm run dev`）用于 UI 预览，不启动 bridge 也不代理 `/api`；完整工作台需先 `mise run build`，再用 `mise -E mini exec -- npm start -- --cwd /path/to/project`（外接模式 `mise exec -- npm start -- --cwd /path/to/project`）由 bridge 同源提供页面和 API。`mise run test` 依次运行 [NSH Web 界面测试](tests/ui/) 和 [Node 测试](tests/node/)，可用 `mise run test:ui` 或 `mise run test:node` 单独运行。默认 Web 测试不包含原生桌面客户端用例；这些用例位于 [tests/client/](tests/client/)，需显式运行 `mise run client:test`（`npm run client:test`）。`mise run verify` 依次执行 check、Web test 与 build。浏览器场景和模拟网关放在 [tests/e2e/](tests/e2e/)，`mise run test:e2e` 用 Python 标准库单独测试网关重试；需要 Playwright 的浏览器验收与性能测试单列，见下文与 [CI 说明](.github/workflows/ci.yml)。
+
+`npm run test:chat` 使用打包后的 NSH Web、实际 Node bridge 和本机模拟网关，无需模型密钥。覆盖 1440×960、390×844、图表缩放、源码切换、追问草稿与外链限制。可加 `-- --screenshot .nsh/chat.png` 生成示例截图。该测试还在独立浏览器环境模拟桌面 WebView 消息收发，原生窗口仍需在目标系统验证。
 
 Dogfood 用隔离的 HOME、临时模型配置和数据目录，需通过 `mise -E mini install --locked` 准备 Linux peri-mini runtime（`peri-swarm-mini`、`peri-swarm`、`peri-sandbox`、`pgboxdb`），保留 Mini 默认端口空闲。离线启动不读取个人模型密钥。测试走实际 Web 构建、Node 服务、Mini、PGBoxDB 和工具链，上游模型由确定性的回环服务扮演。默认将截图写入 `.nsh/dogfood/`。也可指定 `npm run dogfood -- --chromium /path/to/chromium --screens /path/to/output`。详见[验证步骤及环境差异](docs/verification/nsh-mini.md)。
 
