@@ -42,6 +42,7 @@ description = "Run the NSH web UI tests"
 run = "npm run test:ui"
 
 [tasks."client:dev"]
+depends = ["chat:assets"]
 description = "Run the native desktop client development host"
 run = "npm run client:dev"
 
@@ -57,7 +58,19 @@ run = "npm run test:node"
 description = "Run the Python gateway tests (Playwright dogfood and perf are separate)"
 run = "python3 -m unittest discover -s tests/e2e"
 
+[tasks."chat:deps"]
+description = "Install the locked local Chat renderers without running package scripts"
+sources = ["web/package.json", "web/package-lock.json"]
+outputs = ["web/node_modules/.package-lock.json"]
+run = "npm ci --prefix web --ignore-scripts --no-fund --no-audit"
+
+[tasks."chat:assets"]
+description = "Build local previews for the desktop WebView"
+depends = ["chat:deps"]
+run = "npm run build:chat"
+
 [tasks.build]
+depends = ["chat:deps"]
 description = "Build the web package"
 run = "npm run build"
 

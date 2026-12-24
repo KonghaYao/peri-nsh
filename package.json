@@ -12,7 +12,9 @@
   "scripts": {
     "check": "nsh check",
     "dev": "nsh dev --target web --host 127.0.0.1",
-    "build": "nsh package --target web",
+    "build": "nsh package --target web && npm run build:chat",
+    "build:chat": "npm --prefix web run build",
+    "test:chat": "python3 tests/e2e/rich_chat.py",
     "client:dev": "node scripts/desktop.mjs",
     "desktop": "node scripts/desktop.mjs",
     "dogfood": "python3 tests/e2e/dogfood.py",
