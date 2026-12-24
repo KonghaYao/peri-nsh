@@ -17,7 +17,7 @@ mise run build
 mise -E mini exec -- node bridge/server.mjs --cwd /absolute/path/to/project
 ```
 
-启用界面插件时，按[签名和部署说明](../docs/extensions.md)配置本机插件目录和根公钥。Web 使用上面的完整构建。桌面需先打包带信任根的发行版。
+启用界面插件时，执行 `npm run build:extensions` 或提供预编译的适配器。按[本机插件目录](../docs/extensions.md)或[GitHub 来源](../docs/github-extensions.md)配置公钥。Web 使用上面的完整构建。桌面需先打包带信任公钥的发行版。
 
 原生桌面客户端按需显式启动（兼容别名 `npm run desktop` 指向同一命令）：
 

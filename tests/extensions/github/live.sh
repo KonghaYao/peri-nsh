@@ -18,7 +18,11 @@ publish() {
 }
 fingerprint > "$D/before.sha256"
 mkdir "$D/results"
-if [[ ! -d "$D/published" ]]; then publish 1; fi
+case "$1" in
+  publish) publish 1 ;;
+  replay) export PERI_TEST_TIMELINE="$D/results" ;;
+  *) exit 2 ;;
+esac
 export PERI_EXTENSION_GITHUB_TOKEN="${GH_TOKEN:?}"
 env -u GH_TOKEN -u GITHUB_TOKEN xvfb-run -a -s '-screen 0 1600x1050x24' \
   python3 tests/extensions/github/run.py --repo "$GITHUB_REPOSITORY" \
@@ -32,7 +36,7 @@ for stage in 1 2 3; do
     sleep 1
   done
   next=$((stage + 1))
-  publish "$next"
+  if [[ "$1" == "publish" ]]; then publish "$next"; fi
   touch "$D/results/released-$next"
 done
 wait "$driver"

@@ -92,6 +92,7 @@ const schemas = new Map([
   ['extensions/stage', ['ticket', 'policy']],
   ['extensions/installed', ['ticket', 'policy']],
   ['extensions/failed', ['ticket']],
+  ['extensions/discard', ['ticket']],
   ['extensions/policy', ['id', 'policy']],
   ['extensions/unsubscribe', ['id']],
   ['extensions/prepare', ['sha256', 'ticket']],

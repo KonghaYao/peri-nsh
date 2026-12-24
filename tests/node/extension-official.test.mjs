@@ -58,15 +58,20 @@ test('NSH updater validates a signed release and stages trust only on acceptance
   const refused = promise => assert.rejects(promise, { status: 400 })
   await refused(ns.check({ ...feed, id: 'dev.example.other' }))
   await refused(ns.check({ ...feed, manifest: feed.manifest.toString() + ' ' }))
+  await refused(ns.check({ ...feed, signature: Buffer.alloc(0) }))
   await refused(ns.check({ ...feed, publicKey: file('release.pub') }))
   await refused(ns.check({ ...feed, url: 'http://example.org/latest.json' }))
   await assert.rejects(ns.check({ ...feed, publicKey: file('update.secret') }), { status: 503 })
+  const unavailable = official({ ...env, PERI_EXTENSION_HELPER: file('missing-helper') })
+  await assert.rejects(unavailable.check(feed), { status: 503 })
   const first = await ns.verify(bytes, { offer })
   assert.equal(first.info.sha256, digest(bytes))
   assert.match(first.info.signer, /^[a-f0-9]{16}$/)
   assert.match(first.source, /dev\.example\.review/)
   assert.equal(first.state, undefined)
-  for (const change of [{ size: bytes.length + 1 }, { sha256: 'a'.repeat(64) }, { build: 2 }, { version: '1.0.1' }]) {
+  for (const change of [
+    { size: bytes.length + 1 }, { sha256: 'a'.repeat(64) }, { build: 2 }, { version: '1.0.1' }, { id: 'dev.other' },
+  ]) {
     await refused(ns.verify(bytes, { offer: { ...offer, ...change } }))
   }
   const tampered = Buffer.from(bytes)
@@ -74,6 +79,9 @@ test('NSH updater validates a signed release and stages trust only on acceptance
   await refused(ns.verify(tampered))
   await refused(ns.verify(await publish(2, 'dev.example.other')))
   await refused(ns.verify(await publish(2, host, '1.1')))
+  await writeFile(file('nsh.json'), JSON.stringify({ ...config, capabilities: { clipboard: true } }))
+  await refused(ns.verify(await publish(2)))
+  await writeFile(file('nsh.json'), JSON.stringify(config))
   const { state } = await ns.verify(bytes, { offer, accept: true })
   const next = await publish(2)
   const trial = await ns.verify(next, { state })
@@ -96,11 +104,13 @@ test('release script preserves production inputs and stages the failing demo sep
   const config = JSON.stringify({ id, name: 'Review', version: '2.0.5', build: 18, entry: 'App.tsx' })
   await writeFile(file('nsh.json'), config)
   const source = await readFile(file('release.ts'), 'utf8')
+  const prepare = (out, ...args) => execFileSync('python3', [
+    script, '--repo', 'example/addons', '--series', 'review',
+    '--plugin', '.', '--keys', '.', '--out', out, ...args,
+  ], { cwd, timeout: 30000, stdio: 'pipe' })
   for (const demo of [false, true]) {
     const out = demo ? 'demo' : 'prod'
-    execFileSync('python3', [script, '--repo', 'example/addons', '--series', 'review',
-      '--plugin', '.', '--keys', '.', '--out', out, ...(demo ? ['--demo-build', '3'] : [])],
-    { cwd, timeout: 30000, stdio: 'pipe' })
+    prepare(out, ...(demo ? ['--demo-build', '3'] : []))
     assert.deepEqual((await readdir(file(out))).sort(), [
       'latest.json', 'latest.json.sig', 'review.nshpkg', ...(demo ? ['root.pub', 'update.pub'] : []),
     ])
@@ -113,6 +123,9 @@ test('release script preserves production inputs and stages the failing demo sep
     assert.equal(result.info.build, demo ? 3 : 18)
     assert.equal(result.source.includes('demo activation failed'), demo)
   }
+  await copyFile(file('release.pub'), file('update.pub'))
+  assert.throws(() => prepare('bad-key'))
+  assert.deepEqual(await readdir(file('bad-key')), [])
   assert.equal(await readFile(file('nsh.json'), 'utf8'), config)
   assert.equal(await readFile(file('release.ts'), 'utf8'), source)
 })

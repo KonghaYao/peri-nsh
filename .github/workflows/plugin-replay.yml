@@ -1,0 +1,45 @@
+name: Replay signed extension releases
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/extensions/**'
+      - 'bridge/extensions/**'
+      - 'tools/nsh-extension/**'
+      - 'tests/extensions/github/**'
+      - 'scripts/package-desktop.mjs'
+      - '.github/actions/extension-hosts/**'
+      - '.github/workflows/plugin-replay.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    if: github.repository == 'KonghaYao/peri-nsh'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      MISE_ENABLE_TOOLS: node,python,http:nsh
+      PREFIX: p0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - name: Select pinned test keys
+        run: |
+          echo "D=$RUNNER_TEMP/demo" >> "$GITHUB_ENV"
+          echo "TEST_KEYS=$GITHUB_WORKSPACE/tests/extensions/github/keys" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/extension-hosts
+      - name: Replay the release timeline using existing public assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: mise exec -- bash tests/extensions/github/live.sh replay
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: extension-evidence
+          path: ${{ env.D }}/results
+          retention-days: 14

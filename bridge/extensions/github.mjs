@@ -193,5 +193,9 @@ export function github(env, ns, request = fetch) {
       native: !publicKey && !env.PERI_EXTENSION_REVOCATIONS && !!env.PERI_EXTENSION_UPDATE_KEY }
   }
 
-  return { resolve, download: offer => get(offer.url, offer.size) }
+  async function recheck({ check, source }) {
+    const publicKey = await keyFor(source.split('@')[0])
+    return ns.check({ ...check, publicKey })
+  }
+  return { resolve, recheck, download: offer => get(offer.url, offer.size) }
 }

@@ -126,6 +126,7 @@ function createApi({ extensions, cwd, desktop, transport, turns, dots, workspace
         return json(res, await extensions.stage(client, body))
       case 'extensions/installed':
       case 'extensions/failed':
+      case 'extensions/discard':
       case 'extensions/policy':
       case 'extensions/unsubscribe':
         return json(res, await extensions.subscription(client, method.slice('extensions/'.length), body))
@@ -237,8 +238,11 @@ export async function startBridge({
   }
   const webSession = randomBytes(32).toString('base64url')
   const instanceId = randomUUID()
-  const launch = launcher(desktop, env, onDesktopExit)
   const extensions = createExtensions({ env, dist })
+  // GitHub's optional API token belongs only to the extension resolver.
+  env = { ...env }
+  delete env.PERI_EXTENSION_GITHUB_TOKEN
+  const launch = launcher(desktop, env, onDesktopExit)
   let host, origin, shutdown, mini, turns, api, localMcpService
 
   const server = createServer(

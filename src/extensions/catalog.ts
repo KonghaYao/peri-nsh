@@ -102,7 +102,7 @@ export function search(source: string, display: (next: Change | string[]) => voi
     }
     if (!live()) return;
     const sub = subscription(pkg.id);
-    if (current(pkg.id) && sub?.source !== pkg.source) {
+    if (current(pkg.id) && sub?.source.split("@")[0] !== pkg.source.split("@")[0]) {
       problem.set("已有同名插件，请卸载后再更换来源。");
       return;
     }
@@ -127,10 +127,16 @@ async function install(pkg: Offer, policy: Policy, live: Live) {
   try {
     await deploy(pkg, policy, live);
   } catch (e) {
-    if (live() && githubOffer(pkg) && subscription(pkg.id) && e instanceof ActivationError) {
-      activationFailures.set(pkg.id, pkg.sha256);
-      await confirm("failed", { ticket: pkg.ticket });
-      if (live()) await sync(live);
+    if (live() && githubOffer(pkg)) {
+      const ticket = { ticket: pkg.ticket };
+      if (e instanceof ActivationError) {
+        if (subscription(pkg.id)) activationFailures.set(pkg.id, pkg.sha256);
+        await confirm("failed", ticket);
+        if (live()) await sync(live);
+      } else {
+        // A network or verification error can be retried with a fresh ticket.
+        await confirm("discard", ticket).catch(() => {});
+      }
     }
     throw e;
   }
@@ -184,7 +190,9 @@ export function checkUpdates(background = false) {
         const { items } = await resolve(sub.source);
         if (!live()) return;
         const pkg = items.find(item => item.id === sub.id && item.source === sub.source);
-        if (!pkg || pkg.build <= sub.build) {
+        // A second window may have pinned or removed this plugin while
+        // another feed was being checked in the same background pass.
+        if (!pkg || pkg.build <= sub.build || (background && (!sub.revision || pkg.revision !== sub.revision))) {
           forgetOffer(sub.id);
           continue;
         }

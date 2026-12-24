@@ -3,9 +3,11 @@ import { installNative, nativeOffer, updateNative } from "./index";
 import { activateWeb, type PackageRef } from "./web";
 
 export type Policy = "notify" | "auto" | "pinned" | "manual";
-export type Subscription = PackageRef & { source: string; policy: Policy; failedSha256?: string };
+export type Subscription = PackageRef & { source: string; policy: Policy; revision: string; failedSha256?: string };
 export type Candidate = PackageRef & { name: string; version: string };
-export type Remote = Candidate & { source: string; url: string; native: boolean; ticket: string; size?: number };
+export type Remote = Candidate & {
+  source: string; url: string; native: boolean; ticket: string; size?: number; revision?: string;
+};
 export type Offer = Candidate | Remote;
 
 export const githubOffer = (pkg: Offer): pkg is Remote => "ticket" in pkg;
@@ -28,11 +30,13 @@ export async function confirm(method: string, body: object) {
 export async function deploy(pkg: Offer, policy: Policy, live: () => boolean) {
   const remote = githubOffer(pkg) ? pkg : undefined;
   const approval = { ticket: remote?.ticket, policy };
+  // Revalidate the ticket after confirmation, before NSH can stage a native
+  // download. For Web and delegated downloads the bridge also stages bytes.
+  if (remote) await confirm("stage", approval);
+  if (!live()) return;
   if (!web && remote?.native) {
     await updateNative(remote, live);
   } else {
-    if (remote) await confirm("stage", approval);
-    if (!live()) return;
     if (web) {
       // Web commits the staged subscription atomically with extensions/accept.
       await activateWeb(pkg, false, live);

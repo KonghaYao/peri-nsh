@@ -66,8 +66,10 @@ def bridge(env, port):
     # configuration into the native app or Chromium.
     settings = {"PERI_EXTENSION_" + suffix for suffix in (
         "ROOT", "UPDATE_KEY", "CHECK_INTERVAL_MS", "HELPER", "PRERELEASES", "GITHUB_TOKEN", "SOURCES")}
-    settings.update(("NODE_OPTIONS", "PERI_NSH_CLI"))
     options = {k: v for k, v in os.environ.items() if k in settings}
+    if "PERI_TEST_TIMELINE" in os.environ:
+        options["PERI_TEST_TIMELINE"] = os.environ["PERI_TEST_TIMELINE"]
+        options["NODE_OPTIONS"] = "--import=./tests/extensions/github/timeline.mjs"
     with process(["node", "tests/extensions/bridge.mjs", str(port)], env | options) as child:
         line = child.stdout.readline()
         if not line:

@@ -45,7 +45,7 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 
 ## 界面插件
 
-Web 发布版和配置了信任根的桌面发行版可以分别从「界面插件」安装同一个签名 `.nshpkg`。例如「审阅清单」能在标题栏增加入口、打开 TSX 面板并向当前草稿追加文字。安装、升级和卸载都在当前窗口完成。插件与工作台共享执行权限，仅使用经过审查的本机包。参见[首次配置、官方 CLI 打包和双端验收](docs/extensions.md)。
+配置好信任公钥后，在 Web 发布版或桌面发行版打开「界面插件 → 从 GitHub 安装」，输入 `owner/repo#name` 即可选择同仓库中的一个插件。默认仅通知，可按插件开启自动更新、手动检查或固定版本。两端使用同一份签名 `.nshpkg`，安装和更新无需刷新页面或重启。插件与工作台共享执行权限，只安装已审查的代码。详见[GitHub 安装与更新](docs/github-extensions.md)和[开发者发布及本地安装](docs/extensions.md)。
 
 ## 聊天与 TUI 的对应关系
 
@@ -125,7 +125,7 @@ python3 -m playwright install chromium
 mise -E mini exec -- npm run dogfood
 ```
 
-`mise run dev` 仅启动绑定 `127.0.0.1` 的 Web 开发宿主（`npm run dev`）用于 UI 预览，不启动 bridge 也不代理 `/api`；完整工作台需先 `mise run build`，再用 `mise -E mini exec -- npm start -- --cwd /path/to/project`（外接模式 `mise exec -- npm start -- --cwd /path/to/project`）由 bridge 同源提供页面和 API。`mise run test` 依次运行 [NSH Web 界面测试](tests/ui/) 和 [Node 测试](tests/node/)，可用 `mise run test:ui` 或 `mise run test:node` 单独运行。默认 Web 测试不包含原生桌面客户端用例；这些用例位于 [tests/client/](tests/client/)，需显式运行 `mise run client:test`（`npm run client:test`）。`mise run verify` 依次执行 check、Web test 与 build。浏览器场景和模拟网关放在 [tests/e2e/](tests/e2e/)，`mise run test:e2e` 用 Python 标准库单独测试网关重试；需要 Playwright 的浏览器验收与性能测试单列，见下文与 [CI 说明](.github/workflows/ci.yml)。
+`mise run dev` 仅启动绑定 `127.0.0.1` 的 Web 开发宿主（`npm run dev`）用于 UI 预览，不启动 bridge 也不代理 `/api`；完整工作台需先 `mise run build`，再用 `mise -E mini exec -- npm start -- --cwd /path/to/project`（外接模式 `mise exec -- npm start -- --cwd /path/to/project`）由 bridge 同源提供页面和 API。运行包含插件的 Node 测试前，使用 Rust 1.97+ 执行一次 `mise exec -- npm run build:extensions`。`mise run test` 依次运行 [NSH Web 界面测试](tests/ui/) 和 [Node 测试](tests/node/)，可用 `mise run test:ui` 或 `mise run test:node` 单独运行。默认 Web 测试不包含原生桌面客户端用例；这些用例位于 [tests/client/](tests/client/)，需显式运行 `mise run client:test`（`npm run client:test`）。`mise run verify` 依次执行 check、Web test 与 build。浏览器场景和模拟网关放在 [tests/e2e/](tests/e2e/)，`mise run test:e2e` 用 Python 标准库单独测试网关重试；需要 Playwright 的浏览器验收与性能测试单列，见下文与 [CI 说明](.github/workflows/ci.yml)。
 
 Dogfood 用隔离的 HOME、临时模型配置和数据目录，需通过 `mise -E mini install --locked` 准备 Linux peri-mini runtime（`peri-swarm-mini`、`peri-swarm`、`peri-sandbox`、`pgboxdb`），保留 Mini 默认端口空闲。离线启动不读取个人模型密钥。测试走实际 Web 构建、Node 服务、Mini、PGBoxDB 和工具链，上游模型由确定性的回环服务扮演。默认将截图写入 `.nsh/dogfood/`。也可指定 `npm run dogfood -- --chromium /path/to/chromium --screens /path/to/output`。详见[验证步骤及环境差异](docs/verification/nsh-mini.md)。
 
