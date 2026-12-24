@@ -132,9 +132,9 @@ Git 绑定是项目记录中的可选字段 `projects[].git = {url}`，由 `shar
 
 ### 项目会话工作树
 
-- 仅托管 Mini（含复用）支持。在 `/api/prepare` 中，bridge 按 `projectId` 查当前工作区快照的 `git.url`，与中心克隆的 `ready` 状态和仓库 origin 核对。不为 dot 准备工作树；外接 Mini、无法确认 dot 映射或工作目录、项目无绑定、克隆未就绪或地址不匹配时，继续原 prepare 流程。消息不附带本机仓库路径。
+- 仅托管 Mini（含复用）支持。在 `/api/prepare` 中，bridge 按 `projectId` 查当前工作区快照的 `git.url`，与中心克隆的 `ready` 状态和仓库 origin 核对。不为 dot 准备工作树；外接 Mini、无法确认 dot 映射或工作目录、项目无绑定、克隆未就绪、中心仓库尚无 HEAD 提交或地址不匹配时，继续原 prepare 流程。消息不附带本机仓库路径。
 - 目标固定为托管实例的 `$PERI_MINI_DATA/workspace/<logicalId>`。新会话先准备工作树再向 Mini 发起创建，仍使用 `environment: {type:"none"}` 且不传 cwd，Mini 可在初始化时加载仓库的配置、`CLAUDE.md` 和技能。已有会话先向 Mini 读取并核对 cwd；首次补齐空目录不会刷新已冻结的上下文。两种情况都不会改变会话工作目录路径。
-- 同一目标用目录外的跨进程锁串行化。Bridge 在中心克隆中执行 `git worktree add --detach -- <target>`；只使用空目录、不存在的新会话目录，或复用同一个中心仓库已注册的工作树。拒绝符号链接、越界、嵌套在已有仓库内、重叠或已被其他内容占用的目录；不覆盖现有文件，不切换工作树，不改中心克隆的已跟踪文件。路径不安全返回 `git_target_unsafe`，目录冲突返回 `worktree_conflict`；工作树失败时不发送消息，草稿保留。
+- 同一目标用目录外的跨进程锁串行化。Bridge 在中心克隆中执行 `git worktree add --detach -- <target>`；只使用空目录、不存在的新会话目录，或复用同一个中心仓库已注册的工作树。拒绝符号链接、越界、与受保护目录（`--cwd`、中心仓库根目录、中心克隆）重叠或已被其他内容占用的目录；`workspaceRoot` 自身不得是 Git 仓库或裸仓库，但允许位于外层 Git 仓库内（例如本地 dev 的 `.peri/dev/mini-data/workspace` 布局）。中心仓库尚无提交时跳过工作树准备，不创建或改动会话目录。不覆盖现有文件，不切换工作树，不改中心克隆的已跟踪文件。路径不安全返回 `git_target_unsafe`，目录冲突返回 `worktree_conflict`；工作树失败时不发送消息，草稿保留。
 - 工作树操作使用同一受限子进程运行器，禁用检出 hooks、交互提示和 Git 网络协议，使用受限环境、输出上限和每条命令 20 秒超时。不会自动拉取子模块。错误不返回原始 Git 输出。锁只协调 bridge 请求，不提供同用户进程隔离；中断后若已有残留文件，不自动清理。工作树路径只由 Git 记录，不写入克隆状态、工作区快照或客户端 prepare 响应。
 
 ### 进程、环境与错误码

@@ -432,16 +432,12 @@ function worktreeEnvironment(env) {
   }
 }
 
-async function checkWorktreeAncestors(dir) {
-  for (;;) {
-    if (await lstatOrNull(join(dir, '.git'))) throw worktreeUnsafe()
-    // 裸仓库和 Git 管理目录本身没有 .git 标记。
-    if (await lstatOrNull(join(dir, 'HEAD')) && await lstatOrNull(join(dir, 'objects'))) {
-      throw worktreeUnsafe()
-    }
-    const parent = dirname(dir)
-    if (parent === dir) return
-    dir = parent
+// 只检查工作区根目录自身；允许它位于外层 Git 仓库内（例如本地 dev 布局）。
+async function checkWorktreeRoot(dir) {
+  if (await lstatOrNull(join(dir, '.git'))) throw worktreeUnsafe()
+  // 裸仓库和 Git 管理目录本身没有 .git 标记。
+  if (await lstatOrNull(join(dir, 'HEAD')) && await lstatOrNull(join(dir, 'objects'))) {
+    throw worktreeUnsafe()
   }
 }
 
@@ -972,16 +968,16 @@ export function createGitService({
     if ([target, lock].some((path) => protectedDirs.some((dir) => insideDir(dir, path) || insideDir(path, dir)))) {
       throw worktreeUnsafe()
     }
-    await checkWorktreeAncestors(workspaceRoot)
+    await checkWorktreeRoot(workspaceRoot)
     if (sessionCwd !== undefined && sessionCwd !== target) throw worktreeUnsafe()
     return { target, lock }
   }
 
-  async function worktreeGit(repo, args, signal) {
+  async function worktreeProcess(repo, args, signal) {
     signal.throwIfAborted()
     const result = await run('git', [
       '--git-dir=.git', '--work-tree=.', '-c', 'core.hooksPath=' + devNull, '-c', 'core.fsmonitor=false',
-      '-c', 'submodule.recurse=false', 'worktree', ...args,
+      '-c', 'submodule.recurse=false', ...args,
     ], {
       cwd: repo, env: worktreeEnvironment(env), signal, timeoutMs: WORKTREE_TIMEOUT,
       maxStdout: 512 * 1024, maxStderr: CLONE_STDERR_MAX, killOnOverflow: true,
@@ -989,10 +985,32 @@ export function createGitService({
     signal.throwIfAborted()
     if (result.timedOut) throw new HttpError(504, '准备会话工作树超时，请重试。', 'worktree_timeout')
     // 不返回 Git 输出或系统错误，其中可能包含凭据、本机路径或远端配置。
-    if (result.code !== 0 || result.error || result.overflow || result.aborted) {
+    if (result.error || result.overflow || result.aborted) {
+      throw new HttpError(502, '无法准备会话工作树，请检查本机 Git 和目录权限后重试。', 'worktree_failed')
+    }
+    return result
+  }
+
+  async function worktreeGit(repo, args, signal) {
+    const result = await worktreeProcess(repo, ['worktree', ...args], signal)
+    if (result.code !== 0) {
       throw new HttpError(502, '无法准备会话工作树，请检查本机 Git 和目录权限后重试。', 'worktree_failed')
     }
     return result.stdout
+  }
+
+  async function worktreeHasHeadCommit(repo, signal) {
+    const failed = () => new HttpError(502, '无法准备会话工作树，请检查本机 Git 和目录权限后重试。', 'worktree_failed')
+    const commit = await worktreeProcess(repo, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], signal)
+    if (commit.code === 0) return true
+    if (commit.code !== 1) throw failed()
+    // rev-parse --quiet 对“尚无 HEAD 提交”和损坏仓库都可能返回 1；
+    // HEAD 必须仍指向未解析的分支，且现有引用完整可读时才视为无提交。
+    const symbolic = await worktreeProcess(repo, ['symbolic-ref', '--quiet', 'HEAD'], signal)
+    if (symbolic.code !== 0) throw failed()
+    const refs = await worktreeProcess(repo, ['rev-list', '--all', '--count'], signal)
+    if (refs.code !== 0) throw failed()
+    return false
   }
 
   async function addWorktree(repo, target, sessionCwd, signal) {
@@ -1024,10 +1042,11 @@ export function createGitService({
       } finally {
         await dir.close()
       }
-    } else {
-      if (sessionCwd !== undefined) throw worktreeUnsafe()
-      await mkdir(target, { mode: 0o700 })
+    } else if (sessionCwd !== undefined) {
+      throw worktreeUnsafe()
     }
+    if (!await worktreeHasHeadCommit(repo, signal)) return
+    if (!info) await mkdir(target, { mode: 0o700 })
     try {
       await worktreeGit(repo, ['add', '--detach', '--', target], signal)
       return target

@@ -471,9 +471,10 @@ test('managed prepare checks the current binding and sets up the Mini cwd before
   const logicalId = (key) => 'nsh-' + workspaceHash + '-' + key
   const newKey = () => '1700000000000-' + randomUUID()
   const dotId = logicalId(newKey())
-  const calls = [], rows = new Map(), registered = new Set()
+  const calls = [], rows = new Map(), registered = new Set(), createdBefore = new Map()
   const secret = randomUUID()
   let checkoutFails = false
+  let unborn = false
   await mkdir(cwd)
   await mkdir(workspaceRoot, { recursive: true, mode: 0o700 })
   await mkdir(join(repo, '.git'), { recursive: true })
@@ -510,6 +511,7 @@ test('managed prepare checks the current binding and sets up the Mini cwd before
         const existed = !!row
         if (!row) {
           row = session(create.logicalId, { metadata: create.metadata, agent: create.agent })
+          createdBefore.set(row.id, await readdir(row.cwd).then(() => true, () => false))
           await mkdir(row.cwd, { recursive: true })
           rows.set(row.id, row)
         }
@@ -519,6 +521,11 @@ test('managed prepare checks the current binding and sets up the Mini cwd before
     gitOptions: {
       async runProcess(file, args) {
         assert.equal(file, 'git')
+        if (args.includes('rev-list')) return { code: 0, stdout: '0' }
+        if (args.includes('symbolic-ref')) return { code: 0, stdout: 'refs/heads/main' }
+        if (args.includes('rev-parse')) {
+          return unborn ? { code: 1, stdout: '' } : { code: 0, stdout: 'commit' }
+        }
         if (args.includes('list')) {
           calls.push('list')
           return { code: 0, stdout: [...registered].map((path) => 'worktree ' + path + '\0detached\0\0').join('') }
@@ -565,6 +572,21 @@ test('managed prepare checks the current binding and sets up the Mini cwd before
   assert.deepEqual(calls.splice(0), ['create'])
   await status(create({}), 200)
   assert.deepEqual(calls.splice(0), ['create'])
+
+  unborn = true
+  const { sessionId: unbornNew } = await status(create({ projectId: 'demo' }), 200)
+  assert.deepEqual(calls.splice(0), ['list', 'create'])
+  assert.equal(createdBefore.get(unbornNew), false)
+  assert.deepEqual(await readdir(join(workspaceRoot, unbornNew)), [])
+  assert.equal(registered.has(join(workspaceRoot, unbornNew)), false)
+  const emptyId = logicalId(newKey())
+  await mkdir(join(workspaceRoot, emptyId))
+  rows.set(emptyId, session(emptyId))
+  await status(post('prepare', { sessionId: emptyId, projectId: 'demo' }), 200)
+  assert.deepEqual(calls.splice(0), ['get', 'list'])
+  assert.deepEqual(await readdir(join(workspaceRoot, emptyId)), [])
+  assert.equal(registered.has(join(workspaceRoot, emptyId)), false)
+  unborn = false
 
   rows.get(sessionId).cwd = cwd
   const unsafe = await status(post('prepare', { sessionId, projectId: 'demo' }), 409)
