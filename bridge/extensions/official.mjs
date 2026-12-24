@@ -35,7 +35,10 @@ export function official(env) {
     const control = JSON.stringify({ ...header, root }) + '\n'
     if (Buffer.byteLength(control) > 16384 || Buffer.byteLength(payload) > limit) throw invalid()
     try {
-      const job = run(command, [], { timeout: 10000, maxBuffer: 7 * limit, windowsHide: true })
+      const job = run(command, [], {
+        timeout: 10000, maxBuffer: 7 * limit, windowsHide: true,
+        env: process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot } : {},
+      })
       // Failure details (including file paths) stay off the wire. If a helper
       // rejects the header early its stdin can close before the payload drains.
       job.child.stdin.on('error', () => {})

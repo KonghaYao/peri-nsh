@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   live:
@@ -27,15 +28,31 @@ jobs:
       - name: Prepare the runner
         run: |
           echo "D=$RUNNER_TEMP/demo" >> "$GITHUB_ENV"
-          sudo apt-get update -qq
-          sudo apt-get install -y libgtk-4-1 libxdo3 xdotool fonts-noto-cjk xvfb xauth
+          sudo apt-get update -qq &
+          apt_pid=$!
           mise exec -- npm ci --ignore-scripts
-          mise exec -- npm run build:extensions
+          mise exec -- npm run build:extensions &
+          rust_pid=$!
+          wait "$apt_pid"
+          sudo apt-get install -y libgtk-4-1 libxdo3 xdotool fonts-noto-cjk xvfb xauth
           mise exec -- python3 -m pip install pillow playwright
           mise exec -- python3 -m playwright install --with-deps chromium
+          wait "$rust_pid"
+      - name: Resume with the exact signed files used for the first two prereleases
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51495719193 --name signed-test-inputs --dir "$D/dist"
+          for name in review notes; do
+            tag="$PREFIX-$name-v1.0.1"
+            gh release download "$tag" --dir "$D/published/$tag"
+            diff -qr "$D/dist/$tag" "$D/published/$tag"
+          done
       - name: Sign two independent series using a disposable test authority
+        if: github.event_name == 'workflow_dispatch'
         run: mise exec -- bash tests/extensions/github/prepare.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: signed-test-inputs
           path: ${{ env.D }}/dist
@@ -53,7 +70,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: mise exec -- bash tests/extensions/github/live.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: extension-evidence

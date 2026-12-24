@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# This controller owns the publication token. Neither host can publish.
+# Only the controller and the local bridge need API access. Both product
+# processes have an isolated environment without repository credentials.
 set -euo pipefail
 cd "$GITHUB_WORKSPACE"
 fingerprint() {
@@ -17,11 +18,13 @@ publish() {
 }
 fingerprint > "$D/before.sha256"
 mkdir "$D/results"
-publish 1
+if [[ ! -d "$D/published" ]]; then publish 1; fi
+export PERI_EXTENSION_GITHUB_TOKEN="${GH_TOKEN:?}"
 env -u GH_TOKEN -u GITHUB_TOKEN xvfb-run -a -s '-screen 0 1600x1050x24' \
   python3 tests/extensions/github/run.py --repo "$GITHUB_REPOSITORY" \
   --series "$PREFIX-review" "$PREFIX-notes" --desktop "$D/product/Peri/Peri" --out "$D/results" &
 driver=$!
+unset PERI_EXTENSION_GITHUB_TOKEN
 trap 'kill "$driver" 2>/dev/null || true' EXIT
 for stage in 1 2 3; do
   until [[ -e "$D/results/ready-$stage" ]]; do
