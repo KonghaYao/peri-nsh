@@ -157,8 +157,9 @@ test("新建项目填写 Git 地址：保存快照含绑定并自动经历排队
   });
   expect(a.texts().join(" ")).toContain("等待克隆 demo");
   await a.waitFor("正在克隆 demo", { timeout: 3000 });
-  await a.waitFor("已克隆 demo", { timeout: 4000 });
-  expect(a.texts().join(" ")).toContain("/tmp/repos/acme/demo");
+  await a.waitUntil(() => !a.shows("正在克隆 demo"), { timeout: 4000 });
+  expect(a.shows("已克隆")).toBe(false);
+  expect(a.texts().join(" ")).not.toContain("/tmp/repos/acme/demo");
   await a.waitFor("仅发送你选中的资料。托管 Mini 在克隆就绪后可在会话原工作目录中使用 Git worktree。");
 });
 
@@ -420,8 +421,10 @@ test("项目设置显示、修改和清除绑定，不删除本地状态也不�
     server,
   );
   const a = await openWeb({ network: net });
-  await a.waitFor("已克隆 demo");
-  expect(a.texts().join(" ")).toContain("/tmp/repos/super/demo");
+  await a.waitUntil(() => sent(a, "git/status").length === 1);
+  await a.wait(100);
+  expect(a.shows("已克隆")).toBe(false);
+  expect(a.texts().join(" ")).not.toContain("/tmp/repos/super/demo");
 
   await a.press("项目选项");
   await a.press("项目设置");
@@ -429,6 +432,7 @@ test("项目设置显示、修改和清除绑定，不删除本地状态也不�
   expect(a.value("项目说明")).toBe("保留说明");
   expect(a.value("Git 仓库地址")).toBe("https://github.com/acme/demo");
   expect(a.texts().join(" ")).toContain("已克隆 demo");
+  expect(a.texts().join(" ")).toContain("/tmp/repos/super/demo");
   await a.clear("Git 仓库地址");
   await a.type("Git 仓库地址", "https://github.com/acme/next");
   await a.press("保存更改");
@@ -440,7 +444,9 @@ test("项目设置显示、修改和清除绑定，不删除本地状态也不�
     git: { url: "https://github.com/acme/next" },
   });
   expect(sent(a, "git/clone")).toHaveLength(1);
-  expect(a.texts().join(" ")).toContain("已克隆 next");
+  await a.wait(100);
+  expect(a.shows("已克隆")).toBe(false);
+  expect(a.texts().join(" ")).not.toContain("/tmp/repos/super/next");
 
   const saves = sent(a, "workspace/save").length;
   await a.press("项目选项");
@@ -467,7 +473,11 @@ test("项目设置显示、修改和清除绑定，不删除本地状态也不�
   expect(cleared.instructions).toBe("保留说明");
   expect(sent(a, "git/clone")).toHaveLength(1);
   expect(a.requests().filter((request) => /delete|remove/i.test(request.url))).toHaveLength(0);
+  expect(a.shows("已克隆")).toBe(false);
+  await a.press("项目选项");
+  await a.press("项目设置");
   expect(a.texts().join(" ")).toContain("已克隆 next");
+  expect(a.texts().join(" ")).toContain("/tmp/repos/super/next");
 });
 
 test("克隆失败显示原因，重试后再次请求并转为完成", async () => {
@@ -524,7 +534,9 @@ test("克隆失败显示原因，重试后再次请求并转为完成", async ()
   });
   expect(a.texts().join(" ")).toContain("等待克隆 demo");
   await a.waitFor("正在克隆 demo", { timeout: 3000 });
-  await a.waitFor("已克隆 demo", { timeout: 4000 });
+  await a.waitUntil(() => !a.shows("正在克隆 demo"), { timeout: 4000 });
+  expect(a.shows("已克隆")).toBe(false);
+  expect(a.texts().join(" ")).not.toContain("/tmp/repos/super/demo");
 });
 
 test("离开项目后停止状态轮询，返回项目后恢复并完成", async () => {
@@ -565,7 +577,10 @@ test("离开项目后停止状态轮询，返回项目后恢复并完成", async
   expect(sent(a, "git/status")).toHaveLength(before);
   expect(a.shows("正在克隆 demo")).toBe(false);
   await a.press("SuperAgent");
-  await a.waitFor("已克隆 demo", { timeout: 5000 });
+  await a.waitFor("正在克隆 demo");
+  await a.waitUntil(() => !a.shows("正在克隆 demo"), { timeout: 5000 });
+  expect(a.shows("已克隆")).toBe(false);
+  expect(a.texts().join(" ")).not.toContain("/tmp/repos/super/demo");
 });
 
 test("无绑定项目保持原有项目页面且不请求克隆状态", async () => {
@@ -611,8 +626,9 @@ test("克隆请求网络错误显示中文提示并可重试", async () => {
   fail = false;
   await a.press("重试");
   await a.waitUntil(() => sent(a, "git/clone").length === 2);
-  await a.waitFor("已克隆 demo");
-  expect(a.texts().join(" ")).toContain("/tmp/repos/acme/demo");
+  await a.waitUntil(() => !a.shows("克隆失败 demo"));
+  expect(a.shows("已克隆")).toBe(false);
+  expect(a.texts().join(" ")).not.toContain("/tmp/repos/acme/demo");
 });
 
 test("活动克隆期间修改绑定 URL：保存成功但 clone 409 显示待重试，稍后可重试", async () => {
@@ -672,8 +688,9 @@ test("活动克隆期间修改绑定 URL：保存成功但 clone 409 显示待�
   busy = false;
   await a.press("重试");
   await a.waitUntil(() => sent(a, "git/clone").length === 2);
-  await a.waitFor("已克隆 two");
-  expect(a.texts().join(" ")).toContain("/tmp/repos/super/two");
+  await a.waitUntil(() => !a.shows("克隆失败 two"));
+  expect(a.shows("已克隆")).toBe(false);
+  expect(a.texts().join(" ")).not.toContain("/tmp/repos/super/two");
 });
 
 test("状态或响应 URL 与当前绑定不一致时不显示为已克隆并可重试", async () => {
@@ -733,8 +750,9 @@ test("状态或响应 URL 与当前绑定不一致时不显示为已克隆并可
   expect(a.shows("已克隆 one")).toBe(false);
   await a.press("重试");
   await a.waitUntil(() => sent(a, "git/clone").length === 2);
-  await a.waitFor("已克隆 two");
-  expect(a.texts().join(" ")).toContain("/tmp/repos/super/two");
+  await a.waitUntil(() => !a.shows("克隆待重试 two"));
+  expect(a.shows("已克隆")).toBe(false);
+  expect(a.texts().join(" ")).not.toContain("/tmp/repos/super/two");
 });
 
 test("多项目工作区只查询当前绑定项目的状态，不触发 projectIds 上限", async () => {
@@ -759,7 +777,10 @@ test("多项目工作区只查询当前绑定项目的状态，不触发 project
     },
   };
   const a = await openWeb({ network: network(statusFixture(states), server) });
-  await a.waitFor("已克隆 demo");
+  await a.waitUntil(() => sent(a, "git/status").length === 1);
+  await a.wait(100);
+  expect(a.shows("已克隆")).toBe(false);
+  expect(a.texts().join(" ")).not.toContain("/tmp/repos/p259/demo");
   expect(sent(a, "git/status")).toHaveLength(1);
   expect(payload(a, "git/status")).toEqual({ projectIds: ["p259"] });
 });
@@ -772,7 +793,9 @@ test("带 Git 绑定的新会话在 prepare 传项目标识，消息保留项目
   const server = workspaceServer(workspaceWithGit(undefined, "先查看测试"));
   const states: Record<string, CloneState> = { super: readyClone("/tmp/repos/super/demo") };
   const a = await openWeb({ network: network(statusFixture(states), server) });
-  await a.waitFor("已克隆 demo");
+  await a.waitUntil(() => sent(a, "git/status").length === 1);
+  await a.wait(100);
+  expect(a.shows("已克隆")).toBe(false);
   const before = sent(a, "git/status").length;
 
   await a.type("消息", "查看仓库文件");
@@ -851,7 +874,9 @@ test("切换项目后 prepare 传当前项目标识", async () => {
   workspace.projects.find((entry) => entry.id === "math")!.git = { url: "https://github.com/acme/math" };
   const states: Record<string, CloneState> = { super: readyClone("/tmp/repos/super/demo") };
   const a = await openWeb({ network: network(statusFixture(states), workspaceServer(workspace)) });
-  await a.waitFor("已克隆 demo");
+  await a.waitUntil(() => sent(a, "git/status").length === 1);
+  await a.wait(100);
+  expect(a.shows("已克隆")).toBe(false);
   await a.press("Math Agent");
   await a.type("消息", "数学问题");
   await a.press("发送");
@@ -877,7 +902,9 @@ test("dot 会话的 prepare 不传 projectId", async () => {
       },
     }, workspaceServer(workspaceWithGit())),
   });
-  await a.waitFor("已克隆 demo");
+  await a.waitUntil(() => sent(a, "git/status").length === 1);
+  await a.wait(100);
+  expect(a.shows("已克隆")).toBe(false);
   await a.press("dot");
   await a.waitFor("dot 历史");
   await a.type("消息", "dot 消息");

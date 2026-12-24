@@ -5,6 +5,7 @@ import { current, data, epoch, group, project, ready, sources } from "../../stat
 import { instance } from "../../state/connection";
 import { newProject } from "../../state/projectDraft";
 import { cloneState, loadCloneState } from "../../state/git";
+import { sameGitUrl } from "../../../shared/git-url.mjs";
 import { chats } from "../../state/sessions";
 import { draft, edit } from "../../state/drafts";
 import { openThread } from "../../chat/navigation";
@@ -122,6 +123,14 @@ function ProjectBody() {
     const entry = data().projects.find((p) => p.id === projectId);
     return entry?.git?.url ? projectId : "";
   });
+  const showCloneStatus = computed(() => {
+    const target = project();
+    const state = cloneState(target?.id ?? "");
+    if (!state) return false;
+    if (state.status !== "ready") return true;
+    const bound = target?.git?.url ?? "";
+    return !!(state.url && bound && !sameGitUrl(state.url, bound));
+  });
   effect(() => {
     const projectId = gitStatusProject();
     const requestEpoch = epoch();
@@ -140,7 +149,7 @@ function ProjectBody() {
         <Button accessibilityLabel="管理项目来源" icon="files" label={phone() ? undefined : "来源"} tone="secondary" iconSize={17} onPress={() => show("manage")} />
         <IconButton accessibilityLabel="项目选项" icon="ellipsis" iconSize={20} tone="secondary" onPress={() => show("options")} />
       </View>
-      <If when={!current() && !!cloneState(project()?.id ?? "")}>
+      <If when={!current() && showCloneStatus()}>
         <View style={{ paddingHorizontal: phone() ? 15 : 26, paddingBottom: 6 }}>
           <GitCloneStatus
             projectId={project()?.id ?? ""}
