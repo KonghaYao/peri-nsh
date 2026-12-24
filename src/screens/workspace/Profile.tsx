@@ -32,6 +32,7 @@ export function More() {
       <ListItem label="Peri 会话" icon="clock-3" onPress={() => show("history")} />
       <ListItem label="已归档" icon="archive" onPress={() => show("archive")} />
       <Separator />
+      <ListItem label="界面插件…" icon="layers" onPress={() => show("extensions")} />
       <ListItem label="MCP 管理" icon="plug" onPress={() => show("mcp")} />
       <ListItem label="连接管理" icon="plug" onPress={() => show("connect")} />
       <ListItem label="打开桌面应用" icon="monitor" onPress={() => show("desktop")} />

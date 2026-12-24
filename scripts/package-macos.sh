@@ -40,7 +40,11 @@ fi
 mkdir -p .nsh
 out=$(mktemp -d "$PWD/.nsh/macos.XXXXXXXX")
 if [[ $# == 1 ]]; then set -- --sign "$1"; else set -- --sign -; fi
-"$cli" package --target macos --arch arm64 -o "$out" "$@"
+if [[ -n ${PERI_EXTENSION_ROOT:-} ]]; then
+  PERI_NSH_CLI="$cli" node scripts/package-desktop.mjs --target macos --arch arm64 -o "$out" "$@"
+else
+  "$cli" package --target macos --arch arm64 -o "$out" "$@"
+fi
 app="$out/Peri.app"
 /usr/bin/plutil -lint "$app/Contents/Info.plist"
 /usr/bin/file -b "$app/Contents/MacOS/Peri" | grep -w arm64

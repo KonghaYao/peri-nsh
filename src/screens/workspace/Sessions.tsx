@@ -1,3 +1,4 @@
+import { ExtensionActions } from "../../extensions/Slots";
 import { signal, View } from "nsh";
 import { busy, data, navigate, cursor } from "../../state/workspace";
 import { thread, threads } from "../../state/sessions";
@@ -13,6 +14,7 @@ export function ThreadPanel() {
   const removing = signal(false);
   return (
     <View>
+      <ExtensionActions />
       <Explain>会话标题和消息保存在 Peri。这里只调整本地归属与归档状态。</Explain>
       <Section title="移动聊天" />
       <Each of={data().projects}>

@@ -4,3 +4,6 @@ out-linux/
 __pycache__/
 !tests/e2e/*.py
 .peri/
+node_modules/
+*.secret
+*.nshpkg

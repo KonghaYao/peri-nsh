@@ -1,0 +1,29 @@
+name: Build test hosts
+description: Prepare isolated NSH web and GTK products for one four-stage test.
+runs:
+  using: composite
+  steps:
+    - name: Prepare Chromium, GTK and the bridge
+      shell: bash
+      run: |
+        sudo apt-get update -qq &
+        apt_pid=$!
+        mise exec -- npm ci --ignore-scripts
+        mise exec -- npm run build:extensions &
+        rust_pid=$!
+        wait "$apt_pid"
+        sudo apt-get install -y libgtk-4-1 libxdo3 xdotool fonts-noto-cjk xvfb xauth
+        mise exec -- python3 -m pip install pillow playwright
+        mise exec -- python3 -m playwright install --with-deps chromium
+        wait "$rust_pid"
+    - name: Freeze both product hosts once
+      shell: bash
+      run: |
+        export PERI_EXTENSION_ROOT="$TEST_KEYS/root.pub"
+        export PERI_EXTENSION_UPDATE_KEY="$TEST_KEYS/update.pub"
+        echo "PERI_EXTENSION_ROOT=$PERI_EXTENSION_ROOT" >> "$GITHUB_ENV"
+        echo "PERI_EXTENSION_UPDATE_KEY=$PERI_EXTENSION_UPDATE_KEY" >> "$GITHUB_ENV"
+        echo "PERI_EXTENSION_PRERELEASES=1" >> "$GITHUB_ENV"
+        echo "PERI_EXTENSION_CHECK_INTERVAL_MS=15000" >> "$GITHUB_ENV"
+        mise exec -- npm run build
+        mise exec -- npm run package:desktop -- --target linux -o "$D/product"

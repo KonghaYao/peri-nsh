@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { HttpError, messageOf, errorBody } from './errors.mjs'
 import { authorize, readBody, validate } from './http/input.mjs'
+import { createExtensions } from './extensions/store.mjs'
 import { staticFile } from './http/static.mjs'
 import { connectMini, failStartup } from './mini.mjs'
 import { createTurns } from './http/turn.mjs'
@@ -79,7 +80,7 @@ function launcher(desktop, env, onExit) {
   }
 }
 
-function createApi({ cwd, desktop, transport, turns, dots, workspaces, instanceId, webSession, launch, miniMode, consumeLaunch }) {
+function createApi({ extensions, cwd, desktop, transport, turns, dots, workspaces, instanceId, webSession, launch, miniMode, consumeLaunch }) {
   let busy = false
   let reading = false
   let dotTask
@@ -107,6 +108,7 @@ function createApi({ cwd, desktop, transport, turns, dots, workspaces, instanceI
     }
     if (res.destroyed && !MCP_WRITE.has(method)) return
     validate(method, body)
+    const client = req.headers.origin ? 'web' : 'desktop'
     switch (method) {
       case 'info': {
         const data = { cwd, version: '1', backend: 'mini', miniMode, desktop: Boolean(desktop), instanceId, ...await dots.mapping() }
@@ -115,6 +117,28 @@ function createApi({ cwd, desktop, transport, turns, dots, workspaces, instanceI
         // Only an authenticated tab can resume after reload, without storing the pairing code.
         if (req.headers.origin) res.setHeader('X-Peri-Web-Session', webSession)
         return json(res, data)
+      }
+      case 'extensions/list':
+        return json(res, await extensions.list(client))
+      case 'extensions/resolve':
+        return json(res, await extensions.resolve(client, body.source))
+      case 'extensions/stage':
+        return json(res, await extensions.stage(client, body))
+      case 'extensions/installed':
+      case 'extensions/failed':
+      case 'extensions/discard':
+      case 'extensions/policy':
+      case 'extensions/unsubscribe':
+        return json(res, await extensions.subscription(client, method.slice('extensions/'.length), body))
+      case 'extensions/prepare':
+        return json(res, await extensions.prepare(body.sha256, body.ticket))
+      case 'extensions/accept':
+      case 'extensions/remove':
+        return json(res, await extensions.change(body))
+      case 'extensions/bytes': {
+        const bytes = await extensions.bytes(body.sha256, body.ticket)
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length })
+        return res.end(bytes)
       }
       case 'list':
         // Resolve the mapping after fetching the page, including on refresh.
@@ -214,6 +238,10 @@ export async function startBridge({
   }
   const webSession = randomBytes(32).toString('base64url')
   const instanceId = randomUUID()
+  const extensions = createExtensions({ env, dist })
+  // GitHub's optional API token belongs only to the extension resolver.
+  env = { ...env }
+  delete env.PERI_EXTENSION_GITHUB_TOKEN
   const launch = launcher(desktop, env, onDesktopExit)
   let host, origin, shutdown, mini, turns, api, localMcpService
 
@@ -239,6 +267,8 @@ export async function startBridge({
         if (req.url.startsWith('/api/')) {
           const auth = authorize(req, origin, pairingCode, instanceId, webSession, launchToken)
           await api(req, res, auth)
+        } else if (req.url.startsWith('/_extensions/')) {
+          extensions.serve(req, res)
         } else {
           await staticFile(req, res, dist)
         }
@@ -301,7 +331,7 @@ export async function startBridge({
       cwd,
       file: workspaceFile ?? defaultWorkspaceFile(cwd, env),
     })
-    api = createApi({ cwd, desktop, transport, turns, dots, workspaces, instanceId, webSession, launch, miniMode: mini?.mode ?? 'external', consumeLaunch })
+    api = createApi({ extensions, cwd, desktop, transport, turns, dots, workspaces, instanceId, webSession, launch, miniMode: mini?.mode ?? 'external', consumeLaunch })
     mini?.exited?.then(() => {
       if (shutdown) return
       console.error('托管的 Mini 已退出，请检查 mise -E mini run mini logs 后重新启动工作台')

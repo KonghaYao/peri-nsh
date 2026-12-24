@@ -1,0 +1,43 @@
+name: Live extension releases
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish eight public test prereleases with disposable signing keys
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  live:
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      MISE_ENABLE_TOOLS: node,python,http:nsh
+      PREFIX: demo-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - name: Sign two independent series using a disposable test authority
+        run: |
+          export D="$RUNNER_TEMP/demo"
+          echo "D=$D" >> "$GITHUB_ENV"
+          echo "TEST_KEYS=$D/dist/$PREFIX-review-v1.0.1" >> "$GITHUB_ENV"
+          mise exec -- bash tests/extensions/github/prepare.sh
+      - uses: ./.github/actions/extension-hosts
+      - name: Publish test prereleases and exercise both live clients
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: mise exec -- bash tests/extensions/github/live.sh publish
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: extension-evidence
+          path: ${{ env.D }}/results
+          retention-days: 14

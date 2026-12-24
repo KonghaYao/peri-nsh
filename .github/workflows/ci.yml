@@ -63,6 +63,14 @@ jobs:
             - name: Set up project tools
               uses: ./.github/actions/setup-mise
 
+            - name: Install bridge dependencies
+              if: matrix.suite == 'node'
+              run: mise exec -- npm ci --ignore-scripts
+
+            - name: Build the NSH package and updater adapter
+              if: matrix.suite == 'node'
+              run: mise exec -- npm run build:extensions
+
             - name: Run tests
               run: mise run ${{ matrix.task }}
 
@@ -80,6 +88,9 @@ jobs:
 
             - name: Set up project tools
               uses: ./.github/actions/setup-mise
+
+            - name: Install bridge dependencies
+              run: mise exec -- npm ci --ignore-scripts
 
             - name: Build
               run: mise run build
