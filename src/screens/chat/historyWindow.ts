@@ -221,11 +221,12 @@ export function historyWindow() {
   let head = tail()[0], wasActive = false;
   effect(() => {
     const next = current(), version = epoch();
+    const intent = searchIntent();
     const switched = next !== id || version !== generation;
     const first = tail()[0], active = !!next && activeThread() === next;
     const starting = active && !wasActive;
     wasActive = active;
-    if (!switched && first === head && !starting) return;
+    if (!switched && first === head && !starting && intent?.id !== next) return;
     head = first;
     untracked(() => {
       if (switched) {
@@ -234,18 +235,19 @@ export function historyWindow() {
         generation = version;
         searching.set(false);
       }
+      // Switching and consuming a global search can happen in one batch.
+      // Reset the previous reading window before applying the new query.
+      if (intent?.id === id) {
+        if (switched) bottom();
+        setSearchIntent(undefined);
+        searching.set(true);
+        change(intent.query);
+        return;
+      }
       // The first page may arrive while the user is typing a search.
       if (searching() && query().trim() && (!starting || !histories()[id]?.loaded)) return;
       change("");
       bottom();
-    });
-  });
-  effect(() => {
-    const intent = searchIntent();
-    if (intent?.id === current()) untracked(() => {
-      setSearchIntent(undefined);
-      searching.set(true);
-      change(intent.query);
     });
   });
   return {
