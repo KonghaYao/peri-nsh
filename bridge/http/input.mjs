@@ -6,6 +6,7 @@ import {
   MCP_VERSION_MAX,
 } from '../../shared/mcp-limits.mjs'
 import { cleanWorkspace } from '../../shared/workspace.mjs'
+import { validDigest, validId } from '../extensions/package.mjs'
 import { HttpError } from '../errors.mjs'
 
 // Origin protects against other pages, never against other local users.
@@ -86,6 +87,11 @@ function id(value, key, max = 512) {
 const schemas = new Map([
   ['info', []],
   ['desktop', []],
+  ['extensions/list', []],
+  ['extensions/prepare', ['sha256']],
+  ['extensions/accept', ['sha256', 'digest']],
+  ['extensions/remove', ['id', 'sha256']],
+  ['extensions/bytes', ['sha256']],
   ['list', ['cursor']],
   ['load', ['sessionId', 'cursor']],
   ['search', ['sessionId', 'query', 'index']],
@@ -224,6 +230,12 @@ export function validate(method, body) {
   if (!allowed) throw new HttpError(404, '未知接口')
   if (mcpMethods.has(method)) return validateMcp(method, body)
   fields(body, allowed)
+  if (method.startsWith('extensions/')) {
+    if (allowed.some(key => key === 'id' ? !validId(body.id) : !validDigest(body[key]))) {
+      throw new HttpError(400, '插件标识或摘要无效')
+    }
+    return
+  }
   if (allowed.includes('turnId')) {
     id(body.turnId, 'turnId', 128)
     if (!/^[a-zA-Z0-9_-]+$/.test(body.turnId)) throw new HttpError(400, '请检查 turnId')

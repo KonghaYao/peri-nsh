@@ -13,6 +13,8 @@ export type Sheet =
   | "share"
   | "files"
   | "mcp"
+  | "extension"
+  | "extensions"
   | "add"
   | "model"
   | "options"

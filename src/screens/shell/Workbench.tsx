@@ -1,4 +1,5 @@
 import { untracked, View, Text, keymap, token } from "nsh";
+import { observeExtensions } from "../../extensions/catalog";
 import { observe, activeThread, collapsed, current, ready, storageError } from "../../state/workspace";
 import { compact, drawer, panel, show, close, toast, clearToast } from "../../state/shell";
 import { threads } from "../../state/sessions";
@@ -17,6 +18,7 @@ import { ask, stop } from "../../chat/turn";
 export function Workbench() {
   untracked(() => {
     observe();
+    observeExtensions();
     if (web) void autoConnect();
   });
   keymap.bind(

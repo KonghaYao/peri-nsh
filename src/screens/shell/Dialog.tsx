@@ -1,3 +1,5 @@
+import { ExtensionCatalog } from "../../extensions/ExtensionCatalog";
+import { ExtensionPanel, extensionTitle } from "../../extensions/Slots";
 import { LocalData } from "../workspace/Data";
 import { Text, View, token } from "nsh";
 import { toast, close, panel, type Sheet } from "../../state/shell";
@@ -43,6 +45,8 @@ const sheets = {
   share: ["分享", Share],
   files: ["选择文件和来源", Files],
   mcp: ["MCP 管理", Mcp],
+  extensions: ["界面插件", ExtensionCatalog],
+  extension: ["插件面板", ExtensionPanel],
   add: ["添加", Add],
   model: ["会话模型", Models],
   options: ["项目选项", ProjectMenu],
@@ -68,8 +72,9 @@ function Card(p: { which: Exclude<Sheet, ""> | "permission" }) {
   const hidden = () => p.which !== "permission" && !!ask();
   return (
     <DialogCard
-      title={p.which === "permission" && ask()?.type === "question" ? "需要你的选择" : title}
-      width={p.which === "search" ? 610 : p.which === "mcp" ? 560 : 476}
+      title={p.which === "permission" && ask()?.type === "question" ? "需要你的选择"
+        : p.which === "extension" ? extensionTitle() : title}
+      width={p.which === "search" ? 610 : p.which === "mcp" || p.which === "extensions" ? 560 : 476}
       hidden={hidden()}
       onClose={dismiss}
     >
@@ -82,7 +87,8 @@ export function Dialog() {
     <UiDialog
       open
       role={ask() ? "alertdialog" : "dialog"}
-      accessibilityLabel={ask()?.type === "question" ? "需要你的选择" : sheets[ask() ? "permission" : panel() || "more"][0]}
+      accessibilityLabel={ask()?.type === "question" ? "需要你的选择"
+        : !ask() && panel() === "extension" ? extensionTitle() : sheets[ask() ? "permission" : panel() || "more"][0]}
       onOpenChange={(e) => {
         if (!e.open) dismiss();
       }}

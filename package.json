@@ -12,7 +12,8 @@
   "scripts": {
     "check": "nsh check",
     "dev": "nsh dev --target web --host 127.0.0.1",
-    "build": "nsh package --target web",
+    "build": "nsh package --target web && node scripts/extension-web.mjs .nsh/out/Peri",
+    "package:desktop": "node scripts/package-desktop.mjs",
     "client:dev": "node scripts/desktop.mjs",
     "desktop": "node scripts/desktop.mjs",
     "dogfood": "python3 tests/e2e/dogfood.py",
@@ -24,5 +25,8 @@
     "client:test": "nsh test tests/client",
     "test:node": "node --test --test-concurrency=1 tests/node/*.test.mjs",
     "test:gateway": "python3 -m unittest discover -s tests/e2e"
+  },
+  "dependencies": {
+    "acorn": "8.15.0"
   }
 }

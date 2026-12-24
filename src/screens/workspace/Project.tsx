@@ -1,3 +1,5 @@
+import { reviewStarter } from "../../extensions/registry";
+import { ExtensionShortcut } from "../../extensions/Slots";
 import { Scroll, Text, View, signal, windowSize, token } from "nsh";
 import { dateLabel } from "../../domain";
 import { adding, phone, show, tab, setSourceId, setTab } from "../../state/shell";
@@ -14,20 +16,22 @@ import {
 import { Button, Empty, Icon, IconButton, type Glyph } from "../../ui/index";
 import { Composer } from "../chat/Composer";
 
-const starters: { icon: Glyph; label: string; prompt: string }[] = [
+const starters: { target?: "core.review"; icon: Glyph; label: string; prompt: string }[] = [
   { icon: "list-checks", label: "规划任务", prompt: "帮我拆解下面的任务，列出优先级、关键步骤和验收条件。\n\n" },
-  { icon: "file-code", label: "审阅代码", prompt: "请审阅这段代码，标出具体问题、影响和可验证的修改建议。\n\n" },
+  { target: "core.review", icon: "file-code", label: "审阅代码", prompt: "请审阅这段代码，标出具体问题、影响和可验证的修改建议。\n\n" },
   { icon: "layers", label: "整理资料", prompt: "请从我提供的资料中提取主要结论，单独列出有待核实的内容。\n\n" },
 ];
 
 function StartPrompts() {
+  const content = (starter: typeof starters[number]) =>
+    starter.target === "core.review" ? reviewStarter() ?? starter : starter;
   return (
     <View style={{ ...row, gap: 8, flexWrap: "wrap", marginTop: 16, justifyContent: "center" }}>
       <Each of={starters}>
         {(s) => (
-          <Button label={s().label} icon={s().icon} iconSize={16} textSize={13} tone="secondary"
+          <Button label={content(s()).label} icon={s().icon} iconSize={16} textSize={13} tone="secondary"
             variant="outline" shape="pill" height={36} paddingX={13}
-            onPress={() => edit({ text: draft().text ? draft().text + "\n" + s().prompt : s().prompt })} />
+            onPress={() => edit({ text: draft().text ? draft().text + "\n" + content(s()).prompt : content(s()).prompt })} />
         )}
       </Each>
     </View>
@@ -121,6 +125,7 @@ function ProjectBody() {
         <Text style={{ fontSize: 16, fontWeight: 600, color: token("foreground"), numberOfLines: 1, flex: 1 }}>
           {project()?.title}
         </Text>
+        <If when={!current()}><ExtensionShortcut /></If>
         <Button accessibilityLabel="管理项目来源" icon="files" label={phone() ? undefined : "来源"} tone="secondary" iconSize={17} onPress={() => show("manage")} />
         <IconButton accessibilityLabel="项目选项" icon="ellipsis" iconSize={20} tone="secondary" onPress={() => show("options")} />
       </View>

@@ -1,3 +1,4 @@
+import { ExtensionShortcut } from "../../extensions/Slots";
 import { List, Scroll, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
 import type { Message } from "../../domain";
 import { historyWindow } from "./historyWindow";
@@ -55,6 +56,7 @@ function Conversation() {
         <Text style={{ fontSize: 16, flex: 1, color: token("foreground"), fontWeight: 600, numberOfLines: 1 }}>
           {thread()?.title}
         </Text>
+        <If when={current() && !dotActive()}><ExtensionShortcut /></If>
         <IconButton accessibilityLabel="查找当前聊天" icon="search" iconSize={19} tone="default" tooltip="查找当前聊天"
           selected={searching()} onPress={() => searching() ? dismiss() : find()} />
         <IconButton accessibilityLabel="分享聊天" icon="upload" iconSize={19} tone="default" tooltip="分享聊天"

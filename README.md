@@ -6,7 +6,7 @@ Peri 的 NSH 应用共用一套 Web 与桌面界面，默认以 Web 为开发和
 
 ## 第一次使用
 
-1. 安装 mise 2026.12.1 或更新版本（本仓库固定 Node.js 24.22.3、NSH 0.11.0 与 Python 3.12.16），在仓库根目录执行 `mise install --locked`。mise 工具锁覆盖 Linux x86_64/aarch64 与 macOS arm64/x64；Windows 未配置工具锁，请按上游安装 NSH、Node.js 与 Python 并使用外接模式。
+1. 安装 mise 2026.12.1 或更新版本（本仓库固定 Node.js 24.22.3、NSH 0.11.0 与 Python 3.12.16），在仓库根目录依次执行 `mise install --locked` 和 `mise exec -- npm ci --ignore-scripts`。mise 工具锁覆盖 Linux x86_64/aarch64 与 macOS arm64/x64；Windows 未配置工具锁，请按上游安装 NSH、Node.js 与 Python 并使用外接模式。
 2. 需要托管 Mini（仅 Linux x86_64/aarch64，依赖 peri-mini Linux 发布物）时，在可信的单用户设备上按 [Mini 本机运行指南](https://github.com/KonghaYao/peri/blob/main/docs/reference/swarm-mini.md) 准备模型配置和平台依赖。在仓库根目录执行 `mise -E mini install --locked` 安装 `peri-swarm-mini`、`peri-sandbox` 和 `pgboxdb`，再执行 `mise -E mini run mini preflight`。无需提前启动 Mini。macOS、Windows 及其他平台请按[外接说明](bridge/README.md#接入独立运行的-mini)连接独立运行的 Mini，跳过托管预检。
 3. 在仓库根目录选择一种启动方式。默认使用 Web；原生桌面客户端仅在显式选择 `client:dev` 时运行。将示例路径换成已有的本机目录。托管模式下给启动命令加上 `mise -E mini exec --`，例如 `mise -E mini exec -- npm start -- --cwd /path/to/project`，让工作台继承已安装的工具路径；外接模式使用 `mise exec --`。
 
@@ -42,6 +42,10 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 从交互终端启动，保持终端打开。在窗口中输入本次配对码和服务端口。配对码只在本次启动有效。关闭启动器打开的窗口后，启动器等待自己创建的 Mini 退出。源码运行使用 NSH 本机开发宿主。macOS 14 以上的 Apple Silicon 机器可以用 `bash scripts/package-macos.sh` 构建签名应用，从生成的 `Peri.command` 启动。完整桌面发行目录使用随包提供的程序，临时签名包在目标 Mac 上按需执行 `bash scripts/sign-macos.sh`。Windows 需要[接入独立运行的 Mini](bridge/README.md#接入独立运行的-mini)。
 
 **文件与信任范围**　`--cwd` 的规范路径标识工作区，未自动挂载项目目录。每个 `environment.type = "none"` 会话使用 Mini 管理的目录。目录分开不提供操作系统隔离，工具有可能以本机用户权限执行命令。只在可信设备使用，不向公网转发端口。项目说明随该项目每轮消息发送，文件、笔记和链接需手动选中。内容会交给配置的模型提供方。
+
+## 界面插件
+
+Web 发布版和配置了信任根的桌面发行版可以分别从「界面插件」安装同一个签名 `.nshpkg`。例如「审阅清单」能在标题栏增加入口、打开 TSX 面板并向当前草稿追加文字。安装、升级和卸载都在当前窗口完成。插件与工作台共享执行权限，仅使用经过审查的本机包。参见[首次配置、官方 CLI 打包和双端验收](docs/extensions.md)。
 
 ## 聊天与 TUI 的对应关系
 
@@ -108,6 +112,7 @@ NSH 从根目录的 [App.tsx](App.tsx) 挂载窗口。[Workbench](src/screens/sh
 
 ```sh
 mise install --locked
+mise exec -- npm ci --ignore-scripts
 mise run dev
 mise run check
 mise run test

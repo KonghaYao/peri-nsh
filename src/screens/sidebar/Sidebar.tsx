@@ -77,6 +77,7 @@ function Footer() {
           <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>Mini · {label()}</Text>
         </View>
       </View>
+      <RailButton name="界面插件" click={() => show("extensions")} icon="layers" size={19} tone="secondary" />
       <RailButton name="连接设置" click={() => show("connect")} icon="settings" size={19} tone="secondary" />
     </View>
   );
