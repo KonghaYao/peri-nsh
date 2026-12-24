@@ -6,9 +6,8 @@ import { openThread } from "../../chat/navigation";
 import { row, fill, maxWidth } from "../../ui/controls";
 import { Button, IconButton } from "../../ui/index";
 import { Sidebar, Topbar, shortcut, dismissSidebarDrag } from "../sidebar/Sidebar";
-import { Project } from "../workspace/Project";
 import { dismissComposerMenu } from "../chat/Composer";
-import { ThreadView, dismissThreadSearch } from "../chat/Thread";
+import { ChatWorkspace, dismissThreadOverlay } from "../chat/Thread";
 import { Welcome } from "../connection/Welcome";
 import { Dialog, dismiss } from "./Dialog";
 import { autoConnect, web } from "../../client/api";
@@ -32,7 +31,7 @@ export function Workbench() {
   keymap.bind("escape", () => {
     if (dismissSidebarDrag()) return;
     if (ask() || panel() || drawer()) return dismiss();
-    if (dismissComposerMenu() || dismissThreadSearch()) return;
+    if (dismissComposerMenu() || dismissThreadOverlay()) return;
     if (activeThread() && activeThread() === current()) stop();
   }, { when: "always" });
   return (
@@ -65,8 +64,7 @@ export function Workbench() {
                 <IconButton accessibilityLabel="停止生成" icon="square" iconSize={15} onPress={stop} />
               </View>
             </If>
-            <ThreadView />
-            <Project />
+            <ChatWorkspace />
           </View>
         </View>
         <If when={compact() && drawer()}>

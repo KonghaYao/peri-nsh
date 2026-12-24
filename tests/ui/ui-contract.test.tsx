@@ -113,12 +113,13 @@ test("用户气泡、链接、行内代码与代码块的解析样式", async ()
   expect(a.spanStyle("id:conversation >> text:看链接文字和inlineCode。")).toMatchObject({
     color: "#171717ff",
     fontSize: 16,
-    lineHeight: 27,
+    lineHeight: 29,
+    fontFamily: "Georgia, Songti SC, Noto Serif CJK SC, Source Han Serif SC, serif",
   });
   expect(a.spanStyle("id:conversation >> text:链接文字")).toMatchObject({
     color: "#245aa5ff",
     fontSize: 16,
-    lineHeight: 27,
+    lineHeight: 29,
     underline: true,
   });
   expect(a.spanStyle("id:conversation >> text:inlineCode")).toMatchObject({
@@ -189,7 +190,7 @@ test("关键布局几何：侧栏、输入区、对话框、转录列与消息�
   });
   const reply = box(a, "id:conversation >> text:依赖检查完毕。");
   const user = box(a, "id:conversation >> text:请检查模块依赖");
-  expect(reply).toMatchObject({ x: 431, width: 784, height: 27 });
+  expect(reply).toMatchObject({ x: 431, width: 784, height: 29 });
   expect(user.height).toBe(27);
   // 用户内容右对齐，气泡水平内边距 17。
   expect(user.x + user.width).toBe(reply.x + reply.width - 17);

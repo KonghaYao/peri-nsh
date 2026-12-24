@@ -82,6 +82,9 @@ function Row(p: {
         onTouchMove={(e) => p.drag.track(e.pageX, e.pageY)}
         onPanEnd={p.drag.end}
       >
+        <If when={selected() && !project()}>
+          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: token("link") }} />
+        </If>
         <Text style={{
           color: selected() ? token("foreground") : token("secondary-foreground"), fontSize: 15,
           fontWeight: selected() ? 540 : 400, flex: 1, numberOfLines: 1,

@@ -10,15 +10,17 @@ import { dotTemplates } from "../../chat/dot";
 import { maxWidth, row, shadows } from "../../ui/controls";
 import { Button, Icon, IconButton, Input } from "../../ui/index";
 import { focusDraft } from "./Composer";
+import { ExecutionPanel, ExecutionToggle, executionPanel } from "./ExecutionPanel";
+import { Project } from "../workspace/Project";
 import { ChatMessage, LiveReply } from "./ChatMessage";
 
-let closeSearch: (() => boolean) | undefined;
-export const dismissThreadSearch = () => closeSearch?.() ?? false;
+let closeOverlay: (() => boolean) | undefined;
+export const dismissThreadOverlay = () => closeOverlay?.() ?? false;
 
 const blank: Message = { role: "assistant", text: "" };
 
-function Conversation() {
-  const view = historyWindow();
+function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnType<typeof executionPanel> }) {
+  const { view, run } = p;
   const { messages, following, searching, query, total, hit, marked, move, pending } = view;
   const isActive = () => !!current() && activeThread() === current();
   let findField: InputRef | undefined;
@@ -34,8 +36,9 @@ function Conversation() {
     focusDraft();
     return true;
   }
-  closeSearch = dismiss;
-  cleanup(() => { if (closeSearch === dismiss) closeSearch = undefined; });
+  const close = () => dismiss() || run.dismiss();
+  closeOverlay = close;
+  cleanup(() => { if (closeOverlay === close) closeOverlay = undefined; });
   keymap.bind("mod+f", find, { when: "always" });
   function retry(index: number) {
     const previous = messages()[index - 1];
@@ -47,14 +50,21 @@ function Conversation() {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ ...row, height: phone() ? 46 : 58, gap: 4 }}>
+      <View style={{ ...row, height: phone() ? 46 : 58, gap: 6, borderBottomWidth: 1, borderBottomColor: token("border") }}>
         <If when={project()}>
           <IconButton accessibilityLabel="返回项目" icon="folder" iconSize={21} tone="default" tooltip="返回项目"
             style={{ width: 30 }} onPress={() => navigate(project()!.id)} />
         </If>
-        <Text style={{ fontSize: 16, flex: 1, color: token("foreground"), fontWeight: 600, numberOfLines: 1 }}>
+        <If when={project() && run.docked()}>
+          <Text style={{ fontSize: 14, maxWidth: 156, numberOfLines: 1, color: token("muted-foreground") }}>
+            {project()?.title}
+          </Text>
+          <Icon name="chevron-right" tone="muted" size={14} />
+        </If>
+        <Text style={{ fontSize: 15, flex: 1, color: token("foreground"), fontWeight: 600, numberOfLines: 1 }}>
           {thread()?.title}
         </Text>
+        <ExecutionToggle panel={run} />
         <IconButton accessibilityLabel="查找当前聊天" icon="search" iconSize={19} tone="default" tooltip="查找当前聊天"
           selected={searching()} onPress={() => searching() ? dismiss() : find()} />
         <IconButton accessibilityLabel="分享聊天" icon="upload" iconSize={19} tone="default" tooltip="分享聊天"
@@ -130,12 +140,12 @@ function Conversation() {
                   icon="chevron-down" disabled={!!pending()} onPress={() => view.more("newer")} />
               </View>
             </If>
-            <If when={view.live() && isActive()}><View style={maxWidth}><LiveReply /></View></If>
+            <If when={view.live() && isActive()}><View style={maxWidth}><LiveReply inPanel={run.visible()} /></View></If>
           </View>
         )}>
         {(item, index) => (
           <View ref={view.cell(item)} style={{ ...maxWidth, backgroundColor: marked() === item() ? token("marked") : token("background"), borderRadius: 10 }}>
-            <ChatMessage message={() => messages().length ? item() : blank}
+            <ChatMessage inPanel={run.visible() && item() === run.recent()} message={() => messages().length ? item() : blank}
               retry={view.live() && index() === messages().length - 1 ? () => retry(index()) : undefined} />
           </View>
         )}
@@ -148,29 +158,42 @@ function Conversation() {
   );
 }
 
-export function ThreadView() {
+export function ChatWorkspace() {
+  const view = historyWindow();
+  const run = executionPanel(view.messages);
   return (
-    <View accessibilityElementsHidden={!current()}
-      style={{ display: current() ? "flex" : "none", flexDirection: "column", flex: 1, paddingHorizontal: phone() ? 12 : 22 }}>
-      {/* One recycler per workspace. Hidden cells receive empty text on exit. */}
-      <Conversation />
-      <If when={dotActive()}>
-        <View style={{ ...maxWidth, paddingTop: 8 }}>
-          <View style={{ ...row, gap: 6, paddingBottom: 8 }}>
-            <Text style={{ fontSize: 12, color: token("muted-foreground") }}>dot 模板</Text>
-            <Scroll horizontal scrollbar={false} style={{ flex: 1 }} contentStyle={{ ...row, gap: 6 }}>
-              <Each of={dotTemplates} key={(t) => t}>
-                {(t) => (
-                  <Button variant="chip" label={t()} onPress={() => {
-                    edit({ text: [draft().text, t()].filter(Boolean).join("\n") });
-                    focusDraft();
-                  }} />
-                )}
-              </Each>
-            </Scroll>
-          </View>
+    <View style={{ flex: 1, flexDirection: "row" }} onLayout={(event) => run.layout(event.bounds.size.width)}>
+      {/* Keep the same composer and recycler when docking or resizing the panel. */}
+      <View style={{ flex: 1, flexDirection: "column" }}>
+        <View accessibilityElementsHidden={!current()}
+          style={{ display: current() ? "flex" : "none", flexDirection: "column", flex: 1, paddingHorizontal: phone() ? 12 : 22 }}>
+          <Conversation view={view} run={run} />
+          <If when={run.visible() && !run.docked()}><ExecutionPanel panel={run} /></If>
+          <If when={dotActive()}><DotTemplates /></If>
         </View>
-      </If>
+        <Project />
+      </View>
+      <If when={run.visible() && run.docked()}><ExecutionPanel panel={run} /></If>
+    </View>
+  );
+}
+
+function DotTemplates() {
+  return (
+    <View style={{ ...maxWidth, paddingTop: 8 }}>
+      <View style={{ ...row, gap: 6, paddingBottom: 8 }}>
+        <Text style={{ fontSize: 12, color: token("muted-foreground") }}>dot 模板</Text>
+        <Scroll horizontal scrollbar={false} style={{ flex: 1 }} contentStyle={{ ...row, gap: 6 }}>
+          <Each of={dotTemplates} key={(t) => t}>
+            {(t) => (
+              <Button variant="chip" label={t()} onPress={() => {
+                edit({ text: [draft().text, t()].filter(Boolean).join("\n") });
+                focusDraft();
+              }} />
+            )}
+          </Each>
+        </Scroll>
+      </View>
     </View>
   );
 }
