@@ -64,6 +64,37 @@ function inDialog(dialog: string, label: string) {
   return `role:dialog[${dialog}] >> label:${label}`;
 }
 
+function githubRepos() {
+  return [
+    {
+      nameWithOwner: "acme/demo",
+      description: "演示仓库",
+      isPrivate: false,
+      url: "https://github.com/acme/demo",
+    },
+    {
+      nameWithOwner: "acme/secret",
+      description: "",
+      isPrivate: true,
+      url: "https://github.com/acme/secret",
+    },
+  ];
+}
+
+async function openGitHubPicker() {
+  const server = workspaceServer();
+  const net = network(
+    { [route + "git/github"]: { body: { status: "ready", repos: githubRepos() } } },
+    server,
+  );
+  const a = await openWeb({ network: net });
+  await a.press("label:新建项目 >> nth=0");
+  await a.type("项目名称", "GitHub 项目");
+  await a.press("从 GitHub 选择");
+  await a.waitFor("acme/demo");
+  return a;
+}
+
 test("新建项目填写 Git 地址：保存快照含绑定并自动经历排队、克隆、完成状态", async () => {
   const server = workspaceServer();
   let newId = "";
@@ -211,20 +242,7 @@ test("无 gh 时选择器说明降级，返回后保留草稿并可手动填写�
 test("GitHub 列表显示加载与仓库信息，选择后填入地址并保持选中", async () => {
   const server = workspaceServer();
   const states: Record<string, CloneState> = {};
-  const repos = [
-    {
-      nameWithOwner: "acme/demo",
-      description: "演示仓库",
-      isPrivate: false,
-      url: "https://github.com/acme/demo",
-    },
-    {
-      nameWithOwner: "acme/secret",
-      description: "",
-      isPrivate: true,
-      url: "https://github.com/acme/secret",
-    },
-  ];
+  const repos = githubRepos();
   const net = network(
     {
       [route + "git/github"]: { body: { status: "ready", repos }, delay: 600 },
@@ -237,8 +255,11 @@ test("GitHub 列表显示加载与仓库信息，选择后填入地址并保持�
   await a.type("项目名称", "GitHub 项目");
   await a.press("从 GitHub 选择");
   await a.waitFor("正在读取 GitHub 仓库…");
+  expect(a.shows("搜索仓库")).toBe(false);
   await a.waitFor("acme/demo", { timeout: 2500 });
-  expect(a.texts().join(" ")).toContain("公开 · 演示仓库");
+  expect(a.shows("搜索仓库")).toBe(true);
+  expect(a.texts().join(" ")).not.toContain("公开");
+  expect(a.texts().join(" ")).not.toContain("演示仓库");
   expect(a.texts().join(" ")).toContain("私有");
   await a.press(inDialog("选择 GitHub 仓库", "acme/demo"));
   expect(a.value("Git 仓库地址")).toBe("https://github.com/acme/demo");
@@ -252,6 +273,89 @@ test("GitHub 列表显示加载与仓库信息，选择后填入地址并保持�
   await a.waitUntil(() => sent(a, "git/clone").length === 1);
   expect(payload(a, "git/clone")).toMatchObject({
     url: "https://github.com/acme/demo",
+  });
+});
+
+test("GitHub 仓库按名称与描述本地筛选，大小写不敏感且不重新请求", async () => {
+  const a = await openGitHubPicker();
+  expect(sent(a, "git/github")).toHaveLength(1);
+  expect(a.shows("acme/demo")).toBe(true);
+  expect(a.shows("acme/secret")).toBe(true);
+
+  await a.type("搜索仓库", "SECRET");
+  expect(a.shows("acme/secret")).toBe(true);
+  expect(a.shows("acme/demo")).toBe(false);
+  expect(sent(a, "git/github")).toHaveLength(1);
+
+  await a.clear("搜索仓库");
+  await a.type("搜索仓库", "secret");
+  expect(a.shows("acme/secret")).toBe(true);
+  expect(a.shows("acme/demo")).toBe(false);
+  expect(sent(a, "git/github")).toHaveLength(1);
+
+  await a.clear("搜索仓库");
+  await a.type("搜索仓库", "演示");
+  expect(a.shows("acme/demo")).toBe(true);
+  expect(a.shows("acme/secret")).toBe(false);
+  expect(sent(a, "git/github")).toHaveLength(1);
+
+  await a.clear("搜索仓库");
+  expect(a.shows("acme/demo")).toBe(true);
+  expect(a.shows("acme/secret")).toBe(true);
+  expect(sent(a, "git/github")).toHaveLength(1);
+});
+
+test("GitHub 仓库搜索无匹配时显示空态，可清除搜索恢复列表", async () => {
+  const a = await openGitHubPicker();
+  await a.type("搜索仓库", "zzzz");
+  await a.waitFor("没有匹配的仓库");
+  expect(a.texts().join(" ")).toContain("换个关键词，或清除搜索后查看全部仓库。");
+  expect(a.shows("acme/demo")).toBe(false);
+  expect(a.shows("acme/secret")).toBe(false);
+  expect(a.shows("搜索仓库")).toBe(true);
+
+  await a.press(inDialog("选择 GitHub 仓库", "清除搜索"));
+  expect(a.value("搜索仓库")).toBe("");
+  expect(a.shows("acme/demo")).toBe(true);
+  expect(a.shows("acme/secret")).toBe(true);
+
+  await a.type("搜索仓库", "zzzz");
+  await a.waitFor("没有匹配的仓库");
+  await a.clear("搜索仓库");
+  expect(a.shows("acme/demo")).toBe(true);
+  expect(a.shows("acme/secret")).toBe(true);
+});
+
+test("筛选后选择私有仓库回填地址，重新打开时搜索重置且选中态保留", async () => {
+  const a = await openGitHubPicker();
+  await a.type("搜索仓库", "secret");
+  expect(a.shows("acme/secret")).toBe(true);
+  expect(a.shows("acme/demo")).toBe(false);
+  await a.press(inDialog("选择 GitHub 仓库", "acme/secret"));
+  expect(a.value("Git 仓库地址")).toBe("https://github.com/acme/secret");
+
+  await a.press("从 GitHub 选择");
+  await a.waitFor("acme/demo");
+  expect(a.value("搜索仓库")).toBe("");
+  expect(a.shows("acme/demo")).toBe(true);
+  expect(a.shows("acme/secret")).toBe(true);
+  expect(a.accessibility(inDialog("选择 GitHub 仓库", "acme/secret"))?.selected).toBe(true);
+  expect(a.accessibility(inDialog("选择 GitHub 仓库", "acme/demo"))?.selected).toBe(false);
+});
+
+test("GitHub 仓库列表简化：不显示公开与描述，保留私有标记和选中态", async () => {
+  const a = await openGitHubPicker();
+  const text = a.texts().join(" ");
+  expect(text).not.toContain("公开");
+  expect(text).not.toContain("演示仓库");
+  expect(text).toContain("私有");
+  expect(a.accessibility(inDialog("选择 GitHub 仓库", "acme/demo"))).toMatchObject({
+    label: "acme/demo",
+    selected: false,
+  });
+  expect(a.accessibility(inDialog("选择 GitHub 仓库", "acme/secret"))).toMatchObject({
+    label: "acme/secret",
+    selected: false,
   });
 });
 
@@ -275,11 +379,14 @@ test("GitHub 列表错误可重试，空态与未登录均可返回手动填写"
   await a.press("label:新建项目 >> nth=0");
   await a.press("从 GitHub 选择");
   await a.waitFor("无法读取 GitHub 仓库");
+  expect(a.shows("搜索仓库")).toBe(false);
   await a.press(inDialog("选择 GitHub 仓库", "重试"));
   await a.waitFor("没有可选的 GitHub 仓库");
+  expect(a.shows("搜索仓库")).toBe(false);
   await a.press(inDialog("选择 GitHub 仓库", "返回项目表单"));
   await a.press("从 GitHub 选择");
   await a.waitFor("无法列出 GitHub 仓库");
+  expect(a.shows("搜索仓库")).toBe(false);
   expect(a.texts().join(" ")).toContain("GitHub CLI 尚未登录");
   await a.press(inDialog("选择 GitHub 仓库", "返回项目表单"));
   expect(a.value("项目名称")).toBe("");

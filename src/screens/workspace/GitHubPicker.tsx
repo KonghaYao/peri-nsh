@@ -1,10 +1,10 @@
-import { Text, View, resource, token } from "nsh";
+import { Text, View, resource, signal, token } from "nsh";
 import { gitUrlProblem, normalizeGitUrl, sameGitUrl } from "../../../shared/git-url.mjs";
 import { gitGithub, type GitHubReason, type GitRepo } from "../../client/api";
 import { editProjectDraft, projectDraft, returnToProjectForm } from "../../state/projectDraft";
 import { row } from "../../ui/controls";
 import { Explain } from "../../ui/form";
-import { Button, Empty, ListItem } from "../../ui/index";
+import { Button, Empty, Field, ListItem } from "../../ui/index";
 
 function unavailableText(reason: GitHubReason, fallback: string) {
   switch (reason) {
@@ -30,13 +30,9 @@ function transportErrorText(error: unknown) {
   return "无法读取 GitHub 仓库列表，请检查本机服务后重试。";
 }
 
-function repoDetail(repo: GitRepo) {
-  const visibility = repo.isPrivate ? "私有" : "公开";
-  return repo.description ? visibility + " · " + repo.description : visibility;
-}
-
 export function GitHubPicker() {
   const result = resource(async ({ signal }) => gitGithub(signal));
+  const query = signal("");
   const loading = () => {
     const state = result.state();
     return state === "unresolved" || state === "pending" || state === "refreshing";
@@ -53,6 +49,14 @@ export function GitHubPicker() {
   const repos = () => {
     const value = loaded();
     return value && value.status === "ready" && Array.isArray(value.repos) ? value.repos : [];
+  };
+  const filtered = () => {
+    const value = query().trim().toLowerCase();
+    if (!value) return repos();
+    return repos().filter(
+      (repo) =>
+        repo.nameWithOwner.toLowerCase().includes(value) || repo.description.toLowerCase().includes(value),
+    );
   };
   const choose = (repo: GitRepo) => {
     editProjectDraft({ gitUrl: repo.url });
@@ -91,20 +95,41 @@ export function GitHubPicker() {
       </If>
       <If when={!loading() && !unavailable() && loaded()?.status === "ready"}>
         <View>
+          <If when={repos().length > 0}>
+            <Field
+              label="搜索仓库"
+              placeholder="按仓库名或描述筛选"
+              value={query()}
+              onChange={query.set}
+            />
+          </If>
           <If
             when={repos().length === 0}
             else={
-              <Each of={repos()} key={(repo) => repo.nameWithOwner}>
-                {(repo) => (
-                  <ListItem
-                    label={repo().nameWithOwner}
-                    detail={repoDetail(repo())}
-                    icon="git-branch"
-                    selected={sameGitUrl(repo().url, currentUrl())}
-                    onPress={() => choose(repo())}
-                  />
-                )}
-              </Each>
+              <If
+                when={filtered().length === 0}
+                else={
+                  <Each of={filtered()} key={(repo) => repo.nameWithOwner}>
+                    {(repo) => (
+                      <ListItem
+                        label={repo().nameWithOwner}
+                        detail={repo().isPrivate ? "私有" : undefined}
+                        icon="git-branch"
+                        selected={sameGitUrl(repo().url, currentUrl())}
+                        onPress={() => choose(repo())}
+                      />
+                    )}
+                  </Each>
+                }
+              >
+                <Empty
+                  icon="search"
+                  title="没有匹配的仓库"
+                  detail="换个关键词，或清除搜索后查看全部仓库。"
+                  label="清除搜索"
+                  onPress={() => query.set("")}
+                />
+              </If>
             }
           >
             <Empty
