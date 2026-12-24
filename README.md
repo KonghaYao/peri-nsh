@@ -67,6 +67,15 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 - 拖动分隔条调宽，聚焦后可按左右键微调，双击或 Home 恢复默认。窄屏改用抽屉和整理菜单，手指滑动保留给滚动。
 - NSH 0.11.0 的 `View.pan` 负责拖动手势，落点与插入提示共用同一套行坐标计算。视觉与交互遵循[前端规范](docs/standards/nsh.md)。
 
+### 项目 Git 绑定与克隆
+
+新建项目和项目设置共用同一张「Git 绑定」表单，可填写可选的仓库地址（`https://host/owner/repo[.git]`、`ssh://git@host/...` 或 `git@host:owner/repo[.git]`）。前后端使用同一套校验：拒绝 `file://`、`ext::`、带用户名/密码的地址、查询参数/片段、空白/控制字符、以 `-` 开头和超长地址，也不保存或回显凭据。无绑定的项目保持原行为。
+
+- **从 GitHub 选择**：本机有可执行的 `gh` 且已登录时，可在选择器中浏览 `gh repo list --limit 50 --json nameWithOwner,description,isPrivate,url` 返回的仓库并选入表单；手动填写始终可用。`gh` 未安装、未登录、超时、输出异常或列表为空时，选择器给出说明和重试，返回表单即可继续手动填写；打开选择器前不会探测 `gh`。
+- **自动克隆**：新建项目或修改绑定保存成功后，前端调用 `POST /api/git/clone` 异步启动克隆；保存失败（例如工作区冲突）或地址未变化时不启动。克隆只发生在 bridge 宿主，不修改 Mini 会话的 cwd、`prepare` 请求或工作目录，项目中的克隆文件也不会自动发到会话里。
+- **目录与状态**：克隆根目录默认是 `$XDG_DATA_HOME/peri-nsh/repos`（未设置 `XDG_DATA_HOME` 时为 `~/.local/share/peri-nsh/repos`），可用 `--repos-dir` 覆盖；实际目录为 `<reposDir>/<sha256(realpath --cwd)>/<projectId>/<repoName>`，不写入 `--cwd`。状态单独保存在 `<reposDir>/<workspaceHash>/git-state.json`（0600 原子写），不进入 workspace 快照，也不改变保存 revision。项目页和项目设置显示排队、克隆中、已克隆（含本地路径）和失败（原因与重试）；页面轮询只在克隆进行中且项目页可见时运行。bridge 重启会把进行中的状态改为 `clone_interrupted` 失败，并在本地目录丢失时把 `ready` 降级为 `clone_missing` 失败。
+- **同机限制**：克隆执行在 bridge 所在主机；Mini 会话使用自己的受管目录。即使 bridge 与 Mini 在同一台机器，克隆文件也不在 Mini 会话目录里，需要另行挂载或引用；外接 Mini 运行在另一台主机时，本机克隆只存在于 bridge 主机。清除项目绑定或移除项目不会删除已克隆的文件或克隆状态记录，只会解除绑定；如需删除请自行处理本地目录。
+
 ### MCP 管理
 
 MCP 管理面板由 Sidebar 的 plug 入口、「更多」中的「MCP 管理」和 `/mcp` 打开，无会话时也可使用。面板包含「Installed（默认）」「Market」两个页签；默认只读取 Peri 全局持久配置，不预取 Market，也不轮询。所有 MCP 读写由 nsh 的 Node 后端直接完成：读取/原子写入 Peri 全局 settings 中 `mcpServers`（兼容嵌套/顶层/Dual 布局并在首次写入时迁移顶层布局），并直接访问本机 settings 配置的 Peri Registry（默认 `peri-market` / `https://mcp-market.netlify.app`）；Mini 只负责聊天与历史，不参与 MCP。展示、展开或查看详情只展示白名单字段，不渲染 headers、env、凭据、未知原始字段或原始 JSON。
@@ -98,6 +107,7 @@ NSH 从根目录的 [App.tsx](App.tsx) 挂载窗口。[Workbench](src/screens/sh
 | 视图与交互 | [src/screens/](src/screens/) 按 shell、chat、sidebar、workspace、connection 分组；通用控件与样式基础在 [src/ui/](src/ui/) |
 | Mini 生命周期、HTTP 路由与 Managed Agents 协议 | [bridge/](bridge/README.md) |
 | 界面与服务共用的输入大小校验 | [shared/input-size.mjs](shared/input-size.mjs) |
+| 界面与服务共用的 Git 仓库地址校验 | [shared/git-url.mjs](shared/git-url.mjs) |
 | 界面与服务共用的 workspace 校验与白名单清理 | [shared/workspace.mjs](shared/workspace.mjs) |
 
 界面调用业务模块并读取状态。业务模块不导入视图。例如打开会话时，[navigation.ts](src/chat/navigation.ts) 选择会话，[turn.ts](src/chat/turn.ts) 将恢复回合的回调传给 [history.ts](src/chat/history.ts)。历史模块负责合并请求、校验归属并更新尾页。[historyWindow.ts](src/screens/chat/historyWindow.ts) 只管理当前阅读窗口。

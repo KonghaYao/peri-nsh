@@ -1,5 +1,7 @@
 // Shared workspace validation and whitelist cleaning. The web client and the
 // bridge must accept and reject exactly the same records.
+import { gitUrlProblem, normalizeGitUrl } from './git-url.mjs'
+
 export const WORKSPACE_VERSION = 2
 export const SOURCE_LIMIT_BYTES = 3 * 1024 * 1024
 export const WORKSPACE_LIMIT_BYTES = 8 * 1024 * 1024
@@ -36,8 +38,17 @@ function cleanDraft(d) {
   }
 }
 
+function validGit(git) {
+  return object(git) && text(git.url) && !gitUrlProblem(git.url)
+}
+
 function validProject(p) {
-  return defined(p?.id) && defined(p?.title) && text(p.instructions)
+  return (
+    defined(p?.id) &&
+    defined(p?.title) &&
+    text(p.instructions) &&
+    (p.git === undefined || validGit(p.git))
+  )
 }
 
 function validSource(s) {
@@ -95,7 +106,12 @@ export function cleanWorkspace(w) {
   }
   const cleaned = {
     version: WORKSPACE_VERSION,
-    projects: w.projects.map((p) => ({ id: p.id, title: p.title, instructions: p.instructions })),
+    projects: w.projects.map((p) => ({
+      id: p.id,
+      title: p.title,
+      instructions: p.instructions,
+      ...(p.git !== undefined ? { git: { url: normalizeGitUrl(p.git.url) } } : {}),
+    })),
     sources: w.sources.map((s) => ({
       id: s.id,
       project: s.project,

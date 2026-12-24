@@ -1,6 +1,7 @@
 import { Scroll, Text, View, cleanup, computed, effect, keymap, signal, type InputRef, type ScrollRef, token } from "nsh";
 import { activeThread, busy, current, data, navigate, project } from "../../state/workspace";
 import { adding, drawer, fail, panel, phone, show, tell } from "../../state/shell";
+import { newProject } from "../../state/projectDraft";
 import { attached, draft, draftKey, edit, model, queued, sourceGroup, toggleDraftSource } from "../../state/drafts";
 import { thread } from "../../state/sessions";
 import { hover, row, shadows } from "../../ui/controls";
@@ -34,14 +35,14 @@ function commands(): Choice[] {
     { id: "search", label: "/search", detail: "搜索聊天", icon: "search", run: () => show("search") },
     { id: "attach", label: "/attach", detail: "添加附件", icon: "paperclip", run: () => adding(true) },
     { id: "sources", label: "/sources", detail: "选择资料", icon: "files", run: () => show("files") },
-    { id: "project", label: "/project", detail: "新建项目", icon: "folder-plus", run: () => show("project") },
+    { id: "project", label: "/project", detail: "新建项目", icon: "folder-plus", run: newProject },
     { id: "mcp", label: "/mcp", detail: "管理 MCP 服务", icon: "plug", run: () => show("mcp") },
   ];
   if (current()) {
     choices.push({ id: "export", label: "/export", detail: "导出当前聊天", icon: "download", run: () => show("share") });
     choices.push({ id: "new", label: "/new", detail: "新建会话", icon: "square-pen", run: () => {
       if (project()) navigate(project()!.id);
-      else show("project");
+      else newProject();
     } });
   } else {
     choices.push({ id: "model", label: "/model", detail: "选择模型", icon: "layers", run: () => show("model") });

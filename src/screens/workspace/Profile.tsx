@@ -1,5 +1,6 @@
 import { signal, View } from "nsh";
 import { close, show } from "../../state/shell";
+import { newProject } from "../../state/projectDraft";
 import { data, change, flush } from "../../state/workspace";
 import { Button, Field, ListItem, Separator } from "../../ui/index";
 
@@ -27,7 +28,7 @@ export function Profile() {
 export function More() {
   return (
     <View>
-      <ListItem label="新建项目" icon="folder-plus" onPress={() => show("project")} />
+      <ListItem label="新建项目" icon="folder-plus" onPress={newProject} />
       <ListItem label="搜索聊天" icon="search" onPress={() => show("search")} />
       <ListItem label="Peri 会话" icon="clock-3" onPress={() => show("history")} />
       <ListItem label="已归档" icon="archive" onPress={() => show("archive")} />

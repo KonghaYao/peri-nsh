@@ -321,6 +321,54 @@ export function mcpUpdate(input: {
   });
 }
 
+export type GitRepo = {
+  nameWithOwner: string;
+  description: string;
+  isPrivate: boolean;
+  url: string;
+};
+export type GitHubReason =
+  | "gh_missing"
+  | "gh_not_logged_in"
+  | "gh_failed"
+  | "gh_timeout"
+  | "gh_bad_response"
+  | "gh_output_limit";
+export type GitHubReposResult =
+  | { status: "ready"; repos: GitRepo[] }
+  | { status: "unavailable"; reason: GitHubReason; message: string };
+export type GitCloneStatus = "queued" | "cloning" | "ready" | "failed";
+export type GitCloneState = {
+  projectId?: string;
+  status: GitCloneStatus;
+  path?: string;
+  error?: string;
+  code?: string;
+  url?: string;
+  updatedAt: number;
+};
+export type GitStatusResult = { states: Record<string, GitCloneState> };
+
+function readGit<T>(method: string, body: object, signal?: AbortSignal): Promise<T> {
+  const timeout = AbortSignal.timeout(MCP_TIMEOUT);
+  const merged = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  return post(method, body, merged).then((response) => response.json() as Promise<T>);
+}
+function writeGit<T>(method: string, body: object): Promise<T> {
+  return post(method, body).then((response) => response.json() as Promise<T>);
+}
+export function gitGithub(signal?: AbortSignal) {
+  return readGit<GitHubReposResult>("git/github", {}, signal);
+}
+export function gitClone(projectId: string, url: string) {
+  return writeGit<GitCloneState>("git/clone", { projectId, url });
+}
+export function gitStatus(projectIds?: string[], signal?: AbortSignal) {
+  const body: { projectIds?: string[] } = {};
+  if (projectIds?.length) body.projectIds = projectIds;
+  return readGit<GitStatusResult>("git/status", body, signal);
+}
+
 export async function ensureSession(
   body: { sessionId: string } | { title?: string; model?: string },
   signal: AbortSignal,

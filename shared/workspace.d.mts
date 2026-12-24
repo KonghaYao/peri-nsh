@@ -1,8 +1,12 @@
 export type WorkspaceSourceKind = "note" | "link" | "file";
+export interface WorkspaceProjectGit {
+  url: string;
+}
 export interface WorkspaceProject {
   id: string;
   title: string;
   instructions: string;
+  git?: WorkspaceProjectGit;
 }
 export interface WorkspaceSource {
   id: string;

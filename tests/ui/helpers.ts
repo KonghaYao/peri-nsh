@@ -198,6 +198,14 @@ export function network(extra: Fixtures = {}, server: WorkspaceServer = workspac
       if (server.corrupt !== undefined) return corrupt();
       return { body: { revision: server.revision, workspace: server.workspace } };
     },
+    [key + "git/status"]: { body: { states: {} } },
+    [key + "git/github"]: {
+      body: {
+        status: "unavailable",
+        reason: "gh_missing",
+        message: "未检测到 GitHub CLI（gh），可手动填写 Git 仓库地址。",
+      },
+    },
     [key + "workspace/save"]: (r: StubRequest) => {
       if (server.corrupt !== undefined) return corrupt();
       let body: { baseRevision?: string; workspace?: Workspace };

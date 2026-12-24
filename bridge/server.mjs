@@ -13,6 +13,7 @@ import { connectMini, failStartup } from './mini.mjs'
 import { createTurns } from './http/turn.mjs'
 import { createDot, defaultConfigFile } from './dot.mjs'
 import { createWorkspaceStore, defaultWorkspaceFile } from './workspace.mjs'
+import { createGitService, defaultReposDir } from './git.mjs'
 import { resolveSettingsSource, createSettingsStore } from './mcp/settings.mjs'
 import { createRegistryClient } from './mcp/registry.mjs'
 import { createTags } from './mcp/tags.mjs'
@@ -79,7 +80,7 @@ function launcher(desktop, env, onExit) {
   }
 }
 
-function createApi({ cwd, desktop, transport, turns, dots, workspaces, instanceId, webSession, launch, miniMode, consumeLaunch }) {
+function createApi({ cwd, desktop, transport, turns, dots, workspaces, git, instanceId, webSession, launch, miniMode, consumeLaunch }) {
   let busy = false
   let reading = false
   let dotTask
@@ -123,6 +124,12 @@ function createApi({ cwd, desktop, transport, turns, dots, workspaces, instanceI
         return json(res, await workspaces.read())
       case 'workspace/save':
         return json(res, await workspaces.save(body.baseRevision, body.workspace))
+      case 'git/github':
+        return json(res, await git.githubRepos())
+      case 'git/clone':
+        return json(res, await git.clone(body.projectId, body.url))
+      case 'git/status':
+        return json(res, await git.status(body.projectIds))
       case 'mcp':
         return whileOpen(res, (signal) => body.sessionId
           ? transport.mcp.session(body, signal)
@@ -200,10 +207,15 @@ export async function startBridge({
   workspaceFile,
   mcpSettingsFile,
   mcpService,
+  reposDir,
+  gitOptions,
   transport,
 } = {}) {
   cwd = await realpath(cwd)
   if (!(await stat(cwd)).isDirectory()) throw new Error('--cwd 应指向工作目录')
+  if (reposDir !== undefined && (typeof reposDir !== 'string' || !reposDir.trim())) {
+    throw new Error('--repos-dir 需要非空的目录路径')
+  }
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('无效的端口号')
   const pairingCode = randomBytes(18).toString('base64url')
   let launchToken = randomBytes(18).toString('base64url')
@@ -215,7 +227,7 @@ export async function startBridge({
   const webSession = randomBytes(32).toString('base64url')
   const instanceId = randomUUID()
   const launch = launcher(desktop, env, onDesktopExit)
-  let host, origin, shutdown, mini, turns, api, localMcpService
+  let host, origin, shutdown, mini, turns, api, localMcpService, git
 
   const server = createServer(
     {
@@ -262,7 +274,7 @@ export async function startBridge({
     const stopped = new Promise((resolve) => server.close(resolve))
     server.closeAllConnections()
     try {
-      await Promise.all([stopped, transport?.close()])
+      await Promise.all([stopped, transport?.close(), git?.close()])
       localMcpService?.close()
     } finally {
       await mini?.close()
@@ -301,7 +313,15 @@ export async function startBridge({
       cwd,
       file: workspaceFile ?? defaultWorkspaceFile(cwd, env),
     })
-    api = createApi({ cwd, desktop, transport, turns, dots, workspaces, instanceId, webSession, launch, miniMode: mini?.mode ?? 'external', consumeLaunch })
+    // gitOptions lets tests inject a fake process runner without touching PATH.
+    git = createGitService({
+      cwd,
+      env,
+      reposDir: resolve(reposDir ?? defaultReposDir(env)),
+      ...gitOptions,
+    })
+    await git.init()
+    api = createApi({ cwd, desktop, transport, turns, dots, workspaces, git, instanceId, webSession, launch, miniMode: mini?.mode ?? 'external', consumeLaunch })
     mini?.exited?.then(() => {
       if (shutdown) return
       console.error('托管的 Mini 已退出，请检查 mise -E mini run mini logs 后重新启动工作台')
@@ -329,12 +349,13 @@ export async function runCli(args = process.argv.slice(2), desktop, ready = anno
       desktop: { type: 'string' },
       launch: { type: 'boolean' },
       dist: { type: 'string' },
+      'repos-dir': { type: 'string' },
       help: { type: 'boolean' },
     },
   })
   if (values.help) {
     console.log(
-      'node bridge/server.mjs [--cwd DIR] [--offline] [--port 49168] [--dist DIR] [--desktop EXE [--launch]]',
+      'node bridge/server.mjs [--cwd DIR] [--repos-dir DIR] [--offline] [--port 49168] [--dist DIR] [--desktop EXE [--launch]]',
     )
     return
   }
@@ -356,7 +377,7 @@ export async function runCli(args = process.argv.slice(2), desktop, ready = anno
   try {
     const auto = Boolean(desktop || values.launch)
     bridge = await startBridge({
-      ...values, port, desktop: desktop ?? values.desktop, signal: controller.signal,
+      ...values, port, desktop: desktop ?? values.desktop, reposDir: values['repos-dir'], signal: controller.signal,
       onDesktopExit: auto ? (code, signal) => {
         if (code !== 0) {
           console.error('桌面应用未正常退出（' + (signal ?? code) + '），请检查 NSH 桌面运行环境')

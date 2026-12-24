@@ -54,13 +54,14 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | 参数 | 作用 |
 | --- | --- |
 | `--cwd DIR` | 从真实路径派生会话分区，默认取当前目录。 |
+| `--repos-dir DIR` | Git 克隆根目录，须为非空路径；默认 `$XDG_DATA_HOME/peri-nsh/repos`（未设置时为 `~/.local/share/peri-nsh/repos`）。实际目录为 `<DIR>/<sha256(realpath --cwd)>/<projectId>/<repoName>`，不写入 `--cwd`。 |
 | `--port PORT` | 选择工作台端口，0 表示自动选择。 |
 | `--offline` | 仅供托管模式兼容旧命令。Mini 始终使用预装依赖。要让 mise 离线运行，另设 `MISE_OFFLINE=1`。它不是 MCP Market 网络开关；Market 是否可用由全局配置的来源和请求决定，真正无网时仍可读取全局 MCP 配置和卸载。 |
 | `--dist DIR` | 网页资源目录，默认 `.nsh/out/Peri/`。只指定可信的打包产物。 |
 | `--desktop EXE` | 在 `bridge/server.mjs` 启动时固定桌面程序，网页只能请求打开该程序。 |
 | `--launch` | 搭配 `--desktop` 在服务就绪后启动桌面端，退出时关闭服务。 |
 
-服务按规范化工作目录的 SHA-256 值过滤会话，并核对会话标识和元数据。新建会话使用 Mini 的 `environment.type = "none"`。**`--cwd` 只标识工作台分区，不会挂载或同步本机项目文件。** 实际文件和命令执行位置由 Mini 管理。不同分区的会话无法通过本机接口交叉读取或写入。
+服务按规范化工作目录的 SHA-256 值过滤会话，并核对会话标识和元数据。新建会话使用 Mini 的 `environment.type = "none"`。**`--cwd` 只标识工作台分区，不会挂载或同步本机项目文件。** 实际文件和命令执行位置由 Mini 管理。不同分区的会话无法通过本机接口交叉读取或写入。Git 克隆写入 `--repos-dir`（默认数据目录），不会写入 `--cwd`，也不会改变 Mini 会话的工作目录。
 
 ## 本机接口
 
@@ -80,6 +81,9 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | `/api/dot` | 获取当前分区的 dot 会话。首次打开时创建，已有会话失效时重新创建并标记 `recovered`。 |
 | `/api/workspace` | 读取当前规范化工作目录对应的工作区快照。存在时返回 `{revision, workspace}`；无记录时返回 `{revision: "", workspace: null}`。 |
 | `/api/workspace/save` | 传 `baseRevision` 和完整 `workspace`，返回新的 `{revision}`。`baseRevision` 不匹配时返回 HTTP 409 和 `code: "workspace_conflict"`，不覆盖他人写入。字段按 `shared/workspace.mjs` 校验并只保留白名单字段：workspace 序列化总上限 8 MiB、资料（sources）单独上限 3 MiB；请求体上限为 8 MiB + 64 KiB，足以容纳任何通过共享校验的 workspace 及外层字段。 |
+| `/api/git/github` | `{}`。探测本机 `gh` 并运行固定参数 `gh repo list --limit 50 --json nameWithOwner,description,isPrivate,url`。返回 `{status:"ready",repos:[{nameWithOwner,description,isPrivate,url}]}`，或 HTTP 200 的 `{status:"unavailable",reason,message}`；`reason` 为 `gh_missing`、`gh_not_logged_in`、`gh_failed`、`gh_timeout`、`gh_output_limit` 或 `gh_bad_response`。不返回 stderr、账号或令牌。 |
+| `/api/git/clone` | 传 `{projectId,url}`（`projectId` 为 `[A-Za-z0-9_-]{1,64}`）。校验后异步启动克隆并立即返回当前状态 `{projectId,status,path?,error?,code?,url?,updatedAt}`，`status` 为 `queued`、`cloning`、`ready` 或 `failed`。同一项目已有进行中任务时不重复启动；目标已是同一 URL 的仓库时直接返回 `ready`；目标冲突或为符号链接时返回 `failed`/`clone_conflict` 且不覆盖。非法参数返回 `400 invalid_input`。 |
+| `/api/git/status` | 可传 `{projectIds?: string[]}`，返回 `{states: Record<projectId, GitCloneState>}`；不传时返回当前 workspace 记录的全部状态。每个 `projectId` 同样限制为 `[A-Za-z0-9_-]{1,64}`，最多 256 个。 |
 | `/api/mcp` | `{}` 直接读取 Peri 全局 settings 中已持久化的 MCP 配置；`{sessionId, serverName?}` 不再读取在线运行态，固定返回 `403 mcp_session_unsupported`，不联系 Mini。 |
 | `/api/mcp/market/list` | 传可选 `q`、`cursor`、`source`（配置别名或规范化 URL），由 nsh 后端直接访问已配置的 Registry；空 `q` 不发送，短搜索在本地拒绝。 |
 | `/api/mcp/market/detail` | 传 `name`、精确 `version`（拒绝 `latest`）和可选 `source`，由 nsh 后端读取 Registry 详情并转换受控安装计划。 |
@@ -112,6 +116,42 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 dot 标识按规范化工作目录保存在 `$XDG_CONFIG_HOME/peri-nsh/workspaces.json`，默认 `~/.config/peri-nsh/workspaces.json`，权限为 0600。同一目录的首次创建由跨进程锁串行化，其他目录只在提交配置时共用写入锁。锁由进程号和随机标识共同标记，确认原进程退出后只移除该标记。创建前在配置目录暂存本次创建标识，写入失败或进程中断后重试仍使用同一 Mini 会话。
 
 配置损坏时保留原文件。映射不可读或新标识尚未提交时，`/api/info` 和 `/api/list` 返回 `dotUnavailable: true`。工作台保留已归属的会话，暂停自动导入。打开 dot 可查看错误或重试创建，修复后刷新会话列表即可恢复导入。
+
+## Git 克隆与 GitHub 仓库列表
+
+Git 绑定是项目记录中的可选字段 `projects[].git = {url}`，由 `shared/git-url.mjs` 在前后端共享校验：只接受 `https://host/owner/repo[.git]`、`ssh://git@host/...` 和 `git@host:owner/repo[.git]`；拒绝 `file://`、`ext::`、带用户名/密码的地址、查询参数/片段、空白/控制字符、以 `-` 开头和超过 2048 字符的地址。校验通过后按小写主机名、去尾部斜杠规范化；凭据从不保存或回显。旧项目没有 `git` 字段仍保持合法，workspace 版本不变。
+
+### 目录、状态与生命周期
+
+- 克隆根目录由 `--repos-dir` 指定，默认 `$XDG_DATA_HOME/peri-nsh/repos`（未设置 `XDG_DATA_HOME` 时为 `~/.local/share/peri-nsh/repos`）；实际仓库目录为 `<reposDir>/<sha256(realpath cwd)>/<projectId>/<repoName>`。`repoName` 从 URL 最后一段派生并去掉 `.git`，只允许单段安全字符，拒绝 `.`、`..`、路径分隔符和控制字符。`--cwd` 目录不会被写入。
+- 克隆状态保存在 `<reposDir>/<workspaceHash>/git-state.json`（目录 0700、文件 0600、`writeAtomic` 原子替换），结构为 `{version:1, projects:{<projectId>:{status,path?,error?,code?,url?,updatedAt}}}`。它不写入 workspace 快照，也不改变 `workspace/save` 的 `revision`；两种存储可以独立写入。
+- `POST /api/git/clone` 先校验参数并检查目标，再写入 `queued` 状态并立即返回；后台任务转为 `cloning`，退出码 0 且临时目录完整后 `rename` 到最终路径并变为 `ready`，任何错误、超时或中断都落为 `failed`，不会留下悬挂的 `cloning`。同一项目同时只允许一个任务，不同项目可并行；Git 路由不占用聊天前台回合的 `busy`/读取槽位。
+- 克隆在项目目录内以 `.clone-<random>` 临时目录进行，同一文件系统内成功后 `rename` 到 `<repoName>`；失败、超时、取消或桥关闭时只清理本次创建的临时目录，绝不删除已有最终目录。目标已存在为符号链接、非目录、非 Git 仓库或 remote 不匹配时返回 `failed`/`clone_conflict` 并保留用户文件；若目标已是同一 URL 的仓库（`.git` 存在且 `remote.origin.url` 规范化后匹配，忽略 `.git` 后缀）则幂等返回 `ready`。
+- bridge 重启后，原 `queued`/`cloning` 记录恢复为 `failed`/`clone_interrupted` 并可重试；`ready` 记录在目录或 `.git` 丢失时降级为 `failed`/`clone_missing`（启动和 `/api/git/status` 都会校验）。状态文件损坏时按空记录启动，不覆盖原文件，下一次状态变化时重新原子写入。
+- 清除项目 Git 绑定或移除项目不会调用任何删除接口，也不会删除已克隆的文件或状态记录；需要删除本地仓库时由用户自行处理。`/api/git/status` 只返回当前 workspace（按 `realpath --cwd` 哈希隔离）的状态。
+
+### 进程、环境与错误码
+
+克隆固定执行 `git clone -- <url> <tempDir>`（`shell: false`，`stdio: ['ignore','pipe','pipe']`，`cwd` 为项目目录），默认超时 10 分钟。子进程环境删除 `PERI_*`、`PG*` 和 `DATABASE_URL`，保留 `HOME`、`PATH`、`SSH_AUTH_SOCK` 与用户 Git credential 配置，并设置 `GIT_TERMINAL_PROMPT=0`。stderr 最多保留 64 KiB；失败消息限制 800 字符并清洗 URL userinfo、`ghp_`/`github_pat_` 等令牌、Bearer/Basic 凭据和 `token=`/`password=` 值。Git 不读取或写入 Mini 会话目录，不修改 `prepare` 请求或会话 cwd；克隆文件只存在于 bridge 主机。
+
+克隆失败的 `code` 定义在状态对象中（不是 HTTP 错误码）：
+
+| `code` | 含义 |
+| --- | --- |
+| `clone_failed` | git 退出非零或启动/落盘失败；`error` 为清洗后的有界说明。 |
+| `clone_auth_failed` | git 认证/权限错误（凭据、SSH 密钥或仓库不可见）。 |
+| `clone_timeout` | 超过克隆超时，子进程已终止且临时目录已清理。 |
+| `clone_conflict` | 目标路径已存在且不是匹配的仓库，或为符号链接/非目录；未覆盖任何文件。 |
+| `clone_interrupted` | bridge 关闭或任务被中断；可再次调用 `/api/git/clone` 重试。 |
+| `clone_missing` | 状态为 `ready`，但本地目录或 `.git` 已丢失。 |
+| `clone_missing_git` | 未找到可执行的 `git` 命令。 |
+| `clone_target_unavailable` | 无法创建项目目录或保存状态（权限等问题）。 |
+
+`POST /api/git/clone` 的参数或 URL 校验失败统一返回 HTTP 400 和 `code: "invalid_input"`；`/api/git/status` 的 `projectIds`、请求字段白名单校验同样返回 400 `invalid_input`。
+
+### GitHub CLI 仓库列表
+
+`/api/git/github` 每次调用都在 `PATH` 的绝对目录中查找可执行文件（`access(X_OK)`，Windows 使用 `gh.exe`），不调用 `gh auth status`。执行固定参数 `gh repo list --limit 50 --json nameWithOwner,description,isPrivate,url`，不经过 shell，超时 15 秒，stdout 上限 512 KiB、stderr 上限 64 KiB；`gh` 环境保留 `GH_TOKEN`/`GITHUB_TOKEN`/`GH_CONFIG_DIR`，删除 `PERI_*`、`PG*`、`DATABASE_URL` 并设置 `GH_PROMPT_DISABLED=1`。退出码 0 时严格解析 JSON 数组（最多 50 项，要求 `nameWithOwner` 形如 `owner/repo`、`description` 为字符串或 `null`、`isPrivate` 为布尔、`url` 为合法 HTTPS Git 地址），只输出白名单字段并保持 gh 返回顺序；其他情况按原因返回 `gh_missing`、`gh_not_logged_in`、`gh_failed`、`gh_timeout`、`gh_output_limit` 或 `gh_bad_response`，HTTP 状态保持 200，不返回 stderr、账号或令牌。前端只在用户打开选择器时请求该接口；`gh` 不可用时仍可手动填写仓库地址。
 
 ## MCP 管理契约与安全边界
 

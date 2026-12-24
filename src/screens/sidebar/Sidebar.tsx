@@ -10,6 +10,7 @@ import {
   toggleSide,
 } from "../../state/workspace";
 import { compact, show } from "../../state/shell";
+import { newProject } from "../../state/projectDraft";
 import { miniMode } from "../../state/connection";
 import { openDot } from "../../chat/dot";
 import {
@@ -27,7 +28,7 @@ export { dismissSidebarDrag } from "./sidebarDrag";
 export function shortcut() {
   const project = group() || data().lastProject || allProjects()[0]?.id;
   if (project && allProjects().some((entry) => entry.id === project)) navigate(project);
-  else show("project");
+  else newProject();
 }
 
 function Link(p: { icon: Glyph; title: string; label: string; click: () => void; selected?: boolean }) {
@@ -112,7 +113,7 @@ export function Sidebar() {
         <Text role="header" style={{ flex: 1, fontSize: 14, fontWeight: 500, color: token("muted-foreground") }}>项目</Text>
         <RailButton name="MCP 管理" icon="plug" size={17} click={() => show("mcp")} />
         <RailButton name="资料空间" icon="library" size={17} click={() => show("libraries")} />
-        <RailButton name="新建项目" icon="folder-plus" size={18} click={() => show("project")} />
+        <RailButton name="新建项目" icon="folder-plus" size={18} click={newProject} />
       </View>
       <SidebarTree />
       <Footer />

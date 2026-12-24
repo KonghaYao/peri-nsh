@@ -1,7 +1,11 @@
-import { Scroll, Text, View, signal, windowSize, token } from "nsh";
+import { Scroll, Text, View, cleanup, computed, effect, signal, windowSize, token } from "nsh";
 import { dateLabel } from "../../domain";
 import { adding, phone, show, tab, setSourceId, setTab } from "../../state/shell";
-import { current, project, sources } from "../../state/workspace";
+import { current, data, epoch, project, ready, sources } from "../../state/workspace";
+import { instance } from "../../state/connection";
+import { newProject } from "../../state/projectDraft";
+import { cloneState, mergeCloneStates } from "../../state/git";
+import { gitStatus } from "../../client/api";
 import { chats } from "../../state/sessions";
 import { draft, edit } from "../../state/drafts";
 import { openThread } from "../../chat/navigation";
@@ -13,6 +17,7 @@ import {
 } from "../../ui/controls";
 import { Button, Empty, Icon, IconButton, type Glyph } from "../../ui/index";
 import { Composer } from "../chat/Composer";
+import { GitCloneStatus } from "./GitCloneStatus";
 
 const starters: { icon: Glyph; label: string; prompt: string }[] = [
   { icon: "list-checks", label: "规划任务", prompt: "帮我拆解下面的任务，列出优先级、关键步骤和验收条件。\n\n" },
@@ -113,6 +118,28 @@ function ProjectBody() {
   // The same editor fills the project page and anchors the bottom of a chat.
   // Keep its input, commands and keyboard bindings mounted exactly once.
   const populated = () => !!(chats().length || sources().length);
+  const projectIds = computed(() => JSON.stringify(data().projects.map((p) => p.id)));
+  effect(() => {
+    const key = projectIds();
+    if (!key || !ready()) return;
+    const ids = JSON.parse(key) as string[];
+    if (!ids.length) return;
+    const requestEpoch = epoch();
+    const requestInstance = instance();
+    const controller = new AbortController();
+    let stopped = false;
+    void gitStatus(ids, controller.signal)
+      .then((result) => {
+        if (stopped || epoch() !== requestEpoch || instance() !== requestInstance) return;
+        if (!result || !result.states || typeof result.states !== "object") return;
+        mergeCloneStates(result.states, requestEpoch, requestInstance);
+      })
+      .catch(() => {});
+    cleanup(() => {
+      stopped = true;
+      controller.abort();
+    });
+  });
   return (
     <View style={{ flexGrow: current() ? 0 : 1, flexShrink: current() ? 0 : 1 }}>
       <View accessibilityElementsHidden={!!current()}
@@ -124,6 +151,15 @@ function ProjectBody() {
         <Button accessibilityLabel="管理项目来源" icon="files" label={phone() ? undefined : "来源"} tone="secondary" iconSize={17} onPress={() => show("manage")} />
         <IconButton accessibilityLabel="项目选项" icon="ellipsis" iconSize={20} tone="secondary" onPress={() => show("options")} />
       </View>
+      <If when={!current() && !!cloneState(project()?.id ?? "")}>
+        <View style={{ paddingHorizontal: phone() ? 15 : 26, paddingBottom: 6 }}>
+          <GitCloneStatus
+            projectId={project()?.id ?? ""}
+            url={project()?.git?.url ?? ""}
+            poll
+          />
+        </View>
+      </If>
       <Scroll style={{ flexGrow: current() ? 0 : 1, flexShrink: current() ? 0 : 1 }}
         contentStyle={{ paddingHorizontal: current() ? (phone() ? 12 : 22) : (phone() ? 14 : 34),
           paddingBottom: current() ? (phone() ? 14 : 24) : 42 }}>
@@ -162,7 +198,7 @@ export function Project() {
         <Brand size={48} />
         <Text style={{ color: token("foreground"), fontSize: 25, fontWeight: 600 }}>创建你的第一个项目</Text>
         <Text style={{ fontSize: 15, color: token("secondary-foreground") }}>用项目整理聊天、资料和工作说明。</Text>
-        <Button accessibilityLabel="新建项目" label="新建项目" icon="plus" tone="primary" variant="accent" size="lg" paddingX={18} onPress={() => show("project")} />
+        <Button accessibilityLabel="新建项目" label="新建项目" icon="plus" tone="primary" variant="accent" size="lg" paddingX={18} onPress={newProject} />
       </View>
     }>
       <ProjectBody />

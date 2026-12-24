@@ -1,19 +1,59 @@
-import { type Thread, uid } from "../domain";
+import { type Project, type Thread, uid } from "../domain";
 import { busy, activeThread, change, data, navigate, flush } from "../state/workspace";
 import { close, tell } from "../state/shell";
+import { requestClone } from "../state/git";
 import { thread, archiveSession, linkSession, unlinkSession } from "../state/sessions";
+import { gitUrlProblem, normalizeGitUrl, sameGitUrl } from "../../shared/git-url.mjs";
 
-export function saveProject(title: string, instructions: string, create: boolean) {
+export async function saveProject(
+  title: string,
+  instructions: string,
+  create: boolean,
+  gitUrl = "",
+): Promise<boolean> {
   const name = title.trim();
-  if (!name) return tell("请填写项目名");
+  if (!name) {
+    tell("请填写项目名");
+    return false;
+  }
+  const rawGit = gitUrl.trim();
+  if (rawGit) {
+    const problem = gitUrlProblem(rawGit);
+    if (problem) {
+      tell(problem);
+      return false;
+    }
+  }
+  const normalizedGit = rawGit ? normalizeGitUrl(rawGit) : "";
+  if (rawGit && !normalizedGit) {
+    tell("请检查 Git 仓库地址");
+    return false;
+  }
   const id = create ? uid() : data().project;
-  if (data().projects.some((p) => p.title === name && p.id !== id)) return tell("这个项目名已在使用");
-  const next = { id, title: name, instructions: instructions.trim() };
+  if (data().projects.some((p) => p.title === name && p.id !== id)) {
+    tell("这个项目名已在使用");
+    return false;
+  }
+  const previous = create ? undefined : data().projects.find((p) => p.id === id);
+  const next: Project = {
+    id,
+    title: name,
+    instructions: instructions.trim(),
+    ...(normalizedGit ? { git: { url: normalizedGit } } : {}),
+  };
+  const shouldClone =
+    !!normalizedGit &&
+    (create || !previous?.git || !sameGitUrl(previous.git.url, normalizedGit));
   change({
     projects: create ? [...data().projects, next] : data().projects.map((p) => (p.id === id ? next : p)),
   });
   navigate(id);
-  flush();
+  const saved = await flush();
+  if (!saved) return false;
+  if (shouldClone && normalizedGit) {
+    await requestClone(id, normalizedGit);
+  }
+  return true;
 }
 export function discardProject() {
   if (activeThread() || busy()) return tell("请先结束当前任务");

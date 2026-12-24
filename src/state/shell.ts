@@ -9,6 +9,7 @@ export type Sheet =
   | "search"
   | "project"
   | "settings"
+  | "github"
   | "more"
   | "share"
   | "files"

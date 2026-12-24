@@ -61,7 +61,8 @@ export type Source = {
   body: string;
   mime?: string;
 };
-export type Project = { id: string; title: string; instructions: string };
+export type ProjectGit = { url: string };
+export type Project = { id: string; title: string; instructions: string; git?: ProjectGit };
 export type Draft = {
   text: string;
   sources: string[];

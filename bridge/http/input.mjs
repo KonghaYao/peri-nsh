@@ -6,6 +6,7 @@ import {
   MCP_VERSION_MAX,
 } from '../../shared/mcp-limits.mjs'
 import { cleanWorkspace } from '../../shared/workspace.mjs'
+import { gitUrlProblem, normalizeGitUrl } from '../../shared/git-url.mjs'
 import { HttpError } from '../errors.mjs'
 
 // Origin protects against other pages, never against other local users.
@@ -100,6 +101,9 @@ const schemas = new Map([
   ['answer', ['turnId', 'requestId', 'action', 'content']],
   ['workspace', []],
   ['workspace/save', ['baseRevision', 'workspace']],
+  ['git/github', []],
+  ['git/clone', ['projectId', 'url']],
+  ['git/status', ['projectIds']],
   ['mcp', ['sessionId', 'serverName']],
   ['mcp/market/list', ['q', 'cursor', 'source']],
   ['mcp/market/detail', ['name', 'version', 'source']],
@@ -251,6 +255,34 @@ export function validate(method, body) {
           error instanceof Error ? error.message : '工作区数据无效',
           'invalid_input',
         )
+      }
+      break
+    }
+    case 'git/clone': {
+      if (
+        typeof body.projectId !== 'string' ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(body.projectId)
+      ) {
+        throw new HttpError(400, '请检查 projectId', 'invalid_input')
+      }
+      if (typeof body.url !== 'string') {
+        throw new HttpError(400, '请填写 Git 仓库地址', 'invalid_input')
+      }
+      const problem = gitUrlProblem(body.url)
+      if (problem) throw new HttpError(400, problem, 'invalid_input')
+      body.url = normalizeGitUrl(body.url)
+      break
+    }
+    case 'git/status': {
+      if ('projectIds' in body) {
+        if (!Array.isArray(body.projectIds) || body.projectIds.length > 256) {
+          throw new HttpError(400, '请检查 projectIds', 'invalid_input')
+        }
+        for (const id of body.projectIds) {
+          if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
+            throw new HttpError(400, '请检查 projectIds', 'invalid_input')
+          }
+        }
       }
       break
     }

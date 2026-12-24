@@ -1,7 +1,8 @@
 import { Scroll, Text, View, computed, signal, type ViewRef, token } from "nsh";
 import { openThread } from "../../chat/navigation";
 import { activeThread, allProjects, current, group, navigate } from "../../state/workspace";
-import { compact, show } from "../../state/shell";
+import { compact } from "../../state/shell";
+import { newProject } from "../../state/projectDraft";
 import { moveSidebarProject, moveSidebarThread, sidebarThreads } from "../../state/sessions";
 import { hover, row } from "../../ui/controls";
 import { Button, Icon, IconButton } from "../../ui/index";
@@ -172,7 +173,7 @@ export function SidebarTree() {
         <If when={!allProjects().length}>
           <View style={{ padding: 14, borderColor: token("border"), borderWidth: 1, borderRadius: 10, gap: 8 }}>
             <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>创建项目来整理会话和资料</Text>
-            <Button accessibilityLabel="创建第一个项目" label="新建项目" icon="folder-plus" tone="primary" onPress={() => show("project")} />
+            <Button accessibilityLabel="创建第一个项目" label="新建项目" icon="folder-plus" tone="primary" onPress={newProject} />
           </View>
         </If>
         <If when={drag.target()?.line !== undefined}>
