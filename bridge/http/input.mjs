@@ -92,7 +92,7 @@ const schemas = new Map([
   ['search', ['sessionId', 'query', 'index']],
   ['contains', ['sessionId', 'query']],
   ['export', ['sessionId']],
-  ['prepare', ['sessionId', 'title', 'model']],
+  ['prepare', ['sessionId', 'title', 'model', 'projectId']],
   ['dot', []],
   ['send', ['turnId', 'sessionId', 'text']],
   ['resume', ['turnId', 'sessionId']],
@@ -296,7 +296,11 @@ export function validate(method, body) {
         throw new HttpError(400, '请检查搜索位置')
       }
       break
-    case 'prepare':
+    case 'prepare': {
+      if ('projectId' in body) {
+        const problem = gitProjectIdProblem(body.projectId)
+        if (problem) throw new HttpError(400, problem, 'invalid_input')
+      }
       if ('sessionId' in body && ('title' in body || 'model' in body)) {
         throw new HttpError(400, '仅在新建会话时指定标题和模型')
       }
@@ -306,6 +310,7 @@ export function validate(method, body) {
         if (Buffer.byteLength(body.model) > 256) throw new HttpError(400, '模型 ID 超过 256 字节')
       }
       break
+    }
     case 'send':
       if (typeof body.text !== 'string' || !body.text.trim()) throw new HttpError(400, '请输入消息')
       if (!fitsInput(body.text)) throw new HttpError(413, '消息编码后超过 1 MiB，请精简内容')

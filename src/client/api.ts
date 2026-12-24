@@ -370,7 +370,7 @@ export function gitStatus(projectIds?: string[], signal?: AbortSignal) {
 }
 
 export async function ensureSession(
-  body: { sessionId: string } | { title?: string; model?: string },
+  body: ({ sessionId: string } | { title?: string; model?: string }) & { projectId?: string },
   signal: AbortSignal,
   creationId?: string,
 ) {

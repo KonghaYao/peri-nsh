@@ -18,6 +18,7 @@ test('external Mini checks health and authenticated access, never starts or stop
   })
   const connection = await connectMini({ env })
   assert.equal(connection.mode, 'external')
+  assert.equal(connection.workspaceRoot, undefined)
   assert.deepEqual(requests, [
     ['/healthz', undefined],
     ['/v1/agents/sessions?limit=1', 'Bearer ' + miniKey],
@@ -93,6 +94,7 @@ test('managed Mini starts the mise-installed supervisor, reuses a ready instance
   const owner = await connectMini({ env, offline: true, send })
   try {
     assert.equal(owner.mode, 'managed')
+    assert.equal(owner.workspaceRoot, join(await realpath(root), 'workspace'))
     const args = JSON.parse(await readFile(join(root, 'args'), 'utf8'))
     assert.equal(args[2], await realpath(join(root, 'scripts', 'mini.py')))
     assert.deepEqual(args.slice(3), ['up', '--offline'])

@@ -115,6 +115,46 @@ test('create and list preserve server metadata, model, paging and workspace scop
   await assert.rejects(api.list(), { code: 'PERI_SCOPE' })
 })
 
+test('prepare runs the local worktree step at the Mini create/get boundary without changing the protocol', async (t) => {
+  const { api, state } = await setup(t)
+  const sessionPath = (id) => '/mini/workspace/' + id
+  const creationId = '1700000000000-' + randomUUID()
+  const prepareWorktree = async ({ sessionId, sessionCwd }) => {
+    assert.ok(sessionId.endsWith(creationId))
+    assert.equal(sessionCwd, undefined)
+    assert.equal(state.calls.length, 1)
+  }
+  const created = await api.prepare(undefined, '仓库会话', 'provider-model', { creationId, prepareWorktree })
+  assert.deepEqual(state.create, {
+    logicalId: created.sessionId,
+    environment: { type: 'none' },
+    metadata: { nsh_workspace: state.session.metadata.nsh_workspace, nsh_title: '仓库会话' },
+    agent: { model: 'provider-model' },
+  })
+  state.session.cwd = sessionPath(created.sessionId)
+  let prepared = false
+  const resumed = await api.prepare(created.sessionId, undefined, undefined, {
+    prepareWorktree: async (session) => {
+      assert.equal(state.calls.at(-1), 'GET ' + sessions + '/' + created.sessionId)
+      assert.deepEqual(session, { sessionId: created.sessionId, sessionCwd: state.session.cwd })
+      prepared = true
+    },
+  })
+  assert.equal(prepared, true)
+  assert.deepEqual(resumed, created)
+  assert.equal('cwd' in resumed, false)
+  const calls = state.calls.length
+  const blocked = new Error('本地工作树准备失败')
+  await assert.rejects(api.prepare(undefined, undefined, undefined, {
+    prepareWorktree: async () => { throw blocked },
+  }), blocked)
+  for (const bad of [null, ['1700000000000-' + randomUUID()], '../x', creationId + '\n']) {
+    await assert.rejects(api.prepare(undefined, undefined, undefined, { creationId: bad, prepareWorktree }), { status: 400 })
+  }
+  await assert.rejects(api.prepare(created.sessionId + '/..', undefined, undefined, { prepareWorktree }), { code: 'PERI_SCOPE' })
+  assert.equal(state.calls.length, calls)
+})
+
 test('unexpected routes, leaked credentials, raw gateway errors and redirects fail closed', async (t) => {
   const { api, state, sessionId } = await setup(t)
   for (const url of ['https://upstream.test', 'http://127.0.0.1:8080/?x', 'http://user@127.0.0.1:8080']) {

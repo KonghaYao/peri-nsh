@@ -80,10 +80,26 @@ function launcher(desktop, env, onExit) {
   }
 }
 
-function createApi({ cwd, desktop, transport, turns, dots, workspaces, git, instanceId, webSession, launch, miniMode, consumeLaunch }) {
+function createApi({ cwd, desktop, transport, turns, dots, workspaces, git, instanceId, webSession, launch, mini, consumeLaunch }) {
   let busy = false
   let reading = false
   let dotTask
+
+  async function prepareProjectWorktree(projectId, { sessionId, sessionCwd }, signal) {
+    const workspace = await workspaces.read().then((record) => record.workspace, () => null)
+    const url = workspace?.projects.find((project) => project.id === projectId)?.git?.url
+    if (!url) return
+    const { dotSessionId, dotUnavailable } = await dots.mapping()
+    if (dotUnavailable || sessionId === dotSessionId) return
+    signal.throwIfAborted()
+    try {
+      await mini.verify?.()
+    } catch {
+      throw new HttpError(502, '无法核对托管 Mini 实例，请重新连接工作台')
+    }
+    return await git.prepareWorktree({ projectId, url, workspaceRoot: mini.workspaceRoot, sessionId, sessionCwd, signal })
+  }
+
   return async (req, res, auth = {}) => {
     const method = req.url.slice('/api/'.length)
     const reserve = method === 'send' || method === 'resume'
@@ -110,7 +126,7 @@ function createApi({ cwd, desktop, transport, turns, dots, workspaces, git, inst
     validate(method, body)
     switch (method) {
       case 'info': {
-        const data = { cwd, version: '1', backend: 'mini', miniMode, desktop: Boolean(desktop), instanceId, ...await dots.mapping() }
+        const data = { cwd, version: '1', backend: 'mini', miniMode: mini?.mode ?? 'external', desktop: Boolean(desktop), instanceId, ...await dots.mapping() }
         if (res.destroyed || res.writableEnded || req.aborted || req.socket?.destroyed) return
         if (auth.launch && !consumeLaunch()) throw new HttpError(401, '请核对本次启动时终端显示的配对码')
         // Only an authenticated tab can resume after reload, without storing the pairing code.
@@ -186,6 +202,9 @@ function createApi({ cwd, desktop, transport, turns, dots, workspaces, git, inst
         case 'prepare':
           return await whileOpen(res, (signal) => transport.prepare(body.sessionId, body.title, body.model, {
             signal, creationId: req.headers['idempotency-key'],
+            ...(body.projectId && mini?.mode === 'managed' && mini.workspaceRoot && {
+              prepareWorktree: (session) => prepareProjectWorktree(body.projectId, session, signal),
+            }),
           }))
       }
     } finally {
@@ -210,6 +229,7 @@ export async function startBridge({
   reposDir,
   gitOptions,
   transport,
+  connect = connectMini,
 } = {}) {
   cwd = await realpath(cwd)
   if (!(await stat(cwd)).isDirectory()) throw new Error('--cwd 应指向工作目录')
@@ -303,7 +323,7 @@ export async function startBridge({
         })
         localMcpService = mcp
       }
-      mini = await connectMini({ env, offline, signal })
+      mini = await connect({ env, offline, signal })
       transport = createTransport({ cwd, baseUrl: mini.baseUrl, apiKey: mini.apiKey, fetch: mini.fetch, mcp })
     }
     signal?.throwIfAborted()
@@ -321,7 +341,7 @@ export async function startBridge({
       ...gitOptions,
     })
     await git.init()
-    api = createApi({ cwd, desktop, transport, turns, dots, workspaces, git, instanceId, webSession, launch, miniMode: mini?.mode ?? 'external', consumeLaunch })
+    api = createApi({ cwd, desktop, transport, turns, dots, workspaces, git, instanceId, webSession, launch, mini, consumeLaunch })
     mini?.exited?.then(() => {
       if (shutdown) return
       console.error('托管的 Mini 已退出，请检查 mise -E mini run mini logs 后重新启动工作台')

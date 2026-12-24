@@ -168,7 +168,9 @@ function ProjectBody() {
             <If when={populated() || tab() === "sources"} else={
               <View style={{ ...row, marginTop: 38, gap: 8, justifyContent: "center" }}>
                 <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: token("primary") }} />
-                <Text style={{ color: token("muted-foreground"), fontSize: 13 }}>会话使用独立工作目录，只发送你选中的资料；已克隆的 Git 仓库路径会提供给项目会话。</Text>
+                <Text style={{ color: token("muted-foreground"), fontSize: 13 }}>
+                  仅发送你选中的资料。托管 Mini 在克隆就绪后可在会话原工作目录中使用 Git worktree。
+                </Text>
               </View>
             }>
               <Recent />

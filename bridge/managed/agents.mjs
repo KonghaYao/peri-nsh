@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { HttpError } from '../errors.mjs'
 
 const sessions = '/v1/agents/sessions'
+const creationPattern = /^\d{13}-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const scopeError = () => new HttpError(409, '当前工作区没有这个 Mini 会话', 'PERI_SCOPE')
 export const protocolError = (cause) =>
   new HttpError(502, 'Mini 返回的会话数据不完整，请重新读取历史', undefined, { cause })
@@ -38,7 +39,7 @@ export function createAgentClient({ cwd, baseUrl, apiKey, fetch: request = globa
 
   function path(id) {
     if (typeof id !== 'string' || !id.startsWith(prefix) ||
-        !/^\d{13}-[0-9a-f-]{36}$/.test(id.slice(prefix.length))) throw scopeError()
+        !creationPattern.test(id.slice(prefix.length))) throw scopeError()
     return sessions + '/' + id
   }
 
@@ -120,18 +121,19 @@ export function createAgentClient({ cwd, baseUrl, apiKey, fetch: request = globa
     return scoped(await call(path(id), { signal }), id)
   }
 
-  async function prepare(sessionId, title, model, { signal, creationId } = {}) {
+  async function prepare(sessionId, title, model, { signal, creationId, prepareWorktree } = {}) {
     let row
     if (sessionId) {
       if (model || title || creationId !== undefined) throw new HttpError(400, '已有会话不能更换创建参数')
       row = await get(sessionId, signal)
+      await prepareWorktree?.({ sessionId: row.id, sessionCwd: row.cwd ?? null })
     } else {
-      // Mini orders list pages by logical ID. A time-ordered prefix keeps
-      // recently created sessions discoverable on the first page.
-      if (creationId !== undefined && !/^\d{13}-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(creationId)) {
+      // Mini 按逻辑标识排序；时间前缀让最近创建的会话出现在首页。
+      if (creationId !== undefined && (typeof creationId !== 'string' || !creationPattern.test(creationId))) {
         throw new HttpError(400, '请检查会话创建标识')
       }
-      const logicalId = prefix + (creationId ?? (Date.now() + '-' + randomUUID()))
+      const logicalId = prefix + (creationId ?? (String(Date.now()).padStart(13, '0') + '-' + randomUUID()))
+      path(logicalId)
       const name = Array.from(title?.trim().replace(/\s+/g, ' ') ?? '').slice(0, 48).join('')
       const body = {
         logicalId,
@@ -139,8 +141,14 @@ export function createAgentClient({ cwd, baseUrl, apiKey, fetch: request = globa
         metadata: { nsh_workspace: workspace, ...(name && { nsh_title: name }) },
         ...(model && { agent: { model } }),
       }
+      // 先填充默认工作目录，Mini 才能在 session/new 冻结仓库上下文。
+      const worktree = await prepareWorktree?.({ sessionId: logicalId })
+      signal?.throwIfAborted()
       // Mini attaches with HTTP 200 when a prior create committed but its reply was lost.
       row = scoped(await call(sessions, { body, signal, expected: creationId ? [201, 200] : 201 }), logicalId)
+      if (worktree && row.cwd !== worktree) {
+        throw new HttpError(409, 'Mini 会话工作目录与预期不符，请检查托管 Mini 配置。', 'git_target_unsafe')
+      }
       if ((row.metadata.nsh_title ?? '') !== name || (model && row.agent?.model !== model)) {
         throw new HttpError(409, '会话创建参数不匹配，请重新打开会话')
       }

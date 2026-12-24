@@ -49,7 +49,7 @@ export function ProjectForm() {
         value={projectDraft().gitUrl}
         onChange={(value) => editProjectDraft({ gitUrl: value })}
         placeholder="https://github.com/owner/repo"
-        description="可选。保存后只在本机克隆仓库，不改变 Peri 会话的工作目录；已克隆路径会提供给项目会话。"
+        description="可选。仓库会集中克隆到本机。克隆完成后，托管 Mini 会在项目会话原有的工作目录中使用 Git worktree。"
         error={urlError()}
         onSubmit={submit}
       />

@@ -61,7 +61,7 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | `--desktop EXE` | 在 `bridge/server.mjs` 启动时固定桌面程序，网页只能请求打开该程序。 |
 | `--launch` | 搭配 `--desktop` 在服务就绪后启动桌面端，退出时关闭服务。 |
 
-服务按规范化工作目录的 SHA-256 值过滤会话，并核对会话标识和元数据。新建会话使用 Mini 的 `environment.type = "none"`。**`--cwd` 只标识工作台分区，不会挂载或同步本机项目文件。** 实际文件和命令执行位置由 Mini 管理。不同分区的会话无法通过本机接口交叉读取或写入。Git 克隆写入 `--repos-dir`（默认数据目录），不会写入 `--cwd`，也不会改变 Mini 会话的工作目录。
+服务按规范化工作目录的 SHA-256 值过滤会话，并核对会话标识和元数据。新建会话使用 Mini 的 `environment.type = "none"`。**`--cwd` 只标识工作台分区，不会挂载或同步本机项目文件。** 实际文件和命令执行位置由 Mini 管理。不同分区的会话无法通过本机接口交叉读取或写入。Git 中心克隆写入 `--repos-dir`（默认数据目录），不会写入 `--cwd`；项目工作树使用 Mini 原有的会话目录路径。
 
 ## 本机接口
 
@@ -73,7 +73,7 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | --- | --- |
 | `/api/info` | 返回 `cwd`、`version`、`instanceId`、`desktop`、`dotSessionId`、`backend: "mini"` 和 `miniMode`。后者为 `managed`（含复用）或 `external`。 |
 | `/api/list` | 可传 `cursor`，列出当前工作目录分区内的会话。每页重新核对并返回 `dotSessionId`。 |
-| `/api/prepare` | 新建可传 `title` 和 `model`，后者为至多 256 字节的提供方模型 ID。省略即用默认模型。重试新建时沿用 `Idempotency-Key` 请求头（13 位毫秒时间戳、连字符和小写 UUID）。恢复会话只传 `sessionId`。 |
+| `/api/prepare` | 新建可传 `title` 和 `model`，后者为至多 256 字节的提供方模型 ID。省略即用默认模型。重试新建时沿用 `Idempotency-Key` 请求头（13 位毫秒时间戳、连字符和小写 UUID）。恢复传 `sessionId`，不接受标题、模型或创建标识。两者均可传 `projectId`，格式与 `/api/git/clone` 一致，仅供 bridge 准备项目工作树，不转发给 Mini。返回 `{sessionId, model?}`，不返回 cwd。 |
 | `/api/load` | 只传 `sessionId` 读取最新一页及活动回合。用返回的 `older` 或 `newer` 作为下一次的 `cursor`，读取相邻完整回合。消息按时间正序返回，消息中的 `turnId` 标识所属回合，用于翻页时对齐实时消息。没有该方向的游标即到边界。 |
 | `/api/search` | 传 `sessionId`、`query` 和从零开始的 `index`。按消息统计，不区分大小写。返回目标页、命中总数 `total`、实际序号 `index`、页内行号 `focus`。无结果时消息为空且 `focus = -1`。若仅工具预览外有匹配，会附上最多 180 个字符的 `excerpt`。 |
 | `/api/contains` | 传 `sessionId` 和 `query`，返回 `sessionId` 和布尔值 `matched`，用于跨会话查找。 |
@@ -128,7 +128,14 @@ Git 绑定是项目记录中的可选字段 `projects[].git = {url}`，由 `shar
 - `POST /api/git/clone` 先校验参数并同步占位，再检查目标并写入 `queued` 状态后立即返回；后台任务转为 `cloning`，退出码 0 且临时目录完整后 `rename` 到最终路径并变为 `ready`，任何错误、超时或中断都落为 `failed`，不会留下悬挂的 `cloning`。同一项目同时只允许一个任务（同 URL 幂等返回当前状态，不同 URL 返回 409 `clone_in_progress`），不同项目可并行；Git 路由不占用聊天前台回合的 `busy`/读取槽位。
 - 克隆在项目目录内以 `.clone-<random>` 临时目录进行，同一文件系统内成功后 `rename` 到 `<repoName>`；失败、超时、取消或桥关闭时只清理本次创建的临时目录，绝不删除已有最终目录。目标已存在为符号链接、非目录、非 Git 仓库或 remote 不匹配时返回 `failed`/`clone_conflict` 并保留用户文件；若目标已是同一 URL 的仓库（`.git` 存在且 `remote.origin.url` 规范化后匹配，忽略 `.git` 后缀与 SSH 默认端口 22）则幂等返回 `ready`。Lstat 与 rename 之间仍存在极窄的并发窗口（POSIX rename 可替换该瞬间出现的空目录），不会主动删除最终路径。
 - bridge 重启后，原 `queued`/`cloning` 记录恢复为 `failed`/`clone_interrupted` 并可重试；`ready` 记录在目录或 `.git` 丢失时降级为 `failed`/`clone_missing`（启动和 `/api/git/status` 都会校验）。状态文件损坏时按空记录启动，不覆盖原文件，下一次状态变化时重新原子写入。
-- 清除项目 Git 绑定或移除项目不会调用任何删除接口，也不会删除已克隆的文件或状态记录；需要删除本地仓库时由用户自行处理。`/api/git/status` 只返回当前 workspace（按 `realpath --cwd` 哈希隔离）的状态；前端加载状态时只查询当前带 Git 绑定项目的 id，并在展示前校验 `state.url` 与当前绑定是否等价，不匹配时显示待重试而不是已克隆。当该项目状态为 `ready` 且 `path` 有效并与当前绑定等价时，前端会在该项目非 dot 会话的发送消息上下文中附带该绝对路径（说明会话工作目录未改变、可通过该绝对路径访问仓库文件），不改变用户消息正文；其他项目与 dot 会话不会附带，无绑定、克隆未完成、失败、状态不可用或查询失败时不追加且不影响发送。
+- 清除项目 Git 绑定或移除项目不会删除中心克隆、已有工作树或状态记录。`/api/git/status` 只返回当前 workspace（按 `realpath --cwd` 哈希隔离）的状态；前端只查询当前带 Git 绑定项目的 id，并在展示前核对 `state.url` 与当前绑定，避免将旧克隆显示为已就绪。
+
+### 项目会话工作树
+
+- 仅托管 Mini（含复用）支持。在 `/api/prepare` 中，bridge 按 `projectId` 查当前工作区快照的 `git.url`，与中心克隆的 `ready` 状态和仓库 origin 核对。不为 dot 准备工作树；外接 Mini、无法确认 dot 映射或工作目录、项目无绑定、克隆未就绪或地址不匹配时，继续原 prepare 流程。消息不附带本机仓库路径。
+- 目标固定为托管实例的 `$PERI_MINI_DATA/workspace/<logicalId>`。新会话先准备工作树再向 Mini 发起创建，仍使用 `environment: {type:"none"}` 且不传 cwd，Mini 可在初始化时加载仓库的配置、`CLAUDE.md` 和技能。已有会话先向 Mini 读取并核对 cwd；首次补齐空目录不会刷新已冻结的上下文。两种情况都不会改变会话工作目录路径。
+- 同一目标用目录外的跨进程锁串行化。Bridge 在中心克隆中执行 `git worktree add --detach -- <target>`；只使用空目录、不存在的新会话目录，或复用同一个中心仓库已注册的工作树。拒绝符号链接、越界、嵌套在已有仓库内、重叠或已被其他内容占用的目录；不覆盖现有文件，不切换工作树，不改中心克隆的已跟踪文件。路径不安全返回 `git_target_unsafe`，目录冲突返回 `worktree_conflict`；工作树失败时不发送消息，草稿保留。
+- 工作树操作使用同一受限子进程运行器，禁用检出 hooks、交互提示和 Git 网络协议，使用受限环境、输出上限和每条命令 20 秒超时。不会自动拉取子模块。错误不返回原始 Git 输出。锁只协调 bridge 请求，不提供同用户进程隔离；中断后若已有残留文件，不自动清理。工作树路径只由 Git 记录，不写入克隆状态、工作区快照或客户端 prepare 响应。
 
 ### 进程、环境与错误码
 

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   access, chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink,
   writeFile,
 } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { devNull, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -175,6 +175,164 @@ test('clone is asynchronous, uses the host layout, sanitizes env and persists pr
   assert.equal(stored.version, 1)
   assert.equal(stored.projects.p1.status, 'ready')
   assert.equal(stored.projects.p1.path, finalDir)
+})
+
+const worktreeUrl = 'https://example.invalid/acme/demo'
+
+async function worktreeFixture(t, { run = runProcess, mode = 'ready' } = {}) {
+  const { root, cwd, reposDir } = await workspaceFixture(t)
+  const workspaceRoot = join(await realpath(root), 'workspace')
+  const stateFile = gitStateFile(reposDir, cwd)
+  const repo = join(gitWorkspaceDir(reposDir, cwd), 'p1', 'demo')
+  const pathEnv = { PATH: process.env.PATH, HOME: root, SystemRoot: process.env.SystemRoot }
+  const localGit = (dir, ...args) => execFileAsync('git', args, {
+    cwd: dir,
+    env: { ...pathEnv, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull, GIT_ALLOW_PROTOCOL: '' },
+  })
+  await mkdir(repo, { recursive: true })
+  await mkdir(workspaceRoot, { mode: 0o700 })
+  await localGit(repo, 'init', '--quiet', '--template=')
+  await writeFile(join(repo, 'CLAUDE.md'), '仓库上下文\n')
+  await localGit(repo, 'add', 'CLAUDE.md')
+  await localGit(repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+    'commit', '-qm', 'fixture')
+  await localGit(repo, 'remote', 'add', 'origin', worktreeUrl + '.git')
+  const writeState = (change = {}) => writeAtomic(stateFile, JSON.stringify({
+    version: 1, projects: { p1: { status: mode, path: repo, url: worktreeUrl + '.git', updatedAt: 1, ...change } },
+  }))
+  await writeState()
+  const env = { ...pathEnv, PERI_SWARM_API_KEY: 'fixture-mini', GITHUB_TOKEN: 'fixture-github', GIT_DIR: cwd }
+  const service = (runner = run) => createGitService({ cwd, reposDir, env, runProcess: runner })
+  const svc = service()
+  t.after(() => svc.close())
+  const makeOptions = (change = {}) => ({
+    workspaceRoot, projectId: 'p1', url: worktreeUrl,
+    sessionId: 'nsh-' + createHash('sha256').update(cwd).digest('hex') + '-1700000000000-' + randomUUID(),
+    ...change,
+  })
+  return { svc, service, makeOptions, localGit, writeState, stateFile, repo, workspaceRoot, cwd, reposDir }
+}
+
+test('worktrees use empty and new Mini directories, preserve the center and reuse a checkout with edits', async (t) => {
+  const calls = []
+  const { svc, makeOptions, localGit, stateFile, repo } = await worktreeFixture(t, {
+    run(file, args, options) {
+      calls.push({ file, args, options })
+      return runProcess(file, args, options)
+    },
+  })
+  const originalState = await readFile(stateFile, 'utf8')
+  const canonicalRepo = await realpath(repo)
+  for (const existing of [true, false]) {
+    const options = makeOptions()
+    const target = join(options.workspaceRoot, options.sessionId)
+    if (existing) {
+      await mkdir(target)
+      options.sessionCwd = target
+    }
+    assert.equal(await svc.prepareWorktree(options), target)
+    assert.equal(await readFile(join(target, 'CLAUDE.md'), 'utf8'), '仓库上下文\n')
+    assert.ok((await lstat(join(target, '.git'))).isFile())
+    assert.equal((await localGit(target, 'rev-parse', '--git-common-dir')).stdout.trim(), join(canonicalRepo, '.git'))
+    const { stdout } = await localGit(target, 'rev-parse', '--abbrev-ref', 'HEAD')
+    assert.equal(stdout.trim(), 'HEAD')
+    await writeFile(join(target, 'CLAUDE.md'), '会话改动')
+    assert.equal(await svc.prepareWorktree({ ...options, sessionCwd: target }), target)
+    assert.equal(await readFile(join(target, 'CLAUDE.md'), 'utf8'), '会话改动')
+  }
+  assert.equal(calls.filter(({ args }) => args.includes('add')).length, 2)
+  assert.ok(calls.every(({ file, options }) => file === 'git' && options.cwd === canonicalRepo &&
+    options.env.GIT_TERMINAL_PROMPT === '0' && options.env.GIT_ALLOW_PROTOCOL === '' &&
+    !('PERI_SWARM_API_KEY' in options.env) && !('GITHUB_TOKEN' in options.env) && !('GIT_DIR' in options.env)))
+  assert.equal((await localGit(repo, 'status', '--porcelain')).stdout, '')
+  assert.equal(await readFile(stateFile, 'utf8'), originalState)
+})
+
+test('worktrees reject nonempty, symlink, foreign, overlapping and nested targets without overwriting', async (t) => {
+  const { svc, makeOptions, localGit, workspaceRoot, repo, cwd, reposDir } = await worktreeFixture(t)
+  const options = makeOptions()
+  const target = join(workspaceRoot, options.sessionId)
+  await mkdir(target)
+  await writeFile(join(target, 'keep.txt'), '原内容')
+  await assert.rejects(svc.prepareWorktree({ ...options, sessionCwd: target }), { code: 'worktree_conflict' })
+  assert.equal(await readFile(join(target, 'keep.txt'), 'utf8'), '原内容')
+  assert.deepEqual(await readdir(target), ['keep.txt'])
+  const redirected = makeOptions()
+  const redirect = join(workspaceRoot, redirected.sessionId)
+  await symlink(target, redirect, 'dir')
+  await assert.rejects(svc.prepareWorktree(redirected), { code: 'git_target_unsafe' })
+  await assert.rejects(svc.prepareWorktree({ ...options, sessionCwd: cwd }), { code: 'git_target_unsafe' })
+  for (const protectedRoot of [cwd, await realpath(reposDir), await realpath(repo)]) {
+    await assert.rejects(svc.prepareWorktree(makeOptions({ workspaceRoot: protectedRoot })), { code: 'git_target_unsafe' })
+  }
+  const alias = join(workspaceRoot, 'alias')
+  await symlink(target, alias, 'dir')
+  await assert.rejects(svc.prepareWorktree(makeOptions({ workspaceRoot: alias })), { code: 'git_target_unsafe' })
+  const nested = join(workspaceRoot, 'outer', 'workspace')
+  await mkdir(nested, { recursive: true })
+  await localGit(join(nested, '..'), 'init', '--quiet', '--template=')
+  await assert.rejects(svc.prepareWorktree(makeOptions({ workspaceRoot: nested })), { code: 'git_target_unsafe' })
+  assert.deepEqual(await readdir(nested), [])
+})
+
+test('worktrees skip missing, pending and mismatched clones and reject unsafe identifiers and state paths', async (t) => {
+  const { svc, makeOptions, writeState, workspaceRoot, cwd } = await worktreeFixture(t, {
+    mode: 'cloning', run() { assert.fail('不应启动 Git') },
+  })
+  const options = makeOptions()
+  assert.equal(await svc.prepareWorktree(options), undefined)
+  assert.equal(await svc.prepareWorktree(makeOptions({ projectId: 'missing' })), undefined)
+  await writeState({ status: 'ready' })
+  assert.equal(await svc.prepareWorktree(makeOptions({ url: 'https://example.invalid/acme/other' })), undefined)
+  assert.equal(await svc.prepareWorktree(makeOptions({ workspaceRoot: join(workspaceRoot, 'missing') })), undefined)
+  assert.equal(await svc.prepareWorktree(makeOptions({ sessionCwd: null })), undefined)
+  for (const change of [
+    { projectId: '../demo' }, { projectId: 'constructor' }, { projectId: 'test\n' },
+    { sessionId: options.sessionId + '\u0000' }, { sessionId: '../demo' },
+    { sessionId: options.sessionId.replace(/nsh-[a-f0-9]{64}/, 'nsh-' + 'a'.repeat(64)) },
+  ]) {
+    await assert.rejects(svc.prepareWorktree({ ...options, ...change }), { code: 'invalid_input' })
+  }
+  await writeState({ status: 'ready', path: cwd })
+  await assert.rejects(svc.prepareWorktree(options), { code: 'git_target_unsafe' })
+  assert.deepEqual(await readdir(workspaceRoot), [])
+})
+
+test('concurrent worktree prepares across bridge instances create only one checkout', async (t) => {
+  let adds = 0
+  const { svc, service, makeOptions } = await worktreeFixture(t, {
+    async run(file, args, options) {
+      if (args.includes('add')) {
+        adds++
+        await sleep(40)
+      }
+      return runProcess(file, args, options)
+    },
+  })
+  const other = service()
+  t.after(() => other.close())
+  const options = makeOptions()
+  const target = join(options.workspaceRoot, options.sessionId)
+  assert.deepEqual(await Promise.all([svc.prepareWorktree(options), other.prepareWorktree(options)]), [target, target])
+  assert.equal(adds, 1)
+  assert.deepEqual(await readdir(options.workspaceRoot), [options.sessionId])
+})
+
+test('worktree failure restores a removed empty cwd and never returns process output', async (t) => {
+  const secret = randomUUID()
+  const { svc, makeOptions } = await worktreeFixture(t, {
+    async run(_file, args) {
+      if (!args.includes('add')) return okResult()
+      await rm(args.at(-1), { recursive: true })
+      return okResult({ code: 128, stdout: secret, stderr: 'https://user:' + secret + '@example.invalid/' })
+    },
+  })
+  const options = makeOptions()
+  const target = join(options.workspaceRoot, options.sessionId)
+  await mkdir(target)
+  await assert.rejects(svc.prepareWorktree({ ...options, sessionCwd: target }), (error) =>
+    error.code === 'worktree_failed' && !error.message.includes(secret) && !error.message.includes('example.invalid'))
+  assert.deepEqual(await readdir(target), [])
 })
 
 test('failure redacts credentials, keeps bounded stderr and removes only temporary files', async (t) => {

@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { access, lstat, mkdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { delimiter, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { access, lstat, mkdir, opendir, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
+import { devNull, homedir } from 'node:os'
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   gitProjectIdProblem, gitRepoName, gitUrlProblem, normalizeGitUrl, sameGitUrl,
 } from '../shared/git-url.mjs'
@@ -13,6 +13,8 @@ import { withDirectoryLock, writeAtomic } from './file-store.mjs'
 const REPO_NAME = /^[A-Za-z0-9._~-]{1,100}$/
 const STATE_VERSION = 1
 const DEFAULT_CLONE_TIMEOUT = 10 * 60 * 1000
+const WORKTREE_LOCK_WAIT = 3000
+const WORKTREE_TIMEOUT = 20_000
 const DEFAULT_GH_TIMEOUT = 15 * 1000
 const GH_LIMIT = 50
 const GH_ARGS = ['repo', 'list', '--limit', '50', '--json', 'nameWithOwner,description,isPrivate,url']
@@ -409,6 +411,40 @@ function insideDir(base, target) {
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))
 }
 
+function worktreeUnsafe() {
+  return new HttpError(409, '会话工作树路径不安全，未覆盖现有文件。', 'git_target_unsafe')
+}
+
+function worktreeConflict() {
+  return new HttpError(409, '会话工作目录已被占用，未覆盖现有文件。请新建项目会话。', 'worktree_conflict')
+}
+
+function isPrivateDirectory(info) {
+  return info.isDirectory() && (!process.getuid || (info.uid === process.getuid() && !(info.mode & 0o022)))
+}
+
+function worktreeEnvironment(env) {
+  // 本地检出不需要凭据、用户 Git 配置或影响仓库定位的环境变量。
+  const keep = ['PATH', 'HOME', 'USERPROFILE', 'SYSTEMROOT', 'SystemRoot', 'TMPDIR', 'TEMP', 'TMP']
+  return {
+    ...gitEnvironment(Object.fromEntries(keep.map((name) => [name, env[name]]))),
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull, GIT_ALLOW_PROTOCOL: '', GIT_NO_LAZY_FETCH: '1',
+  }
+}
+
+async function checkWorktreeAncestors(dir) {
+  for (;;) {
+    if (await lstatOrNull(join(dir, '.git'))) throw worktreeUnsafe()
+    // 裸仓库和 Git 管理目录本身没有 .git 标记。
+    if (await lstatOrNull(join(dir, 'HEAD')) && await lstatOrNull(join(dir, 'objects'))) {
+      throw worktreeUnsafe()
+    }
+    const parent = dirname(dir)
+    if (parent === dir) return
+    dir = parent
+  }
+}
+
 function makeRecords() {
   return Object.create(null)
 }
@@ -428,6 +464,8 @@ export function createGitService({
   const workspaceDir = gitWorkspaceDir(root, cwd)
   const stateFile = join(workspaceDir, 'git-state.json')
   const active = new Map()
+  const worktrees = new Set()
+  const sessionPrefix = 'nsh-' + createHash('sha256').update(cwd).digest('hex') + '-'
   const abort = new AbortController()
   let records = makeRecords()
   let workspaceError = ''
@@ -897,6 +935,149 @@ export function createGitService({
     }
   }
 
+  async function readyWorktreeRepo(projectId, url) {
+    if (await workspaceProblem()) throw worktreeUnsafe()
+    const state = (await readDiskState())[projectId]
+    if (state?.status !== 'ready' || !sameGitUrl(state.url, url) || !state.path) return
+    const projectDir = join(workspaceDir, projectId)
+    const repo = join(projectDir, gitRepoName(state.url))
+    if (state.path !== repo) throw worktreeUnsafe()
+    const projectInfo = await lstatOrNull(projectDir)
+    if (!projectInfo) return
+    if (!projectInfo.isDirectory()) throw worktreeUnsafe()
+    const repoInfo = await lstatOrNull(repo)
+    if (!repoInfo) return
+    if (!repoInfo.isDirectory()) throw worktreeUnsafe()
+    const gitDir = join(repo, '.git')
+    const gitInfo = await lstatOrNull(gitDir)
+    if (!gitInfo) return
+    if (!gitInfo.isDirectory()) throw worktreeUnsafe()
+    const config = await lstatOrNull(join(gitDir, 'config'))
+    const entries = await lstatOrNull(join(gitDir, 'worktrees'))
+    if ((config && !config.isFile()) || (entries && !entries.isDirectory()) ||
+        await lstatOrNull(join(gitDir, 'commondir'))) throw worktreeUnsafe()
+    if (!await matchingRepo(repo, url)) return
+    const canonical = await realpath(repo)
+    if (canonical !== join(await realpath(root), relative(root, repo))) throw worktreeUnsafe()
+    return canonical
+  }
+
+  async function worktreeLayout(workspaceRoot, sessionId, sessionCwd, repo) {
+    const info = await lstatOrNull(workspaceRoot)
+    if (!info) return
+    if (!isPrivateDirectory(info) || await realpath(workspaceRoot) !== workspaceRoot) throw worktreeUnsafe()
+    const target = join(workspaceRoot, sessionId)
+    const lock = join(workspaceRoot, '.' + sessionId + '.worktree')
+    const protectedDirs = [await realpath(cwd), await realpath(root), repo]
+    if ([target, lock].some((path) => protectedDirs.some((dir) => insideDir(dir, path) || insideDir(path, dir)))) {
+      throw worktreeUnsafe()
+    }
+    await checkWorktreeAncestors(workspaceRoot)
+    if (sessionCwd !== undefined && sessionCwd !== target) throw worktreeUnsafe()
+    return { target, lock }
+  }
+
+  async function worktreeGit(repo, args, signal) {
+    signal.throwIfAborted()
+    const result = await run('git', [
+      '--git-dir=.git', '--work-tree=.', '-c', 'core.hooksPath=' + devNull, '-c', 'core.fsmonitor=false',
+      '-c', 'submodule.recurse=false', 'worktree', ...args,
+    ], {
+      cwd: repo, env: worktreeEnvironment(env), signal, timeoutMs: WORKTREE_TIMEOUT,
+      maxStdout: 512 * 1024, maxStderr: CLONE_STDERR_MAX, killOnOverflow: true,
+    })
+    signal.throwIfAborted()
+    if (result.timedOut) throw new HttpError(504, '准备会话工作树超时，请重试。', 'worktree_timeout')
+    // 不返回 Git 输出或系统错误，其中可能包含凭据、本机路径或远端配置。
+    if (result.code !== 0 || result.error || result.overflow || result.aborted) {
+      throw new HttpError(502, '无法准备会话工作树，请检查本机 Git 和目录权限后重试。', 'worktree_failed')
+    }
+    return result.stdout
+  }
+
+  async function addWorktree(repo, target, sessionCwd, signal) {
+    const list = await worktreeGit(repo, ['list', '--porcelain', '-z'], signal)
+    const registered = list.split('\0\0').find((entry) => entry.split('\0', 1)[0] === 'worktree ' + target)
+    const info = await lstatOrNull(target)
+    if (info && (!isPrivateDirectory(info) || await realpath(target) !== target)) throw worktreeUnsafe()
+    if (registered) {
+      const marker = join(target, '.git')
+      const pointer = info && await lstatOrNull(marker)
+      if (!pointer?.isFile() || pointer.size > 4096 || registered.split('\0').includes('locked initializing')) {
+        throw worktreeConflict()
+      }
+      const link = (await readFile(marker, 'utf8')).trimEnd()
+      const admin = link.startsWith('gitdir: ') ? resolve(target, link.slice(8)) : ''
+      if (dirname(admin) !== join(repo, '.git', 'worktrees') || await realpath(admin).catch(() => '') !== admin) {
+        throw worktreeConflict()
+      }
+      const backlink = join(admin, 'gitdir')
+      const registeredPath = await lstatOrNull(backlink)
+      if (!registeredPath?.isFile() || registeredPath.size > 4096 ||
+          resolve(admin, (await readFile(backlink, 'utf8')).trimEnd()) !== marker) throw worktreeConflict()
+      return target
+    }
+    if (info) {
+      const dir = await opendir(target)
+      try {
+        if (await dir.read()) throw worktreeConflict()
+      } finally {
+        await dir.close()
+      }
+    } else {
+      if (sessionCwd !== undefined) throw worktreeUnsafe()
+      await mkdir(target, { mode: 0o700 })
+    }
+    try {
+      await worktreeGit(repo, ['add', '--detach', '--', target], signal)
+      return target
+    } catch (error) {
+      // Git 在检出失败时可能删除原本为空的目录；只在其消失时恢复 Mini 的 cwd。
+      if (info && await realpath(dirname(target)) === dirname(target) && !(await lstatOrNull(target))) {
+        await mkdir(target, { mode: info.mode & 0o777 }).catch(() => {})
+      }
+      throw error
+    }
+  }
+
+  async function prepareSessionWorktree({ projectId, url, workspaceRoot, sessionId, sessionCwd, signal }) {
+    const problem = gitProjectIdProblem(projectId) || gitUrlProblem(url)
+    if (problem) throw new HttpError(400, problem, 'invalid_input')
+    if (typeof sessionId !== 'string' || !sessionId.startsWith(sessionPrefix) ||
+        !/^\d{13}-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(sessionId.slice(sessionPrefix.length))) {
+      throw new HttpError(400, '请检查会话标识', 'invalid_input')
+    }
+    if (typeof workspaceRoot !== 'string' || !isAbsolute(workspaceRoot) || sessionCwd === null) return
+    signal.throwIfAborted()
+    const repo = await readyWorktreeRepo(projectId, url)
+    if (!repo) return
+    const layout = await worktreeLayout(workspaceRoot, sessionId, sessionCwd, repo)
+    if (!layout) return
+    const { target, lock } = layout
+    const lockInfo = await lstatOrNull(lock)
+    if (lockInfo && !isPrivateDirectory(lockInfo)) throw worktreeUnsafe()
+    return await withDirectoryLock(lock, lock, WORKTREE_LOCK_WAIT, async () => {
+      signal.throwIfAborted()
+      const current = await readyWorktreeRepo(projectId, url)
+      if (!current || !await worktreeLayout(workspaceRoot, sessionId, sessionCwd, current)) return
+      return await addWorktree(current, target, sessionCwd, signal)
+    }, {
+      label: '会话工作树',
+      onError: () => new HttpError(409, '暂时无法锁定会话工作目录，请稍后重试。', 'worktree_busy'),
+    })
+  }
+
+  function prepareWorktree(options) {
+    const signal = options.signal ? AbortSignal.any([abort.signal, options.signal]) : abort.signal
+    const task = prepareSessionWorktree({ ...options, signal }).catch((error) => {
+      options.signal?.throwIfAborted()
+      if (error instanceof HttpError) throw error
+      throw new HttpError(502, '无法准备会话工作树，请检查目录权限后重试。', 'worktree_failed')
+    }).finally(() => worktrees.delete(task))
+    worktrees.add(task)
+    return task
+  }
+
   async function githubRepos() {
     let executable
     try {
@@ -938,6 +1119,7 @@ export function createGitService({
   async function close() {
     closing = true
     abort.abort()
+    const pendingWorktrees = Promise.allSettled([...worktrees])
     const entries = [...active.entries()]
     if (entries.length) {
       const tasks = entries.map(([, token]) => token.task).filter(Boolean)
@@ -954,8 +1136,8 @@ export function createGitService({
       }
       await persist().catch(() => {})
     }
-    await writing.catch(() => {})
+    await Promise.all([pendingWorktrees, writing.catch(() => {})])
   }
 
-  return { init, clone, status, githubRepos, close, workspaceDir, stateFile }
+  return { init, clone, status, prepareWorktree, githubRepos, close, workspaceDir, stateFile }
 }

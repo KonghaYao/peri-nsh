@@ -33,7 +33,7 @@ const exposedCodes = new Set([
   'mcp_mini_unsupported', 'mcp_mini_auth_failed', 'mcp_mini_unavailable',
   'mcp_mini_timeout', 'mcp_mini_bad_response', 'mcp_mini_error',
   'workspace_conflict', 'workspace_unreadable',
-  'clone_in_progress', 'git_target_unsafe',
+  'clone_in_progress', 'git_target_unsafe', 'worktree_conflict', 'worktree_busy', 'worktree_failed', 'worktree_timeout',
 ])
 
 // Only expose error codes with a defined client recovery path.

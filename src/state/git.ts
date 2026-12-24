@@ -28,16 +28,6 @@ export function cloneState(projectId: string): GitCloneState | undefined {
   return entry.state;
 }
 
-/** The absolute local path of a ready clone matching this project's repository, if available. */
-export function clonePath(projectId: string, url: string): string {
-  const state = cloneState(projectId);
-  if (!state || state.status !== "ready") return "";
-  if (state.url && url && !sameGitUrl(state.url, url)) return "";
-  const path = typeof state.path === "string" ? state.path.trim() : "";
-  if (!path || /[\u0000-\u001f\u007f]/.test(path)) return "";
-  return path;
-}
-
 /** Loads one project's clone state in the current workspace, reusing known or in-flight results. */
 export function loadCloneState(
   projectId: string,

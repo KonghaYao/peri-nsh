@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdtemp, mkdir, readFile, realpath, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { connect } from 'node:net'
 import { once } from 'node:events'
@@ -9,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startBridge } from '../../bridge/server.mjs'
+import { gitStateFile, gitWorkspaceDir } from '../../bridge/git.mjs'
 import { miniKey, miniServer } from './mini-fixture.mjs'
 
 const content = { 'Content-Type': 'application/json' }
@@ -341,6 +343,9 @@ test('bounded, typed JSON is checked before dispatch', async (t) => {
   await status(post('prepare', { model: 'x', sessionId: 's' }), 400)
   await status(post('prepare', { title: 't', sessionId: 's' }), 400)
   await status(post('prepare', { title: 't'.repeat(129) }), 400)
+  for (const projectId of [null, 123, '', '..', 'a/b', 'a\\b', 'x\u007f', '__proto__', 'x'.repeat(65)]) {
+    assert.equal((await status(post('prepare', { projectId }), 400)).code, 'invalid_input')
+  }
   for (const field of ['cwd', 'apiKey', 'baseUrl', 'desktop', 'port', 'offline', 'command', 'env']) {
     await status(post('info', { [field]: 'override' }), 400)
     await status(post('prepare', { [field]: 'override' }), 400)
@@ -434,7 +439,7 @@ test('history routes forward typed page requests and cancel work on disconnect',
   await stopped.promise
 })
 
-test('a new session accepts only title and model from the caller', async (t) => {
+test('prepare accepts projectId without changing legacy calls or guessing an external workspace', async (t) => {
   const calls = []
   const { post } = await setup(t, {
     async prepare(...args) {
@@ -444,8 +449,134 @@ test('a new session accepts only title and model from the caller', async (t) => 
   })
   await status(post('prepare', { title: 'Title', model: 'test-model' }), 200)
   await status(post('prepare', { sessionId: 'known' }), 200)
-  assert.deepEqual(calls.map((args) => args.slice(0, 3)), [[undefined, 'Title', 'test-model'], ['known', undefined, undefined]])
-  assert.ok(calls.every((args) => args[3].signal instanceof AbortSignal))
+  await status(post('prepare', { title: 'Project', projectId: 'demo' }), 200)
+  await status(post('prepare', { sessionId: 'known', projectId: 'demo' }), 200)
+  assert.deepEqual(calls.map((args) => args.slice(0, 3)), [
+    [undefined, 'Title', 'test-model'], ['known', undefined, undefined],
+    [undefined, 'Project', undefined], ['known', undefined, undefined],
+  ])
+  assert.ok(calls.every((args) => args[3].signal instanceof AbortSignal && !args[3].prepareWorktree))
+})
+
+test('managed prepare checks the current binding and sets up the Mini cwd before create or after get', async (t) => {
+  const temp = await mkdtemp(join(tmpdir(), 'nsh-project-worktree-'))
+  t.after(() => rm(temp, { force: true, recursive: true }))
+  const root = await realpath(temp)
+  const cwd = join(root, 'cwd'), reposDir = join(root, 'repos')
+  const workspaceRoot = join(root, 'mini', 'workspace')
+  const url = 'https://example.invalid/acme/demo'
+  const repo = join(gitWorkspaceDir(reposDir, cwd), 'demo', 'demo')
+  const stateFile = gitStateFile(reposDir, cwd), dotFile = join(root, 'dots.json')
+  const workspaceHash = createHash('sha256').update(cwd).digest('hex')
+  const logicalId = (key) => 'nsh-' + workspaceHash + '-' + key
+  const newKey = () => '1700000000000-' + randomUUID()
+  const dotId = logicalId(newKey())
+  const calls = [], rows = new Map(), registered = new Set()
+  const secret = randomUUID()
+  let checkoutFails = false
+  await mkdir(cwd)
+  await mkdir(workspaceRoot, { recursive: true, mode: 0o700 })
+  await mkdir(join(repo, '.git'), { recursive: true })
+  await writeFile(join(repo, '.git', 'config'), '[remote "origin"]\n\turl = ' + url + '\n')
+  await writeFile(dotFile, JSON.stringify({ version: 1, workspaces: { [cwd]: { dotSessionId: dotId } } }))
+  const state = (status) => writeFile(stateFile, JSON.stringify({
+    version: 1, projects: { demo: { status, path: repo, url, updatedAt: Date.now() } },
+  }))
+  await state('ready')
+  const session = (id, fields = {}) => ({
+    id, logicalId: id, cwd: join(workspaceRoot, id), environment: { type: 'none' },
+    metadata: { nsh_workspace: workspaceHash }, ...fields,
+  })
+  rows.set(dotId, session(dotId))
+  const { post, headers } = await setup(t, undefined, {
+    cwd, reposDir, dotFile, workspaceFile: join(root, 'workspace.json'),
+    transport: undefined, mcpService: {},
+    connect: async () => ({
+      baseUrl: 'http://127.0.0.1:1', apiKey: miniKey, mode: 'managed', workspaceRoot,
+      async close() {},
+      async fetch(input, { body }) {
+        const path = new URL(input).pathname
+        const contract = { 'x-peri-swarm-contract': '1' }
+        if (!body) {
+          calls.push('get')
+          return Response.json(rows.get(path.split('/').at(-1)), { headers: contract })
+        }
+        assert.equal(path, '/v1/agents/sessions')
+        const create = JSON.parse(body)
+        calls.push('create')
+        assert.ok(Object.keys(create).every((key) => ['logicalId', 'environment', 'metadata', 'agent'].includes(key)))
+        assert.deepEqual(create.environment, { type: 'none' })
+        let row = rows.get(create.logicalId)
+        const existed = !!row
+        if (!row) {
+          row = session(create.logicalId, { metadata: create.metadata, agent: create.agent })
+          await mkdir(row.cwd, { recursive: true })
+          rows.set(row.id, row)
+        }
+        return Response.json(row, { status: existed ? 200 : 201, headers: contract })
+      },
+    }),
+    gitOptions: {
+      async runProcess(file, args) {
+        assert.equal(file, 'git')
+        if (args.includes('list')) {
+          calls.push('list')
+          return { code: 0, stdout: [...registered].map((path) => 'worktree ' + path + '\0detached\0\0').join('') }
+        }
+        assert.ok(args.includes('add'))
+        calls.push('add')
+        if (checkoutFails) return { code: 128, stderr: 'https://user:' + secret + '@example.invalid/' }
+        const target = args.at(-1)
+        const admin = join(repo, '.git', 'worktrees', target.split('/').at(-1))
+        await mkdir(admin, { recursive: true })
+        await writeFile(join(target, 'CLAUDE.md'), '仓库上下文')
+        await writeFile(join(target, '.git'), 'gitdir: ' + admin + '\n')
+        await writeFile(join(admin, 'gitdir'), join(target, '.git') + '\n')
+        registered.add(target)
+        return { code: 0, stdout: '' }
+      },
+    },
+  })
+  const project = { id: 'demo', title: '仓库', instructions: '', git: { url } }
+  const workspace = { version: 2, projects: [project], sources: [], drafts: {}, sessions: {}, profile: '用户', project: 'demo' }
+  await status(post('workspace/save', { baseRevision: '', workspace }), 200)
+  const creationId = newKey()
+  const create = (body, key = newKey()) => post('prepare', body, { headers: { ...headers, 'Idempotency-Key': key } })
+  const body = { title: '项目会话', model: 'provider-model', projectId: 'demo' }
+  const prepared = { sessionId: logicalId(creationId), model: 'provider-model' }
+  assert.deepEqual(await status(create(body, creationId), 200), prepared)
+  assert.deepEqual(calls.splice(0), ['list', 'add', 'create'])
+  assert.equal(await readFile(join(workspaceRoot, prepared.sessionId, 'CLAUDE.md'), 'utf8'), '仓库上下文')
+  assert.deepEqual(await status(create(body, creationId), 200), prepared)
+  assert.deepEqual(calls.splice(0), ['list', 'create'])
+
+  await state('cloning')
+  const { sessionId } = await status(create({ projectId: 'demo' }), 200)
+  assert.deepEqual(calls.splice(0), ['create'])
+  assert.deepEqual(await readdir(join(workspaceRoot, sessionId)), [])
+  await state('ready')
+  await status(post('prepare', { sessionId, projectId: 'demo' }), 200)
+  assert.deepEqual(calls.splice(0), ['get', 'list', 'add'])
+  await status(post('prepare', { sessionId, projectId: 'demo' }), 200)
+  assert.deepEqual(calls.splice(0), ['get', 'list'])
+  await status(post('prepare', { sessionId: dotId, projectId: 'demo' }), 200)
+  assert.deepEqual(calls.splice(0), ['get'])
+  await status(create({ projectId: 'unbound' }), 200)
+  assert.deepEqual(calls.splice(0), ['create'])
+  await status(create({}), 200)
+  assert.deepEqual(calls.splice(0), ['create'])
+
+  rows.get(sessionId).cwd = cwd
+  const unsafe = await status(post('prepare', { sessionId, projectId: 'demo' }), 409)
+  assert.equal(unsafe.code, 'git_target_unsafe')
+  assert.equal(unsafe.error.includes(cwd), false)
+  assert.deepEqual(calls.splice(0), ['get'])
+  checkoutFails = true
+  const failed = await status(create({ projectId: 'demo' }), 502)
+  assert.equal(failed.code, 'worktree_failed')
+  assert.equal(failed.error.includes(secret), false)
+  assert.equal(failed.error.includes('example.invalid'), false)
+  assert.deepEqual(calls, ['list', 'add'])
 })
 
 const sessionReads = {

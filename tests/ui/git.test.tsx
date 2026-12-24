@@ -142,6 +142,7 @@ test("新建项目填写 Git 地址：保存快照含绑定并自动经历排队
   );
   const a = await openWeb({ network: net });
   await a.press("label:新建项目 >> nth=0");
+  await a.waitFor("可选。仓库会集中克隆到本机。克隆完成后，托管 Mini 会在项目会话原有的工作目录中使用 Git worktree。");
   await a.type("项目名称", "Git 项目");
   await a.type("Git 仓库地址", "https://github.com/acme/demo");
   expect(a.accessibility("label:Git 仓库地址")).toMatchObject({ label: "Git 仓库地址" });
@@ -158,6 +159,7 @@ test("新建项目填写 Git 地址：保存快照含绑定并自动经历排队
   await a.waitFor("正在克隆 demo", { timeout: 3000 });
   await a.waitFor("已克隆 demo", { timeout: 4000 });
   expect(a.texts().join(" ")).toContain("/tmp/repos/acme/demo");
+  await a.waitFor("仅发送你选中的资料。托管 Mini 在克隆就绪后可在会话原工作目录中使用 Git worktree。");
 });
 
 test("非法 Git 地址在表单内提示，不保存也不启动克隆", async () => {
@@ -766,8 +768,8 @@ function readyClone(path: string, projectId = "super", url = "https://github.com
   return { projectId, status: "ready", path, url, updatedAt: 20 };
 }
 
-test("克隆完成后发送消息在上下文附带克隆绝对路径且不进入用户正文", async () => {
-  const server = workspaceServer(workspaceWithGit());
+test("带 Git 绑定的新会话在 prepare 传项目标识，消息保留项目说明和正文", async () => {
+  const server = workspaceServer(workspaceWithGit(undefined, "先查看测试"));
   const states: Record<string, CloneState> = { super: readyClone("/tmp/repos/super/demo") };
   const a = await openWeb({ network: network(statusFixture(states), server) });
   await a.waitFor("已克隆 demo");
@@ -776,17 +778,13 @@ test("克隆完成后发送消息在上下文附带克隆绝对路径且不进�
   await a.type("消息", "查看仓库文件");
   await a.press("发送");
   await a.waitFor("复制回复");
-  const text = payload(a, "send").text as string;
-  expect(text).toContain("/tmp/repos/super/demo");
-  expect(text).toContain("查看仓库文件");
-  expect(text).toContain("会话工作目录未改变");
-  expect(text.split("/tmp/repos/super/demo")).toHaveLength(2);
+  expect(payload(a, "prepare")).toEqual({ title: "查看仓库文件", projectId: "super" });
+  expect(payload(a, "send").text).toBe("项目说明\n先查看测试\n\n查看仓库文件");
   expect(sent(a, "git/status")).toHaveLength(before);
   expect(a.shows("查看仓库文件")).toBe(true);
-  expect(a.texts().join(" ")).not.toContain("/tmp/repos/super/demo");
 });
 
-test("克隆未完成、失败或无 Git 绑定时消息上下文不附带路径", async () => {
+test("未克隆完成的项目也传 projectId，无 Git 绑定时不传", async () => {
   const cloning = workspaceServer(workspaceWithGit());
   const cloningStates: Record<string, CloneState> = {
     super: { projectId: "super", status: "cloning", url: "https://github.com/acme/demo", updatedAt: 10 },
@@ -796,6 +794,7 @@ test("克隆未完成、失败或无 Git 绑定时消息上下文不附带路径
   await a.type("消息", "进行中消息");
   await a.press("发送");
   await a.waitFor("复制回复");
+  expect(payload(a, "prepare").projectId).toBe("super");
   expect(payload(a, "send").text).toBe("进行中消息");
 
   const failed = workspaceServer(workspaceWithGit());
@@ -815,22 +814,24 @@ test("克隆未完成、失败或无 Git 绑定时消息上下文不附带路径
   await b.type("消息", "失败消息");
   await b.press("发送");
   await b.waitFor("复制回复");
+  expect(payload(b, "prepare").projectId).toBe("super");
   expect(payload(b, "send").text).toBe("失败消息");
 
   const c = await openWeb();
   await c.type("消息", "无绑定消息");
   await c.press("发送");
   await c.waitFor("复制回复");
+  expect(payload(c, "prepare")).toEqual({ title: "无绑定消息" });
   expect(payload(c, "send").text).toBe("无绑定消息");
 });
 
-test("重新加载后直接打开已有项目会话发送消息也能附带克隆路径", async () => {
+test("打开已有 Git 项目会话发送时携带项目标识，不等克隆状态请求", async () => {
   const states: Record<string, CloneState> = { super: readyClone("/tmp/repos/super/demo") };
   const existingSend = frame({ type: "session", sessionId: "example-2" }) +
     frame({ type: "done", sessionId: "example-2", stopReason: "end_turn", text: "已读取仓库" });
   const a = await openWeb({
     network: network({
-      [route + "git/status"]: { delay: 1200, body: { states } },
+      [route + "git/status"]: { delay: 60000, body: { states } },
       [route + "send"]: { body: existingSend },
     }, workspaceServer(workspaceWithGit())),
   });
@@ -839,12 +840,13 @@ test("重新加载后直接打开已有项目会话发送消息也能附带克�
   await a.type("消息", "继续并读取文件");
   await a.press("发送");
   await a.waitFor("已读取仓库");
-  expect(payload(a, "send").text).toContain("/tmp/repos/super/demo");
+  expect(payload(a, "prepare")).toEqual({ sessionId: "example-2", projectId: "super" });
+  expect(payload(a, "send").text).toBe("继续并读取文件");
   expect(sent(a, "git/status")).toHaveLength(1);
   expect(payload(a, "git/status")).toEqual({ projectIds: ["super"] });
 });
 
-test("其他项目不附带克隆路径", async () => {
+test("切换项目后 prepare 传当前项目标识", async () => {
   const workspace = workspaceWithGit();
   workspace.projects.find((entry) => entry.id === "math")!.git = { url: "https://github.com/acme/math" };
   const states: Record<string, CloneState> = { super: readyClone("/tmp/repos/super/demo") };
@@ -854,10 +856,11 @@ test("其他项目不附带克隆路径", async () => {
   await a.type("消息", "数学问题");
   await a.press("发送");
   await a.waitFor("复制回复");
+  expect(payload(a, "prepare").projectId).toBe("math");
   expect(payload(a, "send").text).toBe("数学问题");
 });
 
-test("dot 会话不附带克隆路径", async () => {
+test("dot 会话的 prepare 不传 projectId", async () => {
   const states: Record<string, CloneState> = { super: readyClone("/tmp/repos/super/demo") };
   const dotId = "dot-git";
   const a = await openWeb({
@@ -880,10 +883,11 @@ test("dot 会话不附带克隆路径", async () => {
   await a.type("消息", "dot 消息");
   await a.press("发送");
   await a.waitFor("dot 完成");
+  expect(payload(a, "prepare")).toEqual({ sessionId: dotId });
   expect(payload(a, "send").text).toBe("dot 消息");
 });
 
-test("克隆状态查询失败时消息仍正常发送且不附带路径", async () => {
+test("克隆状态查询失败不影响发送或 prepare 中的项目标识", async () => {
   const a = await openWeb({
     network: network({
       [route + "git/status"]: { error: "Failed to fetch" },
@@ -894,10 +898,11 @@ test("克隆状态查询失败时消息仍正常发送且不附带路径", async
   await a.press("发送");
   await a.waitFor("复制回复");
   expect(sent(a, "send")).toHaveLength(1);
+  expect(payload(a, "prepare").projectId).toBe("super");
   expect(payload(a, "send").text).toBe("无状态消息");
 });
 
-test("状态 URL 与当前绑定不一致时不附带旧克隆路径", async () => {
+test("克隆状态 URL 不匹配时仍由 bridge 按项目标识判断能否准备工作树", async () => {
   const states: Record<string, CloneState> = {
     super: readyClone("/tmp/repos/super/old", "super", "https://github.com/acme/old"),
   };
@@ -908,5 +913,21 @@ test("状态 URL 与当前绑定不一致时不附带旧克隆路径", async () 
   await a.type("消息", "当前绑定消息");
   await a.press("发送");
   await a.waitFor("复制回复");
+  expect(payload(a, "prepare").projectId).toBe("super");
   expect(payload(a, "send").text).toBe("当前绑定消息");
+});
+
+test("prepare 无法就位工作树时提示冲突，保留草稿且不发送", async () => {
+  const message = "会话工作目录已被占用，未覆盖现有文件。请新建项目会话。";
+  const a = await openWeb({
+    network: network({
+      [route + "prepare"]: { status: 409, body: { error: message, code: "worktree_conflict" } },
+    }, workspaceServer(workspaceWithGit())),
+  });
+  await a.type("消息", "保留这一条草稿");
+  await a.press("发送");
+  await a.waitFor(message);
+  expect(payload(a, "prepare").projectId).toBe("super");
+  expect(a.value("消息")).toBe("保留这一条草稿");
+  expect(sent(a, "send")).toHaveLength(0);
 });
