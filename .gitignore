@@ -3,4 +3,4 @@ target/
 out-linux/
 __pycache__/
 !tests/e2e/*.py
-.peri/dev/
+.peri/
