@@ -1,11 +1,10 @@
-import { Scroll, Text, View, cleanup, computed, effect, signal, windowSize, token } from "nsh";
+import { Scroll, Text, View, computed, effect, signal, windowSize, token } from "nsh";
 import { dateLabel } from "../../domain";
 import { adding, phone, show, tab, setSourceId, setTab } from "../../state/shell";
 import { current, data, epoch, group, project, ready, sources } from "../../state/workspace";
 import { instance } from "../../state/connection";
 import { newProject } from "../../state/projectDraft";
-import { cloneState, mergeCloneStates } from "../../state/git";
-import { gitStatus } from "../../client/api";
+import { cloneState, loadCloneState } from "../../state/git";
 import { chats } from "../../state/sessions";
 import { draft, edit } from "../../state/drafts";
 import { openThread } from "../../chat/navigation";
@@ -125,22 +124,10 @@ function ProjectBody() {
   });
   effect(() => {
     const projectId = gitStatusProject();
-    const requestInstance = instance();
-    if (!projectId || !ready() || !requestInstance) return;
     const requestEpoch = epoch();
-    const controller = new AbortController();
-    let stopped = false;
-    void gitStatus([projectId], controller.signal)
-      .then((result) => {
-        if (stopped || epoch() !== requestEpoch || instance() !== requestInstance) return;
-        if (!result || !result.states || typeof result.states !== "object") return;
-        mergeCloneStates(result.states, requestEpoch, requestInstance);
-      })
-      .catch(() => {});
-    cleanup(() => {
-      stopped = true;
-      controller.abort();
-    });
+    const requestInstance = instance();
+    if (!projectId || !ready() || !requestEpoch || !requestInstance) return;
+    void loadCloneState(projectId, { epoch: requestEpoch, instance: requestInstance, refresh: true });
   });
   return (
     <View style={{ flexGrow: current() ? 0 : 1, flexShrink: current() ? 0 : 1 }}>
@@ -181,7 +168,7 @@ function ProjectBody() {
             <If when={populated() || tab() === "sources"} else={
               <View style={{ ...row, marginTop: 38, gap: 8, justifyContent: "center" }}>
                 <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: token("primary") }} />
-                <Text style={{ color: token("muted-foreground"), fontSize: 13 }}>会话使用独立工作目录，只发送你选中的资料。</Text>
+                <Text style={{ color: token("muted-foreground"), fontSize: 13 }}>会话使用独立工作目录，只发送你选中的资料；已克隆的 Git 仓库路径会提供给项目会话。</Text>
               </View>
             }>
               <Recent />

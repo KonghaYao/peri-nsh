@@ -1,12 +1,13 @@
-import { signal } from "nsh";
-import { ApiError, gitClone, type GitCloneState } from "../client/api";
+import { signal, untracked } from "nsh";
+import { ApiError, gitClone, gitStatus, type GitCloneState } from "../client/api";
 import { sameGitUrl } from "../../shared/git-url.mjs";
-import { epoch } from "./workspace";
+import { epoch, ready } from "./workspace";
 import { instance } from "./connection";
 
 type Entry = { epoch: number; instance: string; state: GitCloneState };
 
 const statesState = signal<Record<string, Entry>>({});
+const pendingLoads = new Map<string, Promise<GitCloneState | undefined>>();
 
 function sameState(a: GitCloneState, b: GitCloneState) {
   return (
@@ -25,6 +26,50 @@ export function cloneState(projectId: string): GitCloneState | undefined {
   if (!entry) return undefined;
   if (entry.epoch !== epoch() || entry.instance !== instance()) return undefined;
   return entry.state;
+}
+
+/** The absolute local path of a ready clone matching this project's repository, if available. */
+export function clonePath(projectId: string, url: string): string {
+  const state = cloneState(projectId);
+  if (!state || state.status !== "ready") return "";
+  if (state.url && url && !sameGitUrl(state.url, url)) return "";
+  const path = typeof state.path === "string" ? state.path.trim() : "";
+  if (!path || /[\u0000-\u001f\u007f]/.test(path)) return "";
+  return path;
+}
+
+/** Loads one project's clone state in the current workspace, reusing known or in-flight results. */
+export function loadCloneState(
+  projectId: string,
+  options?: { epoch: number; instance: string; refresh?: boolean },
+): Promise<GitCloneState | undefined> {
+  const requestEpoch = options?.epoch ?? untracked(() => epoch());
+  const requestInstance = options?.instance ?? untracked(() => instance());
+  if (!requestEpoch || !requestInstance || !untracked(() => ready())) return Promise.resolve(undefined);
+  const known = untracked(() => cloneState(projectId));
+  if (known && !options?.refresh) return Promise.resolve(known);
+  const key = requestEpoch + ":" + requestInstance + ":" + projectId;
+  const pending = pendingLoads.get(key);
+  if (pending) return pending;
+  let load: Promise<GitCloneState | undefined>;
+  try {
+    load = gitStatus([projectId])
+      .then((result) => {
+        if (requestEpoch !== epoch() || requestInstance !== instance()) return undefined;
+        const states = result?.states;
+        if (!states || typeof states !== "object") return undefined;
+        mergeCloneStates(states, requestEpoch, requestInstance);
+        return cloneState(projectId);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (pendingLoads.get(key) === load) pendingLoads.delete(key);
+      });
+  } catch {
+    return Promise.resolve(undefined);
+  }
+  pendingLoads.set(key, load);
+  return load;
 }
 
 /** Records a clone state if the workspace connection has not changed meanwhile. */

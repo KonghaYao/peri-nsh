@@ -49,7 +49,7 @@ export function ProjectForm() {
         value={projectDraft().gitUrl}
         onChange={(value) => editProjectDraft({ gitUrl: value })}
         placeholder="https://github.com/owner/repo"
-        description="可选。保存后只在本机克隆仓库，不改变 Peri 会话的工作目录。"
+        description="可选。保存后只在本机克隆仓库，不改变 Peri 会话的工作目录；已克隆路径会提供给项目会话。"
         error={urlError()}
         onSubmit={submit}
       />

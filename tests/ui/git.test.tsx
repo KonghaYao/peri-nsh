@@ -2,6 +2,7 @@ import { expect, test, type App, type StubRequest } from "nsh/test";
 import {
   endpoint,
   fixture,
+  frame,
   network,
   openWeb,
   payload,
@@ -759,4 +760,153 @@ test("多项目工作区只查询当前绑定项目的状态，不触发 project
   await a.waitFor("已克隆 demo");
   expect(sent(a, "git/status")).toHaveLength(1);
   expect(payload(a, "git/status")).toEqual({ projectIds: ["p259"] });
+});
+
+function readyClone(path: string, projectId = "super", url = "https://github.com/acme/demo"): CloneState {
+  return { projectId, status: "ready", path, url, updatedAt: 20 };
+}
+
+test("克隆完成后发送消息在上下文附带克隆绝对路径且不进入用户正文", async () => {
+  const server = workspaceServer(workspaceWithGit());
+  const states: Record<string, CloneState> = { super: readyClone("/tmp/repos/super/demo") };
+  const a = await openWeb({ network: network(statusFixture(states), server) });
+  await a.waitFor("已克隆 demo");
+  const before = sent(a, "git/status").length;
+
+  await a.type("消息", "查看仓库文件");
+  await a.press("发送");
+  await a.waitFor("复制回复");
+  const text = payload(a, "send").text as string;
+  expect(text).toContain("/tmp/repos/super/demo");
+  expect(text).toContain("查看仓库文件");
+  expect(text).toContain("会话工作目录未改变");
+  expect(text.split("/tmp/repos/super/demo")).toHaveLength(2);
+  expect(sent(a, "git/status")).toHaveLength(before);
+  expect(a.shows("查看仓库文件")).toBe(true);
+  expect(a.texts().join(" ")).not.toContain("/tmp/repos/super/demo");
+});
+
+test("克隆未完成、失败或无 Git 绑定时消息上下文不附带路径", async () => {
+  const cloning = workspaceServer(workspaceWithGit());
+  const cloningStates: Record<string, CloneState> = {
+    super: { projectId: "super", status: "cloning", url: "https://github.com/acme/demo", updatedAt: 10 },
+  };
+  const a = await openWeb({ network: network(statusFixture(cloningStates), cloning) });
+  await a.waitFor("正在克隆 demo");
+  await a.type("消息", "进行中消息");
+  await a.press("发送");
+  await a.waitFor("复制回复");
+  expect(payload(a, "send").text).toBe("进行中消息");
+
+  const failed = workspaceServer(workspaceWithGit());
+  const failedStates: Record<string, CloneState> = {
+    super: {
+      projectId: "super",
+      status: "failed",
+      code: "clone_auth_failed",
+      error: "Git 认证失败",
+      path: "/tmp/repos/super/stale",
+      url: "https://github.com/acme/demo",
+      updatedAt: 10,
+    },
+  };
+  const b = await openWeb({ network: network(statusFixture(failedStates), failed) });
+  await b.waitFor("克隆失败 demo");
+  await b.type("消息", "失败消息");
+  await b.press("发送");
+  await b.waitFor("复制回复");
+  expect(payload(b, "send").text).toBe("失败消息");
+
+  const c = await openWeb();
+  await c.type("消息", "无绑定消息");
+  await c.press("发送");
+  await c.waitFor("复制回复");
+  expect(payload(c, "send").text).toBe("无绑定消息");
+});
+
+test("重新加载后直接打开已有项目会话发送消息也能附带克隆路径", async () => {
+  const states: Record<string, CloneState> = { super: readyClone("/tmp/repos/super/demo") };
+  const existingSend = frame({ type: "session", sessionId: "example-2" }) +
+    frame({ type: "done", sessionId: "example-2", stopReason: "end_turn", text: "已读取仓库" });
+  const a = await openWeb({
+    network: network({
+      [route + "git/status"]: { delay: 1200, body: { states } },
+      [route + "send"]: { body: existingSend },
+    }, workspaceServer(workspaceWithGit())),
+  });
+  await a.press("打开 Peri登录对接问题");
+  await a.waitFor("继续任务吧");
+  await a.type("消息", "继续并读取文件");
+  await a.press("发送");
+  await a.waitFor("已读取仓库");
+  expect(payload(a, "send").text).toContain("/tmp/repos/super/demo");
+  expect(sent(a, "git/status")).toHaveLength(1);
+  expect(payload(a, "git/status")).toEqual({ projectIds: ["super"] });
+});
+
+test("其他项目不附带克隆路径", async () => {
+  const workspace = workspaceWithGit();
+  workspace.projects.find((entry) => entry.id === "math")!.git = { url: "https://github.com/acme/math" };
+  const states: Record<string, CloneState> = { super: readyClone("/tmp/repos/super/demo") };
+  const a = await openWeb({ network: network(statusFixture(states), workspaceServer(workspace)) });
+  await a.waitFor("已克隆 demo");
+  await a.press("Math Agent");
+  await a.type("消息", "数学问题");
+  await a.press("发送");
+  await a.waitFor("复制回复");
+  expect(payload(a, "send").text).toBe("数学问题");
+});
+
+test("dot 会话不附带克隆路径", async () => {
+  const states: Record<string, CloneState> = { super: readyClone("/tmp/repos/super/demo") };
+  const dotId = "dot-git";
+  const a = await openWeb({
+    network: network({
+      ...statusFixture(states),
+      [route + "dot"]: { body: { sessionId: dotId, recovered: false } },
+      [route + "load"]: {
+        body: { sessionId: dotId, status: "idle", messages: [{ role: "user", text: "dot 历史" }] },
+      },
+      [route + "prepare"]: { body: { model: "alpha", sessionId: dotId } },
+      [route + "send"]: {
+        body: frame({ type: "session", sessionId: dotId }) +
+          frame({ type: "done", sessionId: dotId, stopReason: "end_turn", text: "dot 完成" }),
+      },
+    }, workspaceServer(workspaceWithGit())),
+  });
+  await a.waitFor("已克隆 demo");
+  await a.press("dot");
+  await a.waitFor("dot 历史");
+  await a.type("消息", "dot 消息");
+  await a.press("发送");
+  await a.waitFor("dot 完成");
+  expect(payload(a, "send").text).toBe("dot 消息");
+});
+
+test("克隆状态查询失败时消息仍正常发送且不附带路径", async () => {
+  const a = await openWeb({
+    network: network({
+      [route + "git/status"]: { error: "Failed to fetch" },
+    }, workspaceServer(workspaceWithGit())),
+  });
+  await a.wait(100);
+  await a.type("消息", "无状态消息");
+  await a.press("发送");
+  await a.waitFor("复制回复");
+  expect(sent(a, "send")).toHaveLength(1);
+  expect(payload(a, "send").text).toBe("无状态消息");
+});
+
+test("状态 URL 与当前绑定不一致时不附带旧克隆路径", async () => {
+  const states: Record<string, CloneState> = {
+    super: readyClone("/tmp/repos/super/old", "super", "https://github.com/acme/old"),
+  };
+  const a = await openWeb({
+    network: network(statusFixture(states), workspaceServer(workspaceWithGit("https://github.com/acme/demo"))),
+  });
+  await a.waitFor("克隆待重试 demo");
+  await a.type("消息", "当前绑定消息");
+  await a.press("发送");
+  await a.waitFor("复制回复");
+  expect(payload(a, "send").text).toBe("当前绑定消息");
 });
