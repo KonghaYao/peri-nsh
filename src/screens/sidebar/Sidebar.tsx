@@ -1,8 +1,9 @@
-import { Text, View, signal, windowSize, token } from "nsh";
+import { Text, View, computed, keymap, signal, windowSize, token } from "nsh";
 import {
   allProjects,
   data,
   dotActive,
+  dotSession,
   group,
   navigate,
   ready,
@@ -14,12 +15,13 @@ import { newProject } from "../../state/projectDraft";
 import { miniMode } from "../../state/connection";
 import { openDot } from "../../chat/dot";
 import {
+  Brand,
   centered,
   hover,
   row,
 } from "../../ui/controls";
 import { Button, Icon, IconButton, type Glyph, type IconTone } from "../../ui/index";
-import { SidebarTree } from "./SidebarTree";
+import { SidebarStatus, SidebarTree } from "./SidebarTree";
 import { SidebarResize } from "./SidebarResize";
 import { railWidth } from "./sidebarOrder";
 
@@ -31,7 +33,7 @@ export function shortcut() {
   else newProject();
 }
 
-function Link(p: { icon: Glyph; title: string; label: string; click: () => void; selected?: boolean }) {
+function Link(p: { icon: Glyph; title: string; label: string; click: () => void; selected?: boolean; assistant?: boolean }) {
   return (
     <View
       role="button"
@@ -40,14 +42,35 @@ function Link(p: { icon: Glyph; title: string; label: string; click: () => void;
       onPress={p.click}
       class={hover}
       style={{
-        ...row, height: compact() ? 44 : 40, gap: 9, borderRadius: 9, paddingHorizontal: 11,
+        ...row, height: compact() ? 44 : 40, gap: 10, borderRadius: 9, paddingHorizontal: 11,
         backgroundColor: p.selected ? token("accent") : undefined,
       }}
     >
-      <Icon name={p.icon} size={19} tone="default" />
-      <Text style={{ color: p.selected ? token("foreground") : token("secondary-foreground"), fontSize: 15, fontWeight: p.selected ? 550 : 400, flex: 1 }}>
+      <Icon name={p.icon} size={18} tone="secondary" />
+      <Text style={{ color: token("foreground"), fontSize: 15, fontWeight: p.selected ? 580 : 470, flex: 1 }}>
         {p.title}
       </Text>
+      <If when={p.assistant}>
+        <SidebarStatus draftKey="dot" session={dotSession()} />
+      </If>
+    </View>
+  );
+}
+
+function SearchLink() {
+  const shortcutLabel = keymap.label("mod+k");
+  return (
+    <View role="button" accessibilityLabel="搜索会话" accessibilityHint={shortcutLabel}
+      class={hover} onPress={() => show("search")} style={{
+        ...row, height: compact() ? 44 : 36, gap: 10, marginHorizontal: 3, marginBottom: 6,
+        paddingHorizontal: 9, borderWidth: 1, borderColor: token("border"), borderRadius: 9,
+        backgroundColor: token("background"),
+      }}>
+      <Icon name="search" size={17} tone="muted" />
+      <Text style={{ flex: 1, fontSize: 14, color: token("secondary-foreground") }}>搜索</Text>
+      <If when={!compact()}>
+        <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{shortcutLabel}</Text>
+      </If>
     </View>
   );
 }
@@ -60,9 +83,9 @@ function RailButton(p: { name: string; icon: Glyph; tone?: IconTone; size?: numb
 
 function Footer() {
   const label = () => !ready() ? "服务未连接" : miniMode() === "managed" ? "本机托管" : miniMode() === "external" ? "外部服务" : "已连接";
-  const name = () => data().profile.trim() || "本地用户";
+  const name = computed(() => data().profile.trim() || "本地用户");
   return (
-    <View style={{ ...row, paddingHorizontal: 8, paddingVertical: 7, gap: 3 }}>
+    <View style={{ ...row, paddingHorizontal: 8, paddingVertical: 7, gap: 3, borderTopWidth: 1, borderColor: token("border") }}>
       <View
         role="button"
         accessibilityLabel="个人设置"
@@ -95,22 +118,23 @@ export function Sidebar() {
       accessibilityLabel="工作台侧栏"
       style={{ backgroundColor: token("muted"), width: width(), height: "100%", borderRightWidth: 1, borderColor: token("border") }}
     >
-      <View style={{ ...row, height: 54, paddingHorizontal: 9, gap: 3 }}>
-        <Button accessibilityLabel="更多" onPress={() => show("more")} style={{ paddingHorizontal: 9, gap: 6 }}>
-          <Text style={{ fontSize: 21, fontWeight: 700, color: token("foreground"), letterSpacing: -0.6 }}>Peri</Text>
-          <Icon name="chevron-down" size={15} tone="muted" />
+      <View style={{ ...row, height: 58, paddingHorizontal: 9, gap: 3 }}>
+        <Button accessibilityLabel="更多" onPress={() => show("more")} height={compact() ? 44 : 40} style={{ paddingHorizontal: 7, gap: 8 }}>
+          <Brand size={24} />
+          <Text style={{ fontSize: 19, fontWeight: 670, color: token("foreground"), letterSpacing: -0.5 }}>Peri</Text>
+          <Icon name="chevron-down" size={14} tone="muted" />
         </Button>
         <View style={{ flex: 1 }} />
-        <RailButton name="搜索会话" icon="search" click={() => show("search")} />
         <RailButton name="收起侧栏" icon="panel-left" click={toggleSide} />
       </View>
       <View style={{ paddingHorizontal: 8 }}>
+        <SearchLink />
         <Link title="新聊天" label="新建会话" icon="square-pen" click={shortcut} />
-        <Link title="dot 助手" label="dot" icon="dot" selected={dotActive()} click={() => void openDot()} />
+        <Link title="dot 助手" label="dot" icon="dot" assistant selected={dotActive()} click={() => void openDot()} />
       </View>
       <View style={{ height: 1, backgroundColor: token("border"), marginTop: 6, marginHorizontal: 12 }} />
-      <View style={{ ...row, paddingLeft: 19, paddingRight: 10, height: 44, marginTop: 9 }}>
-        <Text role="header" style={{ flex: 1, fontSize: 14, fontWeight: 500, color: token("muted-foreground") }}>项目</Text>
+      <View style={{ ...row, paddingLeft: 19, paddingRight: 10, height: 44, marginTop: 6 }}>
+        <Text role="header" style={{ flex: 1, fontSize: 13, fontWeight: 550, color: token("muted-foreground") }}>项目</Text>
         <RailButton name="MCP 管理" icon="plug" size={17} click={() => show("mcp")} />
         <RailButton name="资料空间" icon="library" size={17} click={() => show("libraries")} />
         <RailButton name="新建项目" icon="folder-plus" size={18} click={newProject} />
@@ -128,6 +152,7 @@ export function Topbar() {
   return (
     <View style={{ height: 46, ...row, paddingHorizontal: 9, gap: 7 }}>
       <RailButton name="打开侧栏" icon="panel-left" tone="secondary" click={toggleSide} />
+      <Brand size={21} />
       <Text style={{ fontSize: 18, fontWeight: 670, letterSpacing: -0.4, color: token("foreground"), flex: 1 }}>Peri</Text>
       <RailButton name="搜索聊天" icon="search" tone="secondary" click={() => show("search")} />
       <RailButton name="新建会话" icon="square-pen" tone="primary" click={shortcut} />

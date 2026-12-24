@@ -1,5 +1,7 @@
 import { Scroll, Text, View, computed, signal, type ViewRef, token } from "nsh";
 import { openThread } from "../../chat/navigation";
+import { ask } from "../../chat/turn";
+import { draftStatus } from "../../state/drafts";
 import { activeThread, allProjects, current, group, navigate } from "../../state/workspace";
 import { compact } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
@@ -13,6 +15,32 @@ import { sidebarRows, type Insertion, type SidebarRow } from "./sidebarOrder";
 const foldWidth = () => compact() ? 44 : 36;
 const threadInset = () => 3 + foldWidth();
 
+// Keep transient state out of the ordered rows and drag hit testing.
+// Text edits only change the badge when a draft appears or disappears.
+export function SidebarStatus(p: { draftKey: string; session?: string }) {
+  const pending = computed(() => draftStatus(p.draftKey));
+  const running = computed(() => {
+    if (!p.session || activeThread() !== p.session) return "";
+    const request = ask();
+    if (request?.type === "permission") return "待确认";
+    if (request?.type === "question") return "待回答";
+    return "生成中";
+  });
+  return (
+    <>
+      <If when={pending()}>
+        <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>{pending()}</Text>
+      </If>
+      <If when={running()}>
+        <Text accessibilityLabel={running()} style={{
+          fontSize: 12, fontWeight: 500, numberOfLines: 1,
+          color: running() === "生成中" ? token("link") : token("warning"),
+        }}>{running()}</Text>
+      </If>
+    </>
+  );
+}
+
 function Row(p: {
   item: SidebarRow;
   drag: ReturnType<typeof sidebarDrag>;
@@ -21,7 +49,6 @@ function Row(p: {
 }) {
   const project = () => p.item.kind === "project";
   const active = () => project() ? group() === p.item.id && !current() : current() === p.item.id;
-  const running = () => !project() && activeThread() === p.item.id;
   const menu = signal(false);
   const over = signal(false);
   const focus = signal(false);
@@ -56,7 +83,7 @@ function Row(p: {
           accessibilityLabel={(p.item.folded ? "展开 " : "折叠 ") + p.item.title}
           icon={target() ? "folder-input" : controls() ? (p.item.folded ? "chevron-right" : "chevron-down")
             : p.item.folded ? "folder" : "folder-open"}
-          iconSize={19} tone={selected() ? "default" : "secondary"}
+          iconSize={18} tone={selected() ? "default" : "secondary"}
           style={{ width: foldWidth(), height: p.item.height }}
           onPress={p.fold}
         />
@@ -68,7 +95,7 @@ function Row(p: {
         accessibilityState={{ selected: active() }}
         accessibilityHint="拖动排序，或按 Alt 加上下方向键移动"
         focusVisibleStyle={{ backgroundColor: token("border") }}
-        style={{ ...row, height: "100%", flex: 1, gap: 9, borderRadius: 6, cursor: dragging() ? "grabbing" : "grab" }}
+        style={{ ...row, height: "100%", flex: 1, gap: 7, borderRadius: 6, cursor: dragging() ? "grabbing" : "grab" }}
         onPress={open}
         onFocus={() => focus.set(true)}
         onBlur={() => focus.set(false)}
@@ -86,14 +113,13 @@ function Row(p: {
           <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: token("link") }} />
         </If>
         <Text style={{
-          color: selected() ? token("foreground") : token("secondary-foreground"), fontSize: 15,
-          fontWeight: selected() ? 540 : 400, flex: 1, numberOfLines: 1,
+          color: selected() || project() ? token("foreground") : token("secondary-foreground"),
+          fontSize: project() || compact() ? 15 : 14, fontWeight: project() ? 550 : selected() ? 530 : 400,
+          flex: 1, numberOfLines: 1,
         }}>
           {p.item.title}
         </Text>
-        <If when={running()}>
-          <View accessibilityLabel="生成中" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: token("primary") }} />
-        </If>
+        <SidebarStatus draftKey={(project() ? "p:" : "t:") + p.item.id} session={project() ? undefined : p.item.id} />
       </View>
       <View
         ref={(v) => { anchor = v; }}

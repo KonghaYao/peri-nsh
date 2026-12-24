@@ -21,8 +21,11 @@ import {
 } from "./workspace";
 import { tell } from "./shell";
 
+// A keystroke replaces the workspace snapshot but not its session links.
+const sessionLinks = computed(() => data().sessions);
+
 export const threads = computed(() => {
-  const links = data().sessions;
+  const links = sessionLinks();
   const states = histories();
   const dot = dotSession();
   const projects = new Set(allProjects().map((p) => p.id));
@@ -99,7 +102,7 @@ export const recents = computed(() =>
 // The recents list is chronological. A manual order applies only within its project.
 export const sidebarThreads = computed(() => {
   const grouped = new Map<string, Thread[]>();
-  const links = data().sessions;
+  const links = sessionLinks();
   for (const t of recents()) {
     const rows = grouped.get(t.project) ?? [];
     rows.push(t);

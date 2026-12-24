@@ -53,7 +53,8 @@ export const histories = () => historiesState();
 export const allProjects = computed(() => dataState().projects);
 export const group = computed(() => dataState().project);
 export const project = computed(() => allProjects().find((p) => p.id === group()));
-export const sources = computed(() => dataState().sources.filter((s) => s.project === group()));
+const allSources = computed(() => dataState().sources);
+export const sources = computed(() => allSources().filter((s) => s.project === group()));
 
 /** Whether a workspace has been loaded (tracked where it is read). */
 export const ready = () => readyState();

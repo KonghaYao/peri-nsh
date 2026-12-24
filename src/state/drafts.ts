@@ -2,6 +2,13 @@ import { computed } from "nsh";
 import { emptyDraft, type Draft } from "../domain";
 import { current, dotActive, data, histories, group, busy, change } from "./workspace";
 
+// Queued messages take precedence. A model preference alone is not a draft.
+export function draftStatus(key: string) {
+  if (data().queued?.[key]) return "待发";
+  const item = data().drafts[key];
+  return item && (item.text.trim() || item.sources.length) ? "草稿" : "";
+}
+
 const allSources = computed(() => data().sources);
 // The dot draft is keyed by name, not by session id, so no dot identity reaches
 // the local workspace snapshot.
