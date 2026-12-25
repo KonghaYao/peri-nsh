@@ -1,6 +1,6 @@
 import { computed } from "nsh";
 import { emptyDraft, type Draft } from "../domain";
-import { current, dotActive, data, histories, group, busy, change } from "./workspace";
+import { current, data, histories, group, busy, change, sources } from "./workspace";
 
 // Queued messages take precedence. A model preference alone is not a draft.
 export function draftStatus(key: string) {
@@ -9,10 +9,7 @@ export function draftStatus(key: string) {
   return item && (item.text.trim() || item.sources.length) ? "草稿" : "";
 }
 
-const allSources = computed(() => data().sources);
-// The dot draft is keyed by name, not by session id, so no dot identity reaches
-// the local workspace snapshot.
-export const draftKey = () => (dotActive() ? "dot" : current() ? "t:" + current() : "p:" + group());
+export const draftKey = () => (current() ? "t:" + current() : "p:" + group());
 export const draft = computed(() => data().drafts[draftKey()] ?? emptyDraft());
 export const queued = computed(() => data().queued?.[draftKey()]);
 // Text edits leave the references on the draft unchanged. Select them before
@@ -21,10 +18,9 @@ const fileIds = computed(() => draft().sources);
 export function attachedSources(files: string[]) {
   if (!files.length) return [];
   const ids = new Set(files);
-  return allSources().filter((s) => ids.has(s.id) && s.project === sourceGroup());
+  return sources().filter((s) => ids.has(s.id));
 }
 export const attached = computed(() => attachedSources(fileIds()));
-export const sourceGroup = () => (dotActive() ? "" : group());
 export const model = computed(() => current() ? histories()[current()]?.model || "" : draft().model || "");
 export function setModel(id: string) {
   if (current() || busy()) return;

@@ -21,7 +21,7 @@ async function waitContains(a: App, text: string) {
 
 async function openPanel(fixtures: Fixtures, options: OpenOptions = {}) {
   const a = await openWeb({ ...options, network: network(fixtures) });
-  await a.press("MCP 管理");
+  await a.press("MCP 插件");
   await a.waitFor("Peri 全局配置");
   return a;
 }
@@ -35,7 +35,7 @@ async function openSessionPanel(
   const a = await openWeb({ ...options, network: network(fixtures) });
   await a.press("打开 " + title);
   await a.waitFor(marker);
-  await a.press("MCP 管理");
+  await a.press("MCP 插件");
   await a.waitFor("Peri 全局配置");
   return a;
 }
@@ -120,6 +120,17 @@ async function openInstallConfirm(fixtures: Fixtures, options: OpenOptions = {})
   return a;
 }
 
+test("MCP 插件可从侧栏一级导航和窄屏顶栏直接打开", async () => {
+  const fixtures = routeMcp({}, { body: { writable: true, servers: [] } });
+  const desktop = await openWeb({ network: network(fixtures) });
+  expect(desktop.shows("id:sidebar >> text:MCP 插件")).toBe(true);
+  await desktop.press("id:sidebar >> label:MCP 插件");
+  await desktop.waitFor("Peri 全局配置");
+  const phone = await openPanel(fixtures, { width: 390, height: 844 });
+  expect(phone.shows("工作台侧栏")).toBe(false);
+  expect(sent(phone, "mcp")).toHaveLength(1);
+});
+
 test("无会话与活动会话打开面板都只读全局配置，不发 session 请求也不预取 Market", async () => {
   const fixtures = routeMcp({}, {
     body: {
@@ -137,15 +148,10 @@ test("无会话与活动会话打开面板都只读全局配置，不发 session
   expect(sent(a, "mcp/market/list")).toHaveLength(0);
   await a.keyboard.press("escape");
   expect(a.shows("Installed")).toBe(false);
-  await a.press("更多");
-  await a.press("text:MCP 管理");
-  await a.waitFor("Peri 全局配置");
-  await a.keyboard.press("escape");
   await a.type("消息", "/mcp");
   await a.submit("消息");
   await a.waitFor("Peri 全局配置");
-  await a.wait(200);
-  expect(savedWorkspace(a)?.drafts["p:super"].text).toBe("");
+  await a.waitUntil(() => savedWorkspace(a)?.drafts["p:super"]?.text === "");
   await a.keyboard.press("escape");
   expect(a.value("消息")).toBe("");
   await a.type("消息", "继续编辑");
@@ -1062,7 +1068,7 @@ test("重新打开弹窗不会收到旧 visit 写入的状态更新", async () =
   await a.press("确认安装");
   await a.waitFor("提交中");
   await a.keyboard.press("escape");
-  await a.press("MCP 管理");
+  await a.press("MCP 插件");
   await a.waitFor("Peri 全局配置");
   expect(a.shows("提交中")).toBe(false);
   await a.wait(650);
@@ -1130,10 +1136,10 @@ test("迟到全局读取、检查与 Market 搜索响应不会覆盖新访问结
     },
   );
   const a = await openWeb({ network: network(fixtures) });
-  await a.press("MCP 管理");
+  await a.press("MCP 插件");
   await a.waitFor("Peri 全局配置");
   await a.keyboard.press("escape");
-  await a.press("MCP 管理");
+  await a.press("MCP 插件");
   await a.waitFor("new-server");
   await a.wait(600);
   expect(a.shows("old-server")).toBe(false);
@@ -1142,7 +1148,7 @@ test("迟到全局读取、检查与 Market 搜索响应不会覆盖新访问结
   await a.press("检查更新 new-server");
   await a.keyboard.press("escape");
   await a.wait(600);
-  await a.press("MCP 管理");
+  await a.press("MCP 插件");
   await a.waitFor("new-server");
   expect(a.shows("已是最新版本 1.0.0")).toBe(false);
 
@@ -1192,7 +1198,7 @@ test("窄屏与触控尺寸、可访问标签抽查", async () => {
   );
   const a = await openWeb({ width: 390, height: 844, network: network(fixtures) });
   await a.press("打开侧栏");
-  await a.press("MCP 管理");
+  await a.press("id:sidebar >> label:MCP 插件");
   await a.waitFor("Peri 全局配置");
   await a.waitFor("docs");
   for (const name of ["Installed", "Market", "刷新已保存", "卸载 docs"]) {

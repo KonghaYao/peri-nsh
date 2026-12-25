@@ -91,9 +91,6 @@ function historyDetail(item: { sessionId: string; title: string; updated: number
 }
 export function History() {
   const sync = () => void guarded(() => refreshSessions());
-  // The history picker shows the same owned set as every other list; dot has
-  // its own sidebar entry and must not be linked to a project here.
-  const sessions = () => threads().filter((t) => !t.dot);
   return (
     <View>
       <ListItem
@@ -104,7 +101,7 @@ export function History() {
         onPress={sync}
       />
       <Separator />
-      <Each of={sessions()} key={(t) => t.sessionId}>
+      <Each of={threads()} key={(t) => t.sessionId}>
         {(t) => (
           <ListItem
             label={t().title?.trim() || "未命名会话"}
@@ -123,7 +120,7 @@ export function History() {
           onPress={() => void guarded(() => refreshSessions(true))}
         />
       </If>
-      <If when={!busy() && !sessions().length}>
+      <If when={!busy() && !threads().length}>
         <Empty icon="folder" title="没有可显示的会话" detail="从项目中新建聊天开始使用 Peri。" />
       </If>
     </View>

@@ -1,9 +1,9 @@
 import { Text, View, signal, token } from "nsh";
 import { uid, type Source } from "../../domain";
 import { addToDraft, close, panel, show, setSourceId, setTab, fail } from "../../state/shell";
-import { data, project } from "../../state/workspace";
-import { draft, sourceGroup } from "../../state/drafts";
-import { addFiles, collectSource, removeSource, saveSource, selected, toggleSource } from "../../workspace/sources";
+import { data, group, project, sources } from "../../state/workspace";
+import { draft } from "../../state/drafts";
+import { addFiles, removeSource, saveSource, selected, toggleSource } from "../../workspace/sources";
 import { browse, copy } from "../../client/system";
 import { Explain } from "../../ui/form";
 import { row } from "../../ui/controls";
@@ -32,8 +32,10 @@ export function Add() {
       />
       <ListItem label="添加链接" icon="globe" onPress={() => startNote(true, attach())} />
       <ListItem label="粘贴文字" icon="text-quote" onPress={() => startNote(false, attach())} />
-      <Separator />
-      <ListItem label="从资料空间选择" icon="files" onPress={() => show(attach() ? "files" : "collect")} />
+      <If when={attach()}>
+        <Separator />
+        <ListItem label="选择项目资料" icon="files" onPress={() => show("files")} />
+      </If>
       <Explain>
         {attach() ? "文件保存在本机，选中的内容会随消息一起发送。" : "添加到项目的资料不会自动附到消息中。"}
       </Explain>
@@ -50,7 +52,7 @@ export function Note() {
     saveSource(
       {
         id: old?.id || uid(),
-        project: old?.project ?? sourceGroup(),
+        project: old?.project ?? group(),
         kind: kind(),
         title: name() || (link ? content().trim() : ""),
         body: content().trim(),
@@ -82,76 +84,52 @@ export function Note() {
   );
 }
 export function Files() {
-  const all = panel() === "libraries";
   const pick = panel() === "files";
-  const collect = panel() === "collect";
-  const manage = panel() === "manage";
   const q = signal("");
   const items = () => {
-    const list = collect
-      ? data().sources.filter((s) => s.project !== sourceGroup())
-      : all
-        ? data().sources
-        : data().sources.filter((s) => s.project === sourceGroup());
     const query = q().trim().toLowerCase();
-    return list.filter((s) => s.title.toLowerCase().includes(query));
+    return sources().filter((s) => s.title.toLowerCase().includes(query));
   };
   return (
     <View>
-      <If when={collect}>
-        <Explain>
-          选择一份资料复制到「{project()?.title}」。原件保留，副本可单独编辑，不会附到当前消息中。
-        </Explain>
-      </If>
-      <If when={manage}>
+      <If when={!pick}>
         <Explain>仅管理「{project()?.title}」中的资料。添加资料不会自动附到消息中。</Explain>
       </If>
       <Field label="查找资料" placeholder="按名称搜索" value={q()} onChange={q.set} />
-      <If when={!collect}>
-        <View style={{ ...row, marginHorizontal: 3, gap: 5 }}>
-          <Button
-            label="上传"
-            icon="paperclip"
-            iconSize={16}
-            textSize={13}
-            onPress={() => void addFiles(pick).catch(fail)}
-          />
-          <Button
-            label="链接"
-            icon="globe"
-            iconSize={16}
-            textSize={13}
-            onPress={() => startNote(true, pick)}
-          />
-          <Button
-            label="文字"
-            icon="text-quote"
-            iconSize={16}
-            textSize={13}
-            onPress={() => startNote(false, pick)}
-          />
-        </View>
-        <If when={manage}>
-          <ListItem label="从资料空间选择" icon="files" onPress={() => show("collect")} />
-        </If>
-        <If when={all}>
-          <Explain>新资料将保存到「{location(sourceGroup())}」。</Explain>
-        </If>
-        <Explain>{limits}</Explain>
-      </If>
+      <View style={{ ...row, marginHorizontal: 3, gap: 5 }}>
+        <Button
+          label="上传"
+          icon="paperclip"
+          iconSize={16}
+          textSize={13}
+          onPress={() => void addFiles(pick).catch(fail)}
+        />
+        <Button
+          label="链接"
+          icon="globe"
+          iconSize={16}
+          textSize={13}
+          onPress={() => startNote(true, pick)}
+        />
+        <Button
+          label="文字"
+          icon="text-quote"
+          iconSize={16}
+          textSize={13}
+          onPress={() => startNote(false, pick)}
+        />
+      </View>
+      <Explain>{limits}</Explain>
       <Separator />
       <Each of={items()} key={(s) => s.id}>
         {(s) => (
           <ListItem
             label={s().title}
-            detail={
-              all || collect ? location(s().project) : s().body.slice(0, 90)
-            }
+            detail={s().body.slice(0, 90)}
             icon={s().kind === "link" ? "globe" : "file-text"}
             selected={pick && draft().sources.includes(s().id)}
             onPress={() => {
-              if (collect) collectSource(s());
-              else if (pick) toggleSource(s());
+              if (pick) toggleSource(s());
               else {
                 setSourceId(s().id);
                 show("source");
@@ -163,7 +141,7 @@ export function Files() {
       <If when={!items().length}>
         <Empty
           title="还没有匹配的资料"
-          detail={collect ? "这里会列出其他项目和未归组的资料。" : "可从本机上传，或新建一条笔记。"}
+          detail="可从本机上传，或新建一条笔记。"
           icon="files"
         />
       </If>
@@ -180,16 +158,16 @@ export function SourceView() {
   return (
     <View>
       <Text style={{ color: token("foreground"), fontSize: 18, fontWeight: 550, margin: 10 }}>{s.title}</Text>
-      <If when={s.project !== sourceGroup()}>
+      <If when={s.project !== group()}>
         <Explain>
-          这份资料来自「{location(s.project)}」，当前消息属于「{location(sourceGroup())}」。
+          这份资料来自「{location(s.project)}」，当前消息属于「{location(group())}」。
         </Explain>
       </If>
       <Text style={{ margin: 10, color: token("secondary-foreground"), fontSize: 14, lineHeight: 24, userSelect: "text" }}>
         {s.body.slice(0, 5000) + (s.body.length > 5000 ? "\n… 仅预览前 5000 字" : "")}
       </Text>
       <Separator />
-      <If when={s.project === sourceGroup()}>
+      <If when={s.project === group()}>
         <ListItem
           icon="paperclip"
           label={used() ? "从消息中取消引用" : "在当前消息中引用"}

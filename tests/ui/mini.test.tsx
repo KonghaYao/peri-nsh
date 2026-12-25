@@ -211,7 +211,7 @@ test("会话待发一次性续发原文和附件，保留运行中新输入", as
   await a.waitFor("停止生成");
   await a.type("消息", "带资料继续");
   await a.press("添加附件");
-  await a.press("从资料空间选择");
+  await a.press("选择项目资料");
   await a.press("Native Shell");
   await a.press("完成 · 已选 1 项");
   await a.press("加入队列");

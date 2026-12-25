@@ -97,7 +97,7 @@ export async function refreshSessions(more = false) {
     seen.add(t.sessionId);
   }
   batch(() => {
-    discover(items, result);
+    discover(items);
     setRemote(items);
     setCursor(result.nextCursor || "");
   });

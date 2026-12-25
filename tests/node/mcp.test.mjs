@@ -59,7 +59,6 @@ async function setupBridge(t, {
     port: 0,
     cwd: root,
     transport,
-    dotFile: join(root, 'dot.json'),
     workspaceFile: join(root, 'workspace.json'),
   })
   t.after(() => bridge.close())
@@ -478,7 +477,6 @@ test('injected PERI_SWARM_SETTINGS_JSON is read-only even with an env path confi
       PERI_SWARM_SETTINGS_JSON: settings,
       PERI_NSH_MCP_SETTINGS_PATH: join(root, 'should-not-be-used.json'),
     },
-    dotFile: join(root, 'dot.json'),
     workspaceFile: join(root, 'workspace.json'),
   })
   t.after(() => bridge.close())
@@ -521,7 +519,6 @@ test('startBridge mcpSettingsFile wiring constructs the local MCP service withou
     cwd: root,
     env: gateway.env,
     mcpSettingsFile: file,
-    dotFile: join(root, 'dot.json'),
     workspaceFile: join(root, 'workspace.json'),
   })
   t.after(() => bridge.close())
@@ -574,7 +571,6 @@ test('startBridge mcpService option is used as the server-side MCP service', asy
     cwd: root,
     env: gateway.env,
     mcpService: service,
-    dotFile: join(root, 'dot.json'),
     workspaceFile: join(root, 'workspace.json'),
   })
   t.after(() => bridge.close())

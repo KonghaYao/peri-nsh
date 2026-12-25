@@ -17,11 +17,9 @@ import {
   busy,
   activeThread,
   ready,
-  dotUnavailable,
   setBusy,
   setCursor,
   setRemote,
-  type DotMapping,
 } from "../state/workspace";
 import { tell, fail, visit } from "../state/shell";
 import { discover } from "../state/sessions";
@@ -136,7 +134,7 @@ export type McpCheckItem = {
   checkedAt?: string;
 };
 export type McpCheckResult = { observedAt: string; items: McpCheckItem[] };
-export type HistoryPage = DotMapping & { sessions: SessionInfo[]; nextCursor?: string };
+export type HistoryPage = { sessions: SessionInfo[]; nextCursor?: string };
 export async function launchDesktop() {
   if (!desktopAvailable() || !instance()) throw Error("本机服务未配置桌面应用");
   return api("desktop");
@@ -163,7 +161,7 @@ async function attach(newPort: string, secret: string, page: number) {
   const next = { port: newPort.trim(), pairing: secret.trim(), instance: "" };
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(next.pairing)) throw Error("请输入终端显示的配对码");
   const response = await post("info", {}, undefined, next);
-  const info = (await response.json()) as DotMapping & {
+  const info = (await response.json()) as {
     cwd: string;
     version: string;
     instanceId: string;
@@ -191,7 +189,7 @@ async function attach(newPort: string, secret: string, page: number) {
     setPort(next.port);
     setPairing(next.pairing);
     setInstance(next.instance);
-    discover(history.sessions, history.dotSessionId !== undefined || history.dotUnavailable ? history : info);
+    discover(history.sessions);
     setRemote(history.sessions);
     setCursor(history.nextCursor || "");
   });
@@ -202,7 +200,7 @@ export async function connect(newPort = port(), secret = pairing()) {
   await guarded(async () => {
     const page = visit();
     if (await attach(newPort, secret, page)) {
-      if (!dotUnavailable()) tell("已连接 Peri");
+      tell("已连接 Peri");
     } else throw Error("连接已取消，请重试");
   });
   if (!busy() && !ready() && pending()) setConnectError(pending());

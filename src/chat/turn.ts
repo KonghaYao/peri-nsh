@@ -8,11 +8,11 @@ import { uid, type Draft, type Message, type ToolEntry, type ToolTodo, type Usag
 import {
   activeThread,
   storageError,
+  sources as projectSources,
   busy,
   current,
   change,
   data,
-  dotSession,
   histories,
   navigate,
   project,
@@ -22,7 +22,7 @@ import {
   setBusy,
 } from "../state/workspace";
 import { drawer, tell, panel, fail, show, close, visit } from "../state/shell";
-import { attached, attachedSources, queued, draft, draftKey, edit, sourceGroup } from "../state/drafts";
+import { attached, attachedSources, queued, draft, draftKey, edit } from "../state/drafts";
 import {
   appendStreaming,
   livePlan,
@@ -183,7 +183,7 @@ export function recover(snapshot: Draft, overwrite = false) {
     show("restore");
     return;
   }
-  const sources = snapshot.sources.filter((id) => data().sources.some((s) => s.id === id && s.project === sourceGroup()));
+  const sources = snapshot.sources.filter((id) => projectSources().some((s) => s.id === id));
   edit({ ...snapshot, sources, unconfirmed: snapshot.unconfirmed });
   close();
   void flush();
@@ -334,9 +334,9 @@ function inputDigest(id: string, text: string) {
   return createHash("sha256").update(JSON.stringify([id, text])).digest("hex");
 }
 function restoreDraft(id: string, d: Draft) {
-  const key = dotSession() === id ? "dot" : "t:" + id;
+  const key = "t:" + id;
   if (data().drafts[key]) return;
-  const owner = key === "dot" ? "" : data().sessions[id]?.project;
+  const owner = data().sessions[id]?.project;
   const sources = d.sources.filter((file) => data().sources.some((s) => s.id === file && s.project === owner));
   change({ drafts: { ...data().drafts, [key]: { ...d, sources } } });
 }
@@ -431,11 +431,11 @@ export async function send() {
 async function dispatch(next?: Draft) {
   if (next && next !== queued()) return;
   if (activeThread() || busy() || panel() || drawer()) return tell("当前操作尚未结束");
-  const d = next ?? draft(), prev = thread(), key = draftKey(), group = project(), dot = key === "dot";
+  const d = next ?? draft(), prev = thread(), key = draftKey(), group = project();
   if (rejectRemovedTools(d.text)) return;
   const selectedFiles = () => next ? attachedSources(next.sources) : attached();
   const files = selectedFiles();
-  if ((!group && !dot) || (current() && !prev)) return tell("请先选择项目或会话");
+  if (!group || (current() && !prev)) return tell("请先选择项目或会话");
   if (!d.text.trim() && !files.length) return tell("请输入消息或添加文件");
   if (files.length !== d.sources.length) {
     if (next) return tell("待发附件已失效，请先取回并检查");
@@ -450,7 +450,7 @@ async function dispatch(next?: Draft) {
     && (!next || (queued() === next && lifecycle() === "active" && !drawer() && !storageError()));
   const unchanged = () => {
     const currentFiles = selectedFiles();
-    return (next ? next === queued() : d === draft()) && (dot || group === project()) &&
+    return (next ? next === queued() : d === draft()) && group === project() &&
       files.length === currentFiles.length && files.every((file, i) => file === currentFiles[i]);
   };
   preparation = request;
@@ -462,7 +462,7 @@ async function dispatch(next?: Draft) {
   }, 30000);
   let prepared;
   let turnId = d.unconfirmed?.turnId ?? uid();
-  const instructions = dot ? undefined : group?.instructions.trim();
+  const instructions = group.instructions.trim();
   let text = "";
   try {
     if (next && !(await prerequisite(flush(), request.signal))) return;
@@ -483,7 +483,7 @@ async function dispatch(next?: Draft) {
       }
     }
     if (!fitsInput(text)) return tell("消息和附件编码后超过 1 MiB，请精简后发送");
-    const projectId = !dot && group?.git?.url ? group.id : undefined;
+    const projectId = group.git?.url ? group.id : undefined;
     prepared = await ensureSession(
       prev ? { sessionId: prev.id, projectId } : { title: title || undefined, model: d.model || undefined, projectId },
       request.signal,
@@ -491,8 +491,7 @@ async function dispatch(next?: Draft) {
     );
     if (!valid()) return;
     if (!unchanged()) return tell("草稿已更改，请确认后重新发送");
-    if (!prev && (prepared.sessionId === dotSession() || data().sessions[prepared.sessionId]))
-      return tell("新会话标识已存在，请重新读取会话");
+    if (!prev && data().sessions[prepared.sessionId]) return tell("新会话标识已存在，请重新读取会话");
   } catch (e) {
     if (valid()) fail(e);
     return;
@@ -508,9 +507,7 @@ async function dispatch(next?: Draft) {
   };
   const drafts = { ...data().drafts };
   if (!next) delete drafts[key];
-  const sessions = dot
-    ? data().sessions
-    : { ...data().sessions, [id]: { ...data().sessions[id], project: group!.id } };
+  const sessions = { ...data().sessions, [id]: { ...data().sessions[id], project: group.id } };
   batch(() => {
     change({ sessions, drafts, ...(next ? { queued: withoutQueued(key) } : {}) });
     mergeHistory(id, {
@@ -522,7 +519,7 @@ async function dispatch(next?: Draft) {
       loading: false,
       error: "",
     });
-    if (!dot) navigate(group!.id, id);
+    navigate(group.id, id);
   });
   void flush();
   await run(id, turnId, { text, retry: { text: d.text, sources: d.sources } });

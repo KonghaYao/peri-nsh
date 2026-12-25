@@ -71,14 +71,13 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 
 | 路径 | 请求与结果 |
 | --- | --- |
-| `/api/info` | 返回 `cwd`、`version`、`instanceId`、`desktop`、`dotSessionId`、`backend: "mini"` 和 `miniMode`。后者为 `managed`（含复用）或 `external`。 |
-| `/api/list` | 可传 `cursor`，列出当前工作目录分区内的会话。每页重新核对并返回 `dotSessionId`。 |
+| `/api/info` | 返回 `cwd`、`version`、`instanceId`、`desktop`、`backend: "mini"` 和 `miniMode`。后者为 `managed`（含复用）或 `external`。 |
+| `/api/list` | 可传 `cursor`，列出当前工作目录分区内的会话。 |
 | `/api/prepare` | 新建可传 `title` 和 `model`，后者为至多 256 字节的提供方模型 ID。省略即用默认模型。重试新建时沿用 `Idempotency-Key` 请求头（13 位毫秒时间戳、连字符和小写 UUID）。恢复传 `sessionId`，不接受标题、模型或创建标识。两者均可传 `projectId`，格式与 `/api/git/clone` 一致，仅供 bridge 准备项目工作树，不转发给 Mini。返回 `{sessionId, model?}`，不返回 cwd。 |
 | `/api/load` | 只传 `sessionId` 读取最新一页及活动回合。用返回的 `older` 或 `newer` 作为下一次的 `cursor`，读取相邻完整回合。消息按时间正序返回，消息中的 `turnId` 标识所属回合，用于翻页时对齐实时消息。没有该方向的游标即到边界。 |
 | `/api/search` | 传 `sessionId`、`query` 和从零开始的 `index`。按消息统计，不区分大小写。返回目标页、命中总数 `total`、实际序号 `index`、页内行号 `focus`。无结果时消息为空且 `focus = -1`。若仅工具预览外有匹配，会附上最多 180 个字符的 `excerpt`。 |
 | `/api/contains` | 传 `sessionId` 和 `query`，返回 `sessionId` 和布尔值 `matched`，用于跨会话查找。 |
 | `/api/export` | 传 `sessionId`，按需返回完整的消息投影，保留工具预览的长度上限。 |
-| `/api/dot` | 获取当前分区的 dot 会话。首次打开时创建，已有会话失效时重新创建并标记 `recovered`。 |
 | `/api/workspace` | 读取当前规范化工作目录对应的工作区快照。存在时返回 `{revision, workspace}`；无记录时返回 `{revision: "", workspace: null}`。 |
 | `/api/workspace/save` | 传 `baseRevision` 和完整 `workspace`，返回新的 `{revision}`。`baseRevision` 不匹配时返回 HTTP 409 和 `code: "workspace_conflict"`，不覆盖他人写入。字段按 `shared/workspace.mjs` 校验并只保留白名单字段：workspace 序列化总上限 8 MiB、资料（sources）单独上限 3 MiB；请求体上限为 8 MiB + 64 KiB，足以容纳任何通过共享校验的 workspace 及外层字段。 |
 | `/api/git/github` | `{}`。探测本机 `gh` 并运行固定参数 `gh repo list --limit 50 --json nameWithOwner,description,isPrivate,url`。返回 `{status:"ready",repos:[{nameWithOwner,description,isPrivate,url}]}`，或 HTTP 200 的 `{status:"unavailable",reason,message}`；`reason` 为 `gh_missing`、`gh_not_logged_in`、`gh_failed`、`gh_timeout`、`gh_output_limit` 或 `gh_bad_response`。不返回 stderr、账号或令牌。 |
@@ -113,10 +112,6 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 
 工作区快照按规范化工作目录保存在 `$XDG_CONFIG_HOME/peri-nsh/workspaces/<sha256(cwd)>.json`（默认 `~/.config/peri-nsh/workspaces/`），不写入 `--cwd` 项目目录。目录权限 0700（已存在目录也会在写入时收紧为 0700）、文件和临时文件 0600，先以独占方式写入临时文件再 rename 原子替换，失败时清理临时文件。保存的读-改-写由跨进程目录锁串行化，并核对 `baseRevision` 生成新 `revision`；冲突返回 409 `workspace_conflict`。损坏或结构无效的文件返回 500 `workspace_unreadable` 并附带原字节 `raw` 供客户端备份，服务端不会覆盖原文件。服务端已有记录时以后端为准，不读取旧数据覆盖。桌面端同样通过 bridge API 读写工作区；旧桌面 `process.dataDir/workspaces/` 快照与旧 Web `localStorage` 仅在服务端无记录时由客户端一次性导入（桌面快照优先于过期的 Storage/localStorage），成功后旧桌面快照归档为 `.migrated` 备份且不再重复导入、旧 Storage/localStorage 键移除；导入或保存失败时保留旧数据并提供导出恢复入口。
 
-dot 标识按规范化工作目录保存在 `$XDG_CONFIG_HOME/peri-nsh/workspaces.json`，默认 `~/.config/peri-nsh/workspaces.json`，权限为 0600。同一目录的首次创建由跨进程锁串行化，其他目录只在提交配置时共用写入锁。锁由进程号和随机标识共同标记，确认原进程退出后只移除该标记。创建前在配置目录暂存本次创建标识，写入失败或进程中断后重试仍使用同一 Mini 会话。
-
-配置损坏时保留原文件。映射不可读或新标识尚未提交时，`/api/info` 和 `/api/list` 返回 `dotUnavailable: true`。工作台保留已归属的会话，暂停自动导入。打开 dot 可查看错误或重试创建，修复后刷新会话列表即可恢复导入。
-
 ## Git 克隆与 GitHub 仓库列表
 
 Git 绑定是项目记录中的可选字段 `projects[].git = {url}`，由 `shared/git-url.mjs` 在前后端共享校验：只接受 `https://host/owner/repo[.git]`、`ssh://git@host/...` 和 `git@host:owner/repo[.git]`；拒绝 `file://`、`ext::`、带用户名/密码的地址、查询参数/片段、空白/控制字符、以 `-` 开头和超过 2048 字符的地址。校验通过后按小写主机名、去尾部斜杠规范化；凭据从不保存或回显。旧项目没有 `git` 字段仍保持合法，workspace 版本不变。
@@ -132,7 +127,7 @@ Git 绑定是项目记录中的可选字段 `projects[].git = {url}`，由 `shar
 
 ### 项目会话工作树
 
-- 仅托管 Mini（含复用）支持。在 `/api/prepare` 中，bridge 按 `projectId` 查当前工作区快照的 `git.url`，与中心克隆的 `ready` 状态和仓库 origin 核对。不为 dot 准备工作树；外接 Mini、无法确认 dot 映射或工作目录、项目无绑定、克隆未就绪、中心仓库尚无 HEAD 提交或地址不匹配时，继续原 prepare 流程。消息不附带本机仓库路径。
+- 仅托管 Mini（含复用）支持。在 `/api/prepare` 中，bridge 按 `projectId` 查当前工作区快照的 `git.url`，与中心克隆的 `ready` 状态和仓库 origin 核对。外接 Mini、无法确认工作目录、项目无绑定、克隆未就绪、中心仓库尚无 HEAD 提交或地址不匹配时，继续原 prepare 流程。消息不附带本机仓库路径。
 - 目标固定为托管实例的 `$PERI_MINI_DATA/workspace/<logicalId>`。新会话先准备工作树再向 Mini 发起创建，仍使用 `environment: {type:"none"}` 且不传 cwd，Mini 可在初始化时加载仓库的配置、`CLAUDE.md` 和技能。已有会话先向 Mini 读取并核对 cwd；首次补齐空目录不会刷新已冻结的上下文。两种情况都不会改变会话工作目录路径。
 - 同一目标用目录外的跨进程锁串行化。Bridge 在中心克隆中执行 `git worktree add --detach -- <target>`；只使用空目录、不存在的新会话目录，或复用同一个中心仓库已注册的工作树。拒绝符号链接、越界、与受保护目录（`--cwd`、中心仓库根目录、中心克隆）重叠或已被其他内容占用的目录；`workspaceRoot` 自身不得是 Git 仓库或裸仓库，但允许位于外层 Git 仓库内（例如本地 dev 的 `.peri/dev/mini-data/workspace` 布局）。中心仓库尚无提交时跳过工作树准备，不创建或改动会话目录。不覆盖现有文件，不切换工作树，不改中心克隆的已跟踪文件。路径不安全返回 `git_target_unsafe`，目录冲突返回 `worktree_conflict`；工作树失败时不发送消息，草稿保留。
 - 工作树操作使用同一受限子进程运行器，禁用检出 hooks、交互提示和 Git 网络协议，使用受限环境、输出上限和每条命令 20 秒超时。不会自动拉取子模块。错误不返回原始 Git 输出。锁只协调 bridge 请求，不提供同用户进程隔离；中断后若已有残留文件，不自动清理。工作树路径只由 Git 记录，不写入克隆状态、工作区快照或客户端 prepare 响应。
@@ -162,7 +157,7 @@ Git 绑定是项目记录中的可选字段 `projects[].git = {url}`，由 `shar
 
 ## MCP 管理契约与安全边界
 
-MCP 管理由 **nsh 的 Node 后端直接完成**：读取/写入 Peri 全局 settings 中的 MCP 配置，并直接访问本机配置声明的 Registry。Mini 只继续负责聊天与历史，不再参与 MCP 配置、Market 或运行状态；旧 Mini 没有 `/v1/peri/mcp` 路由也不会影响 nsh 的 Installed、Market、Check、Install、Update、Uninstall。nsh 仍保留 `/api/mcp/doctor` 只读诊断后端 API，但 MCP 管理面板不提供 Doctor 页签或面板。nsh 不调用 `peri` CLI、不执行 `npx`/MCP 服务/shell 命令，也不主动探测已安装的 MCP endpoint。
+MCP 管理由 **nsh 的 Node 后端直接完成**：读取/写入 Peri 全局 settings 中的 MCP 配置，并直接访问本机配置声明的 Registry。Mini 只继续负责聊天与历史，不再参与 MCP 配置、Market 或运行状态；旧 Mini 没有 `/v1/peri/mcp` 路由也不会影响 nsh 的 Installed、Market、Check、Install、Update、Uninstall。nsh 仍保留 `/api/mcp/doctor` 只读诊断后端 API，但 MCP 插件面板不提供 Doctor 页签或面板。nsh 不调用 `peri` CLI、不执行 `npx`/MCP 服务/shell 命令，也不主动探测已安装的 MCP endpoint。
 
 ### 配置来源与布局
 
@@ -217,7 +212,7 @@ MCP 路由不占用聊天前台回合槽位，也不与前台回合互斥。只�
 - `/api/mcp/uninstall`：提交 `{localName, entryTag, sessionId?}`，只删除受管条目并保留空映射；已不存在返回 `unchanged/already_absent`；手工/内置项 `422 mcp_not_registry_managed`；指纹不符 `409 mcp_config_conflict`。
 - `/api/mcp/update`：提交 `{localName, version, planTag, sessionId?}`；只接受当前审核过的更新计划，保留本地策略与未知字段；同版本同指纹返回 `unchanged/already_up_to_date`；条目被其他窗口修改返回 `409 mcp_config_conflict`，安装方式改变 `409 mcp_install_method_changed`，计划过期/重启 `409 mcp_plan_changed`。
 - 写回执固定为 `{config: "committed"|"unchanged", outcome, name, appliesTo: "new_host_assemblies", runtime: {status: "skipped", reason: "当前版本不提供会话热应用；配置会在新的宿主装配时生效。"} }`，可按操作附带 `fromVersion`/`toVersion`；绝不返回 `applied`/`result`，也不声称当前会话已连接或已移除。
-- `/api/mcp/doctor`：只读静态诊断 `{localName?, deep?}`；`deep=true` 必须带 `localName`。该接口仅作为后端 API 保留，MCP 管理面板不提供 Doctor 入口或面板。不发网络请求、不探测 MCP endpoint。根节点说明全局配置可读；每项检查名称、安装形状、受管元数据一致性、来源存在/启用、npm 参数或 HTTP URL 安全规则；禁用项 `skip`，手工项 `warn`，受管问题 `fail`，本地 `env`/`headers` 只提示“存在本地认证配置，未验证”（不含键值），连通性节点为 `unknown` 而非 `pass`。`deep=true` 仍返回 200，并增加 `mode:"deep"`、`status:"unknown"`、`blocking:false` 节点说明当前后端无法执行宿主深度诊断；节点总数/深度在进入白名单投影前限制在 256/8。
+- `/api/mcp/doctor`：只读静态诊断 `{localName?, deep?}`；`deep=true` 必须带 `localName`。该接口仅作为后端 API 保留，MCP 插件面板不提供 Doctor 入口或面板。不发网络请求、不探测 MCP endpoint。根节点说明全局配置可读；每项检查名称、安装形状、受管元数据一致性、来源存在/启用、npm 参数或 HTTP URL 安全规则；禁用项 `skip`，手工项 `warn`，受管问题 `fail`，本地 `env`/`headers` 只提示“存在本地认证配置，未验证”（不含键值），连通性节点为 `unknown` 而非 `pass`。`deep=true` 仍返回 200，并增加 `mode:"deep"`、`status:"unknown"`、`blocking:false` 节点说明当前后端无法执行宿主深度诊断；节点总数/深度在进入白名单投影前限制在 256/8。
 - 名称校验：`localName` 与 Peri 配置权威一致——非空、ASCII 字母数字/下划线/连字符、最多 4096 字符，拒绝不区分 ASCII 大小写的 Peri 保留名（`peri`、`workspace`、`web`、`artifact`、`cron`、`monitor`、`workflow`、`kanban`）。前后端共用 `shared/mcp-limits.mjs` 的字段上限，列表/标签/游标不会被 UI 预先截断。
 
 错误响应仅暴露白名单 `{error, code?, retryAfter?}`：`400 invalid_input`；`403 mcp_config_read_only`/`mcp_session_unsupported`；`404 unknown_agent`/`mcp_server_not_found`/`mcp_market_not_found`；`409 mcp_name_conflict`/`mcp_config_conflict`/`mcp_plan_changed`/`mcp_write_busy`/`mcp_install_method_changed`；`422 mcp_not_installable`/`mcp_not_registry_managed`；`429 mcp_market_rate_limited`；`502 mcp_market_unavailable`/`mcp_market_bad_response`/`mcp_catalog_unavailable`；`503 mcp_config_unavailable`/`mcp_market_disabled`/`mcp_doctor_unavailable`；`504 mcp_market_timeout`/`mcp_catalog_timeout`/`mcp_doctor_timeout`/`mcp_write_outcome_unknown`。`mcp_mini_*` 错误码只为旧兼容保留，新 MCP 路径不再产生。所有响应仍经 `bridge/managed/mcp.mjs` 的 `projectInstalled`/`projectMarketList`/`projectMarketDetail`/`projectCheck`/`projectReceipt`/`projectDoctor` 白名单投影，丢弃未知字段、清理控制字符并限制树深度与节点数。
@@ -228,7 +223,7 @@ MCP 路由不占用聊天前台回合槽位，也不与前台回合互斥。只�
 
 ## 代码入口
 
-- [server.mjs](server.mjs) 组装服务和命令行入口。[mini.mjs](mini.mjs) 管理 Mini 进程与连接，[dot.mjs](dot.mjs) 维护工作目录到助手会话的映射。
+- [server.mjs](server.mjs) 组装服务和命令行入口。[mini.mjs](mini.mjs) 管理 Mini 进程与连接。
 - [http/](http/) 负责请求校验、静态文件与前台回合的独占和释放。
 - [managed/transport.mjs](managed/transport.mjs) 组合 Managed Agents 客户端、会话操作、历史分页和事件流，并把 MCP 调用委托给本地 [mcp/service.mjs](mcp/service.mjs)。[projection.mjs](managed/projection.mjs) 把上游数据转换为工作台消息，[mcp.mjs](managed/mcp.mjs) 负责 MCP 白名单投影与错误码表；[mcp/](mcp/) 包含 settings 读写、Registry 客户端、纯转换、短标签/游标、静态 Doctor 和组合服务。
 - [errors.mjs](errors.mjs) 统一错误类型、脱敏和对外错误码。输入大小限制与界面共用 [input-size.mjs](../shared/input-size.mjs)。

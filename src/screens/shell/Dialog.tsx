@@ -32,7 +32,6 @@ function Help() {
 }
 const sheets = {
   manage: ["管理项目来源", Files],
-  collect: ["从资料空间添加", Files],
   storage: ["本地数据", LocalData],
   restore: ["恢复输入", Restore],
   profile: ["个人设置", Profile],
@@ -44,7 +43,7 @@ const sheets = {
   more: ["更多", More],
   share: ["分享", Share],
   files: ["选择文件和来源", Files],
-  mcp: ["MCP 管理", Mcp],
+  mcp: ["MCP 插件", Mcp],
   add: ["添加", Add],
   model: ["会话模型", Models],
   options: ["项目选项", ProjectMenu],
@@ -54,7 +53,6 @@ const sheets = {
   thread: ["聊天选项", ThreadPanel],
   help: ["快捷键与帮助", Help],
   delete: ["移除项目", Delete],
-  libraries: ["资料空间", Files],
   history: ["Peri 会话", History],
   permission: ["Peri 请求你的授权", Approval],
 } as const;

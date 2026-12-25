@@ -71,7 +71,7 @@ export function Models() {
   };
   return (
     <View>
-      <Explain>仅用于即将创建的会话。留空使用 Mini 默认模型。可用的模型由服务端配置决定。</Explain>
+      <Explain>仅用于即将创建的会话。填写模型服务支持的完整 ID，留空使用 Mini 默认模型。</Explain>
       <Field label="模型 ID" value={value()} onChange={value.set} placeholder="Mini 默认模型" onSubmit={done} />
       <Button variant="primary" label="应用于新会话" onPress={done} disabled={busy() || !!current()} style={{ marginHorizontal: 8, marginTop: 10 }} />
     </View>

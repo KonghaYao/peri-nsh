@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
 import test from 'node:test'
 import { startBridge } from '../../bridge/server.mjs'
 import { createTransport } from '../../bridge/managed/transport.mjs'
@@ -17,9 +16,7 @@ async function bridge(t, gateway) {
       get: () => async () => { throw new Error('MCP service is not used in delivery tests') },
     }),
   })
-  const server = await startBridge({
-    port: 0, transport, dotFile: join(process.cwd(), randomUUID() + '.json'),
-  })
+  const server = await startBridge({ port: 0, transport })
   t.after(() => server.close())
   const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + server.pairingCode }
   const post = (method, body, signal, extra) => fetch(server.origin + '/api/' + method, {

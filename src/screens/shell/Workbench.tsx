@@ -37,7 +37,7 @@ export function Workbench() {
   return (
     <View style={{ flex: 1, backgroundColor: token("background") }}>
       <If when={ready()}>
-        <View style={{ flex: 1, ...row }}>
+        <View accessibilityElementsHidden={compact() && drawer()} style={{ flex: 1, ...row }}>
           <If when={!compact() && !collapsed()}>
             <Sidebar />
           </If>

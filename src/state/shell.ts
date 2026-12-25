@@ -3,7 +3,6 @@ import { signal, windowSize } from "nsh";
 export type Sheet =
   | ""
   | "manage"
-  | "collect"
   | "profile"
   | "connect"
   | "search"
@@ -23,7 +22,6 @@ export type Sheet =
   | "thread"
   | "help"
   | "delete"
-  | "libraries"
   | "history"
   | "restore"
   | "storage";

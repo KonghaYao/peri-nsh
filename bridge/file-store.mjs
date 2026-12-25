@@ -53,7 +53,7 @@ async function occupied(lock, label) {
   return true
 }
 
-export async function withDirectoryLock(file, lock, wait, task, { label = 'dot', onError = (e) => e } = {}) {
+export async function withDirectoryLock(file, lock, wait, task, { label, onError = (e) => e }) {
   const owner = process.pid + '-' + randomBytes(16).toString('hex')
   const staging = lock + '.' + owner
   const deadline = performance.now() + wait

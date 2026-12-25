@@ -2,8 +2,6 @@ import { Text, View, computed, keymap, signal, windowSize, token } from "nsh";
 import {
   allProjects,
   data,
-  dotActive,
-  dotSession,
   group,
   navigate,
   ready,
@@ -13,7 +11,6 @@ import {
 import { compact, show } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
 import { miniMode } from "../../state/connection";
-import { openDot } from "../../chat/dot";
 import {
   Brand,
   centered,
@@ -21,7 +18,7 @@ import {
   row,
 } from "../../ui/controls";
 import { Button, Icon, IconButton, type Glyph, type IconTone } from "../../ui/index";
-import { SidebarStatus, SidebarTree } from "./SidebarTree";
+import { SidebarTree } from "./SidebarTree";
 import { SidebarResize } from "./SidebarResize";
 import { railWidth } from "./sidebarOrder";
 
@@ -33,26 +30,21 @@ export function shortcut() {
   else newProject();
 }
 
-function Link(p: { icon: Glyph; title: string; label: string; click: () => void; selected?: boolean; assistant?: boolean }) {
+function Link(p: { icon: Glyph; title: string; label: string; click: () => void }) {
   return (
     <View
       role="button"
       accessibilityLabel={p.label}
-      accessibilityState={{ selected: p.selected }}
       onPress={p.click}
       class={hover}
       style={{
         ...row, height: compact() ? 44 : 40, gap: 10, borderRadius: 9, paddingHorizontal: 11,
-        backgroundColor: p.selected ? token("accent") : undefined,
       }}
     >
       <Icon name={p.icon} size={18} tone="secondary" />
-      <Text style={{ color: token("foreground"), fontSize: 15, fontWeight: p.selected ? 580 : 470, flex: 1 }}>
+      <Text style={{ color: token("foreground"), fontSize: 15, fontWeight: 470, flex: 1 }}>
         {p.title}
       </Text>
-      <If when={p.assistant}>
-        <SidebarStatus draftKey="dot" session={dotSession()} />
-      </If>
     </View>
   );
 }
@@ -130,13 +122,11 @@ export function Sidebar() {
       <View style={{ paddingHorizontal: 8 }}>
         <SearchLink />
         <Link title="新聊天" label="新建会话" icon="square-pen" click={shortcut} />
-        <Link title="dot 助手" label="dot" icon="dot" assistant selected={dotActive()} click={() => void openDot()} />
+        <Link title="MCP 插件" label="MCP 插件" icon="plug" click={() => show("mcp")} />
       </View>
       <View style={{ height: 1, backgroundColor: token("border"), marginTop: 6, marginHorizontal: 12 }} />
       <View style={{ ...row, paddingLeft: 19, paddingRight: 10, height: 44, marginTop: 6 }}>
         <Text role="header" style={{ flex: 1, fontSize: 13, fontWeight: 550, color: token("muted-foreground") }}>项目</Text>
-        <RailButton name="MCP 管理" icon="plug" size={17} click={() => show("mcp")} />
-        <RailButton name="资料空间" icon="library" size={17} click={() => show("libraries")} />
         <RailButton name="新建项目" icon="folder-plus" size={18} click={newProject} />
       </View>
       <SidebarTree />
@@ -154,6 +144,7 @@ export function Topbar() {
       <RailButton name="打开侧栏" icon="panel-left" tone="secondary" click={toggleSide} />
       <Brand size={21} />
       <Text style={{ fontSize: 18, fontWeight: 670, letterSpacing: -0.4, color: token("foreground"), flex: 1 }}>Peri</Text>
+      <RailButton name="MCP 插件" icon="plug" size={18} tone="secondary" click={() => show("mcp")} />
       <RailButton name="搜索聊天" icon="search" tone="secondary" click={() => show("search")} />
       <RailButton name="新建会话" icon="square-pen" tone="primary" click={shortcut} />
     </View>

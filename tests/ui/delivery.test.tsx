@@ -33,7 +33,7 @@ test("离线失败草稿重开后保留同一请求，不另存附件正文", as
   const a = await openWeb({ network: network({ [key + "send"]: { body: lost } }, server) });
   await a.type("消息", "原始问题");
   await a.press("添加附件");
-  await a.press("从资料空间选择");
+  await a.press("选择项目资料");
   await a.press("Native Shell");
   await a.press("完成 · 已选 1 项");
   await a.press("发送");
@@ -154,18 +154,4 @@ test("停止请求被拒绝时仍接收正常结束帧", async () => {
   expect(a.shows("正常结束")).toBe(true);
   expect(a.shows("恢复输入")).toBe(false);
   expect(sent(a, "cancel")).toHaveLength(1);
-});
-
-test("dot 正在打开时不会向上一会话发起准备请求", async () => {
-  const a = await openWeb({ network: network({
-    [key + "dot"]: { delay: 2400, body: { sessionId: "dot-first" } },
-  }) });
-  await a.type("消息", "原始草稿");
-  await a.press("dot");
-  await a.waitUntil(() => sent(a, "dot").length === 1);
-  await a.keyboard.press("mod+enter");
-  await a.wait(2600);
-  expect(sent(a, "prepare")).toHaveLength(0);
-  expect(sent(a, "send")).toHaveLength(0);
-  expect(payload(a, "load").sessionId).toBe("dot-first");
 });

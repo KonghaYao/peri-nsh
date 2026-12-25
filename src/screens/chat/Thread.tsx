@@ -1,11 +1,9 @@
-import { List, Scroll, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
+import { List, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
 import { historyWindow } from "./historyWindow";
-import { activeThread, current, dotActive, navigate, project, setCurrent } from "../../state/workspace";
+import { activeThread, current, navigate, project } from "../../state/workspace";
 import { drawer, panel, phone, show } from "../../state/shell";
-import { draft, edit } from "../../state/drafts";
 import { thread } from "../../state/sessions";
 import { ask, recover, loadHistory } from "../../chat/turn";
-import { dotTemplates } from "../../chat/dot";
 import { maxWidth, row, shadows } from "../../ui/controls";
 import { Button, Icon, IconButton, Input } from "../../ui/index";
 import { focusDraft } from "./Composer";
@@ -72,13 +70,8 @@ function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnTy
           selected={searching()} onPress={() => searching() ? dismiss() : find()} />
         <IconButton accessibilityLabel="分享聊天" icon="upload" iconSize={19} tone="default" tooltip="分享聊天"
           onPress={() => show("share")} />
-        <If when={!dotActive()}>
-          <IconButton accessibilityLabel="聊天选项" icon="ellipsis" iconSize={21} tone="default" tooltip="聊天选项"
-            onPress={() => show("thread")} />
-        </If>
-        <If when={dotActive() && !project()}>
-          <IconButton accessibilityLabel="关闭 dot" icon="x" onPress={() => setCurrent("")} />
-        </If>
+        <IconButton accessibilityLabel="聊天选项" icon="ellipsis" iconSize={21} tone="default" tooltip="聊天选项"
+          onPress={() => show("thread")} />
       </View>
       <If when={searching()}>
         <View style={{ ...row, ...maxWidth, paddingLeft: 12, gap: 5, borderColor: token("border"), borderWidth: 1, borderRadius: 11, height: 42 }}>
@@ -175,31 +168,10 @@ export function ChatWorkspace() {
           style={{ display: current() ? "flex" : "none", flexDirection: "column", flex: 1, paddingHorizontal: phone() ? 12 : 22 }}>
           <Conversation view={view} run={run} />
           <If when={run.visible() && !run.docked()}><ExecutionPanel panel={run} /></If>
-          <If when={dotActive()}><DotTemplates /></If>
         </View>
         <Project />
       </View>
       <If when={run.visible() && run.docked()}><ExecutionPanel panel={run} /></If>
-    </View>
-  );
-}
-
-function DotTemplates() {
-  return (
-    <View style={{ ...maxWidth, paddingTop: 8 }}>
-      <View style={{ ...row, gap: 6, paddingBottom: 8 }}>
-        <Text style={{ fontSize: 12, color: token("muted-foreground") }}>dot 模板</Text>
-        <Scroll horizontal scrollbar={false} style={{ flex: 1 }} contentStyle={{ ...row, gap: 6 }}>
-          <Each of={dotTemplates} key={(t) => t}>
-            {(t) => (
-              <Button variant="chip" label={t()} onPress={() => {
-                edit({ text: [draft().text, t()].filter(Boolean).join("\n") });
-                focusDraft();
-              }} />
-            )}
-          </Each>
-        </Scroll>
-      </View>
     </View>
   );
 }

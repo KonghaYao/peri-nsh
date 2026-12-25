@@ -887,35 +887,6 @@ test("切换项目后 prepare 传当前项目标识", async () => {
   expect(payload(a, "send").text).toBe("数学问题");
 });
 
-test("dot 会话的 prepare 不传 projectId", async () => {
-  const states: Record<string, CloneState> = { super: readyClone("/tmp/repos/super/demo") };
-  const dotId = "dot-git";
-  const a = await openWeb({
-    network: network({
-      ...statusFixture(states),
-      [route + "dot"]: { body: { sessionId: dotId, recovered: false } },
-      [route + "load"]: {
-        body: { sessionId: dotId, status: "idle", messages: [{ role: "user", text: "dot 历史" }] },
-      },
-      [route + "prepare"]: { body: { model: "alpha", sessionId: dotId } },
-      [route + "send"]: {
-        body: frame({ type: "session", sessionId: dotId }) +
-          frame({ type: "done", sessionId: dotId, stopReason: "end_turn", text: "dot 完成" }),
-      },
-    }, workspaceServer(workspaceWithGit())),
-  });
-  await a.waitUntil(() => sent(a, "git/status").length === 1);
-  await a.wait(100);
-  expect(a.shows("已克隆")).toBe(false);
-  await a.press("dot");
-  await a.waitFor("dot 历史");
-  await a.type("消息", "dot 消息");
-  await a.press("发送");
-  await a.waitFor("dot 完成");
-  expect(payload(a, "prepare")).toEqual({ sessionId: dotId });
-  expect(payload(a, "send").text).toBe("dot 消息");
-});
-
 test("克隆状态查询失败不影响发送或 prepare 中的项目标识", async () => {
   const a = await openWeb({
     network: network({

@@ -17,7 +17,7 @@ const threadInset = () => 3 + foldWidth();
 
 // Keep transient state out of the ordered rows and drag hit testing.
 // Text edits only change the badge when a draft appears or disappears.
-export function SidebarStatus(p: { draftKey: string; session?: string }) {
+function SidebarStatus(p: { draftKey: string; session?: string }) {
   const pending = computed(() => draftStatus(p.draftKey));
   const running = computed(() => {
     if (!p.session || activeThread() !== p.session) return "";

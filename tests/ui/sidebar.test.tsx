@@ -146,7 +146,7 @@ test("侧栏最窄时仍能折叠项目、打开会话并从同一项目新建�
   await a.press("展开 研发");
   await a.press("label:需求记录");
   await a.waitFor("分享聊天");
-  for (const name of ["更多", "搜索会话", "收起侧栏", "MCP 管理", "资料空间", "新建项目", "连接设置", "个人设置"]) {
+  for (const name of ["更多", "搜索会话", "收起侧栏", "MCP 插件", "新建项目", "连接设置", "个人设置"]) {
     const item = bounds(a, name);
     expect(item.clipped).toBe(false);
     expect(item.x + item.width <= rail.x + rail.width).toBe(true);

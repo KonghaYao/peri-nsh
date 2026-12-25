@@ -110,7 +110,7 @@ test("保存来源发生版本冲突时保留内容且不提示已保存", async
   server.revision = "rev-other";
   await a.press("保存来源");
   await a.waitUntil(() => a.texts().join(" ").includes("尚未保存"));
-  expect(a.shows("已保存到资料空间")).toBe(false);
+  expect(a.shows("已保存来源")).toBe(false);
   expect(a.shows("保留本地资料")).toBe(true);
   expect(JSON.stringify(server.workspace)).not.toContain("保留本地资料");
 });
@@ -123,7 +123,7 @@ test("来源增加、引用和移除", async () => {
   await a.type("名称", "需求记录");
   await a.type("正文", "第三条要求");
   await a.press("保存来源");
-  await a.waitFor("已保存到资料空间");
+  await a.waitFor("已保存来源");
   await a.press("需求记录");
   await a.press("在当前消息中引用");
   expect(a.shows("打开 Peri登录对接问题")).toBe(true);
@@ -530,8 +530,8 @@ test("Web 未配置桌面程序时没有无效的跨端入口", async () => {
       ["POST " + endpoint + "info"]: { body: { ...info, desktop: false }, headers: webHeaders },
     }),
   });
+  expect(a.shows("MCP 插件")).toBe(true);
   await a.press("更多");
-  expect(a.shows("MCP 管理")).toBe(true);
   expect(a.shows("打开桌面应用")).toBe(false);
   expect(a.shows("打开网页版")).toBe(false);
   expect(sent(a, "desktop")).toHaveLength(0);

@@ -86,7 +86,6 @@ async function startApi(t, { workspaceFile } = {}) {
   const bridge = await startBridge({
     port: 0,
     cwd: canonical,
-    dotFile: join(root, 'workspaces.json'),
     workspaceFile: file,
     transport: { async close() {} },
   })

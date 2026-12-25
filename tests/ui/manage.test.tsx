@@ -38,7 +38,7 @@ test("管理项目来源只保存资料，文件入口才选择附件", async ()
   expect(a.shows("编辑来源")).toBe(true);
   await a.press("关闭");
   await a.press("添加附件");
-  await a.press("从资料空间选择");
+  await a.press("选择项目资料");
   await a.press("评审记录");
   await a.press("完成 · 已选 1 项");
   expect((await saved(a)).drafts["p:super"].sources).toEqual([source.id]);
@@ -53,37 +53,34 @@ test("在管理面板上传也不改草稿，附件入口可直接写入草稿",
   expect(w.sources[0].title).toBe("log.txt");
   expect(w.drafts["p:super"].sources).toEqual([]);
   await a.press("添加附件");
-  await a.press("从资料空间选择");
+  await a.press("选择项目资料");
   await a.press("文字");
   await writeNote(a, "问卷", "调查问题");
   const next = await saved(a);
   expect(next.drafts["p:super"].sources).toEqual([next.sources[0].id]);
 });
 
-test("从其他项目复制资料副本，原件和草稿不变，避免重复添加", async () => {
+test("管理与引用限定在当前项目，其他项目和未分组资料保留在原处", async () => {
   const w = fixture();
-  w.sources.push({ id: "math-note", project: "math", kind: "note", title: "数学笔记", body: "重要摘要" });
+  w.sources.push(
+    { id: "math-note", project: "math", kind: "note", title: "数学笔记", body: "重要摘要" },
+    { id: "legacy-note", project: "", kind: "note", title: "旧笔记", body: "未分组" },
+  );
   const a = await launch({ network: network({}, workspaceServer(w)) });
-  const original = w.sources.find((s) => s.id === "math-note")!;
   await manage(a);
-  await a.press("从资料空间选择");
-  await a.press("数学笔记");
-  const next = await saved(a);
-  expect(next.sources[0]).toMatchObject({ project: "super", body: original.body, title: original.title });
-  expect(next.sources[0].id).not.toBe(original.id);
-  expect(next.sources.some((s) => s.id === original.id && s.project === "math")).toBe(true);
-  expect(next.drafts["p:super"].sources).toEqual([]);
-  await manage(a);
-  await a.press("从资料空间选择");
-  await a.press("label:数学笔记 >> nth=0");
-  expect(a.shows("项目中已有这份资料")).toBe(true);
-  expect((await saved(a)).sources).toHaveLength(w.sources.length + 1);
+  expect(a.shows("Native Shell")).toBe(true);
+  expect(a.shows("数学笔记")).toBe(false);
+  expect(a.shows("旧笔记")).toBe(false);
   await a.press("关闭");
-  await a.press("数学笔记");
-  await a.press("删除来源");
-  await a.press("确认删除这份本地资料");
-  const after = await saved(a);
-  expect(after.sources.some((s) => s.id === original.id && s.project === "math")).toBe(true);
+  await a.press("添加附件");
+  await a.press("选择项目资料");
+  await a.type("查找资料", "笔记");
+  expect(a.shows("还没有匹配的资料")).toBe(true);
+  await a.press("关闭");
+  await a.type("消息", "保存一次");
+  const next = await saved(a);
+  expect(next.sources).toEqual(w.sources);
+  expect(next.drafts["p:super"].sources).toEqual([]);
 });
 
 test("修改已引用资料后，现有草稿保持引用，失败恢复不自动带上新版", async () => {
@@ -98,8 +95,7 @@ test("修改已引用资料后，现有草稿保持引用，失败恢复不自�
   await a.type("消息", "请核对");
   await a.press("发送");
   await a.waitFor("恢复输入");
-  await a.press("资料空间");
-  await a.press("label:报告 >> nth=0");
+  await a.press("报告");
   await a.press("编辑来源");
   await a.type("正文", "第二次报告");
   await a.press("保存来源");
@@ -261,7 +257,7 @@ test("移除项目后聊天不再显示，资料保留为未分组", async () =>
   await a.press("打开 Peri登录对接问题");
   await a.type("消息", "会话草稿");
   await a.press("添加附件");
-  await a.press("从资料空间选择");
+  await a.press("选择项目资料");
   await a.press("Native Shell");
   await a.press("完成 · 已选 1 项");
   await a.press("返回项目");
@@ -278,8 +274,8 @@ test("移除项目后聊天不再显示，资料保留为未分组", async () =>
   expect(w.drafts["t:" + sid].sources).toHaveLength(1);
   const b = await launch({ network: network({}, server) });
   expect(b.shows("打开 Peri登录对接问题")).toBe(false);
-  await b.press("资料空间");
-  expect(b.shows("Native Shell")).toBe(true);
+  await manage(b);
+  expect(b.shows("Native Shell")).toBe(false);
   expect(server.workspace!.sources.find((s) => s.title === "Native Shell")).toMatchObject({ project: "" });
   await b.press("关闭");
   await b.press("更多");

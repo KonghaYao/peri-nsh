@@ -37,8 +37,6 @@ export type Thread = {
   archived?: boolean;
   loading?: boolean;
   error?: string;
-  // dot is a standalone session owned by the bridge config, not a local link.
-  dot?: boolean;
 };
 export type Source = {
   id: string;

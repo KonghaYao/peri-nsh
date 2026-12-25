@@ -61,7 +61,7 @@ test("主按钮、输入区与选中项的解析色", async () => {
   await a.keyboard.press("escape");
 
   await a.press("添加附件");
-  await a.press("从资料空间选择");
+  await a.press("选择项目资料");
   const source = inDialog("选择文件和来源", "Native Shell");
   expect(a.viewStyle(source)?.backgroundColor).toBeUndefined();
   await a.press(source);

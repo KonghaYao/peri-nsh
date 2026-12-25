@@ -25,7 +25,7 @@ type Result = {
 const actions: Result[] = [
   { id: "new", section: "操作", icon: "square-pen", label: "新建聊天", run: shortcut },
   { id: "project", section: "操作", icon: "folder-plus", label: "新建项目", run: newProject },
-  { id: "mcp", section: "操作", icon: "plug", label: "MCP 管理", run: () => show("mcp") },
+  { id: "mcp", section: "操作", icon: "plug", label: "MCP 插件", run: () => show("mcp") },
   { id: "profile", section: "操作", icon: "settings", label: "个人设置", run: () => show("profile") },
 ];
 

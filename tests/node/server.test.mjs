@@ -16,11 +16,8 @@ import { miniKey, miniServer } from './mini-fixture.mjs'
 const content = { 'Content-Type': 'application/json' }
 
 async function setup(t, transport = {}, args = {}) {
-  const config = await mkdtemp(join(tmpdir(), 'peri-nsh-config-'))
-  t.after(() => rm(config, { force: true, recursive: true }))
   const bridge = await startBridge({
     port: 0,
-    dotFile: join(config, 'workspaces.json'),
     transport: { async close() {}, ...transport },
     ...args,
   })
@@ -143,12 +140,15 @@ test('launch URL token pairs once and exposes a usable web session', async (t) =
   const token = launch.searchParams.get('token')
   assert.ok(token && token !== bridge.pairingCode)
   const bare = { ...content, Origin: bridge.origin, 'X-Peri-Client': 'nsh-1' }
-  const paired = await bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + token } })
+  const pair = () => bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + token } })
+  const [paired, denied] = (await Promise.all([pair(), pair()])).sort((a, b) => a.status - b.status)
+  await status(denied, 401)
+  assert.equal(denied.headers.get('X-Peri-Web-Session'), null)
   const session = paired.headers.get('X-Peri-Web-Session')
   assert.ok(session && session !== token && session !== bridge.pairingCode)
   const info = await status(paired, 200)
   assert.equal(info.version, '1')
-  await status(bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + token } }), 401)
+  await status(pair(), 401)
   await status(bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + session } }), 200)
   await status(bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + bridge.pairingCode } }), 200)
 })
@@ -350,7 +350,7 @@ test('bounded, typed JSON is checked before dispatch', async (t) => {
     await status(post('info', { [field]: 'override' }), 400)
     await status(post('prepare', { [field]: 'override' }), 400)
   }
-  for (const name of ['plugins', 'installations', 'configurePlugin', 'tools', 'start', 'stop']) {
+  for (const name of ['dot', 'plugins', 'installations', 'configurePlugin', 'tools', 'start', 'stop']) {
     await status(post(name), 404)
   }
   for (const bad of [
@@ -394,7 +394,7 @@ test('typed methods forward only the arguments each action needs', async (t) => 
       },
     },
   })
-  assert.deepEqual(await status(post('list', { cursor: 'b' }), 200), { sessions: [], nextCursor: 'b', dotSessionId: '' })
+  assert.deepEqual(await status(post('list', { cursor: 'b' }), 200), { sessions: [], nextCursor: 'b' })
   assert.deepEqual(await status(post('prepare'), 200), { sessionId: 'new' })
   assert.deepEqual(await status(post('load', { sessionId: 'c' }), 200), { sessionId: 'c', messages: [] })
   assert.deepEqual(await status(post('mcp', {}), 200), { writable: true, servers: [] })
@@ -466,11 +466,10 @@ test('managed prepare checks the current binding and sets up the Mini cwd before
   const workspaceRoot = join(root, 'mini', 'workspace')
   const url = 'https://example.invalid/acme/demo'
   const repo = join(gitWorkspaceDir(reposDir, cwd), 'demo', 'demo')
-  const stateFile = gitStateFile(reposDir, cwd), dotFile = join(root, 'dots.json')
+  const stateFile = gitStateFile(reposDir, cwd)
   const workspaceHash = createHash('sha256').update(cwd).digest('hex')
   const logicalId = (key) => 'nsh-' + workspaceHash + '-' + key
   const newKey = () => '1700000000000-' + randomUUID()
-  const dotId = logicalId(newKey())
   const calls = [], rows = new Map(), registered = new Set(), createdBefore = new Map()
   const secret = randomUUID()
   let checkoutFails = false
@@ -479,7 +478,6 @@ test('managed prepare checks the current binding and sets up the Mini cwd before
   await mkdir(workspaceRoot, { recursive: true, mode: 0o700 })
   await mkdir(join(repo, '.git'), { recursive: true })
   await writeFile(join(repo, '.git', 'config'), '[remote "origin"]\n\turl = ' + url + '\n')
-  await writeFile(dotFile, JSON.stringify({ version: 1, workspaces: { [cwd]: { dotSessionId: dotId } } }))
   const state = (status) => writeFile(stateFile, JSON.stringify({
     version: 1, projects: { demo: { status, path: repo, url, updatedAt: Date.now() } },
   }))
@@ -488,9 +486,8 @@ test('managed prepare checks the current binding and sets up the Mini cwd before
     id, logicalId: id, cwd: join(workspaceRoot, id), environment: { type: 'none' },
     metadata: { nsh_workspace: workspaceHash }, ...fields,
   })
-  rows.set(dotId, session(dotId))
   const { post, headers } = await setup(t, undefined, {
-    cwd, reposDir, dotFile, workspaceFile: join(root, 'workspace.json'),
+    cwd, reposDir, workspaceFile: join(root, 'workspace.json'),
     transport: undefined, mcpService: {},
     connect: async () => ({
       baseUrl: 'http://127.0.0.1:1', apiKey: miniKey, mode: 'managed', workspaceRoot,
@@ -566,8 +563,6 @@ test('managed prepare checks the current binding and sets up the Mini cwd before
   assert.deepEqual(calls.splice(0), ['get', 'list', 'add'])
   await status(post('prepare', { sessionId, projectId: 'demo' }), 200)
   assert.deepEqual(calls.splice(0), ['get', 'list'])
-  await status(post('prepare', { sessionId: dotId, projectId: 'demo' }), 200)
-  assert.deepEqual(calls.splice(0), ['get'])
   await status(create({ projectId: 'unbound' }), 200)
   assert.deepEqual(calls.splice(0), ['create'])
   await status(create({}), 200)
@@ -622,7 +617,6 @@ async function checkDuringStream(post) {
   assert.deepEqual(history, { sessionId: 'other', messages: [{ text: 'saved' }] })
   assert.deepEqual(mcp, { logicalId: 'other', initPhase: 'ready', servers: [], truncated: false })
   await status(post('prepare'), 409)
-  await status(post('dot'), 409)
   await status(post('send', { sessionId: 'other', turnId: 'turn_input_b', text: 'test' }), 409)
   await status(post('resume', { sessionId: 'other', turnId: 'turn_input_c' }), 409)
 }
@@ -1005,7 +999,7 @@ test('a real bridge uses only the configured gateway and canonical workspace on 
   assert.ok(!JSON.stringify(info).includes(env.PERI_NSH_MINI_URL))
   for (const headers of [web, native]) {
     headers['X-Peri-Instance'] = info.instanceId
-    assert.deepEqual(await status(call('list', {}, headers), 200), { sessions: [], dotSessionId: '' })
+    assert.deepEqual(await status(call('list', {}, headers), 200), { sessions: [] })
     await status(call('load', { sessionId: 'outside' }, headers), 409)
   }
   assert.equal(requests.length, 4)

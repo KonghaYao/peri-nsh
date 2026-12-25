@@ -1122,7 +1122,6 @@ test('git API validates inputs, respects auth and workspace scope, and keeps wor
   const bridge = await startBridge({
     port: 0,
     cwd,
-    dotFile: join(root, 'workspaces.json'),
     workspaceFile,
     reposDir,
     gitOptions: { runProcess, findGh: async () => (ghMode === 'missing' ? null : '/fake/gh') },
@@ -1245,7 +1244,6 @@ test('git API validates inputs, respects auth and workspace scope, and keeps wor
   const otherBridge = await startBridge({
     port: 0,
     cwd: otherCwd,
-    dotFile: join(root, 'workspaces-other.json'),
     workspaceFile: join(root, 'workspace-other.json'),
     reposDir,
     gitOptions: { runProcess, findGh: async () => null },
@@ -1280,7 +1278,6 @@ test('git status API and state file never expose credentials from stderr', async
   const bridge = await startBridge({
     port: 0,
     cwd: canonical,
-    dotFile: join(root, 'dot.json'),
     workspaceFile: join(root, 'ws.json'),
     reposDir,
     gitOptions: { runProcess, findGh: async () => null },
@@ -1325,7 +1322,6 @@ test('bridge defaults repos to XDG_DATA_HOME and --repos-dir overrides it', asyn
     port: 0,
     cwd: canonical,
     env,
-    dotFile: join(root, 'dot-default.json'),
     workspaceFile: join(root, 'workspace-default.json'),
     gitOptions: { runProcess, findGh: async () => null },
     transport: { async close() {} },
@@ -1342,7 +1338,6 @@ test('bridge defaults repos to XDG_DATA_HOME and --repos-dir overrides it', asyn
     cwd: canonical,
     env: { ...process.env, XDG_DATA_HOME: otherXdg },
     reposDir: custom,
-    dotFile: join(root, 'dot-override.json'),
     workspaceFile: join(root, 'workspace-override.json'),
     gitOptions: { runProcess, findGh: async () => null },
     transport: { async close() {} },

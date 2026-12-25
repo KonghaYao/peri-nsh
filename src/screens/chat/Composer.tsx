@@ -1,8 +1,8 @@
 import { Scroll, Text, View, batch, cleanup, computed, effect, keymap, signal, type InputRef, type ScrollRef, token } from "nsh";
-import { activeThread, busy, current, data, navigate, project } from "../../state/workspace";
+import { activeThread, busy, current, data, group, navigate, project } from "../../state/workspace";
 import { adding, drawer, fail, panel, phone, setSourceId, show, tell } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
-import { attached, draft, draftKey, edit, model, queued, sourceGroup, toggleDraftSource } from "../../state/drafts";
+import { attached, draft, draftKey, edit, model, queued, toggleDraftSource } from "../../state/drafts";
 import { thread } from "../../state/sessions";
 import { hover, row, shadows } from "../../ui/controls";
 import { Button, Icon, IconButton, type Glyph } from "../../ui/index";
@@ -147,7 +147,7 @@ export function Composer(p: { home?: boolean }) {
     if (token.startsWith("/")) {
       return commands().filter((c) => c.id.startsWith(query) || c.detail.includes(query));
     }
-    const files = data().sources.filter((s) => s.project === sourceGroup() &&
+    const files = data().sources.filter((s) => s.project === group() &&
       s.title.toLowerCase().includes(query) && !draft().sources.includes(s.id));
     if (!files.length && !query) {
       return [{ id: "add", label: "添加资料", detail: "文件、链接或笔记", icon: "plus", run: () => adding(true) }];

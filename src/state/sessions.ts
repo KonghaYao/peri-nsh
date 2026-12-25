@@ -2,9 +2,6 @@ import { batch, computed } from "nsh";
 import type { SessionInfo, Thread, ThreadState } from "../domain";
 import {
   current,
-  type DotMapping,
-  dotSession,
-  dotUnavailable,
   data,
   remote,
   histories,
@@ -15,8 +12,6 @@ import {
   navigate,
   flush,
   change,
-  setDotSession,
-  setDotUnavailable,
   updateHistories,
 } from "./workspace";
 import { tell } from "./shell";
@@ -27,11 +22,10 @@ const sessionLinks = computed(() => data().sessions);
 export const threads = computed(() => {
   const links = sessionLinks();
   const states = histories();
-  const dot = dotSession();
   const projects = new Set(allProjects().map((p) => p.id));
   // Local ownership is the only way a Peri session becomes visible. Unassigned
   // sessions and links to removed projects are dropped here, before any list or
-  // selector derives from this projection; dot is owned by the bridge config.
+  // selector derives from this projection.
   const owned = (id: string) => {
     const project = links[id]?.project;
     return !!project && projects.has(project);
@@ -39,55 +33,35 @@ export const threads = computed(() => {
   const list: Thread[] = [];
   const seen = new Set<string>();
   for (const item of remote()) {
-    const isDot = item.sessionId === dot;
-    if (!isDot && !owned(item.sessionId)) continue;
+    if (!owned(item.sessionId)) continue;
     seen.add(item.sessionId);
     const state = states[item.sessionId];
     const link = links[item.sessionId];
     list.push({
       id: item.sessionId,
       sessionId: item.sessionId,
-      project: isDot ? "" : (link?.project ?? ""),
-      archived: link?.archived,
+      project: link.project,
+      archived: link.archived,
       title: item.title || state?.title || "会话 " + item.sessionId,
       updated: Date.parse(item.updatedAt || "") || state?.updated || 0,
       messages: state?.messages ?? [],
       loading: state?.loading,
       error: state?.error ?? "",
-      dot: isDot,
     });
   }
   for (const [id, state] of Object.entries(states)) {
-    if (seen.has(id)) continue;
-    const isDot = id === dot;
-    if (!isDot && !owned(id)) continue;
+    if (seen.has(id) || !owned(id)) continue;
     const link = links[id];
     list.push({
       id,
       sessionId: id,
-      project: isDot ? "" : (link?.project ?? ""),
-      archived: link?.archived,
+      project: link.project,
+      archived: link.archived,
       title: state.title || "新会话",
       updated: state.updated || 0,
       messages: state.messages,
       loading: state.loading,
       error: state.error ?? "",
-      dot: isDot,
-    });
-  }
-  // The dot session is reachable before its first history load.
-  if (dot && !list.some((t) => t.id === dot)) {
-    const state = states[dot];
-    list.push({
-      id: dot,
-      sessionId: dot,
-      project: "",
-      title: state?.title || "dot",
-      updated: state?.updated || 0,
-      messages: state?.messages ?? [],
-      loading: state?.loading,
-      error: state?.error ?? "",
-      dot: true,
     });
   }
   return list;
@@ -96,7 +70,7 @@ export const thread = computed(() => threads().find((t) => t.id === current()));
 // The workbench has no personal chat mode: only threads kept in a project are reachable.
 export const recents = computed(() =>
   threads()
-    .filter((t) => !t.archived && !!t.project && !t.dot)
+    .filter((t) => !t.archived)
     .sort((a, b) => b.updated - a.updated),
 );
 // The recents list is chronological. A manual order applies only within its project.
@@ -166,8 +140,6 @@ export function updateHistory(id: string, fn: (old: ThreadState) => Partial<Thre
   });
 }
 export function linkSession(id: string, projectId: string) {
-  // dot stays outside project ownership, so its id never enters the snapshot.
-  if (dotSession() === id) return;
   const old = data().sessions[id];
   if (old?.project === projectId) return;
   if (!allProjects().some((p) => p.id === projectId)) return;
@@ -184,13 +156,11 @@ export function linkSession(id: string, projectId: string) {
   });
 }
 export function archiveSession(id: string, archived: boolean) {
-  if (dotSession() === id) return;
   const old = data().sessions[id];
   if (old?.archived === archived) return;
   change({ sessions: { ...data().sessions, [id]: { ...old, project: old?.project ?? "", archived } } });
 }
 export function unlinkSession(id: string) {
-  if (dotSession() === id) return;
   const sessions = { ...data().sessions };
   // A local tombstone prevents a refresh from re-importing a forgotten session.
   if (allProjects().some((p) => p.id === "default")) sessions[id] = { project: "" };
@@ -199,33 +169,14 @@ export function unlinkSession(id: string) {
 }
 // The bridge lists only sessions scoped to this workspace. Keep explicit local
 // moves, archives and tombstones when discovering sessions from another device.
-export function discover(items: SessionInfo[], mapping: DotMapping) {
-  if (mapping.dotUnavailable) {
-    setDotUnavailable(true);
-    tell("dot 配置暂不可用，已暂停自动导入会话，请稍后刷新");
-    return;
-  }
-  if (typeof mapping.dotSessionId === "string") {
-    setDotSession(mapping.dotSessionId);
-    setDotUnavailable(false);
-  }
-  if (dotUnavailable()) return;
-  const dot = dotSession();
-  const includeDefault = allProjects().some((p) => p.id === "default");
-  if (!includeDefault && !(dot && data().sessions[dot])) return;
+export function discover(items: SessionInfo[]) {
+  if (!allProjects().some((p) => p.id === "default")) return;
   const sessions = { ...data().sessions };
   let changed = false;
-  // Clear a project link left by an import before the mapping was readable.
-  if (dot && sessions[dot]) {
-    delete sessions[dot];
+  for (const { sessionId } of items) {
+    if (!sessionId || sessions[sessionId]) continue;
+    sessions[sessionId] = { project: "default" };
     changed = true;
-  }
-  if (includeDefault) {
-    for (const { sessionId } of items) {
-      if (!sessionId || sessionId === dot || sessions[sessionId]) continue;
-      sessions[sessionId] = { project: "default" };
-      changed = true;
-    }
   }
   if (changed) change({ sessions });
 }

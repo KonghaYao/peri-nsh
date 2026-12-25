@@ -17,16 +17,14 @@ test("侧栏搜索显示当前平台的快捷键，窄屏选择会话后收起�
   expect(phone.shows("工作台侧栏")).toBe(false);
 });
 
-test("侧栏区分项目、会话、附件和 dot 草稿，模型偏好不产生草稿", async () => {
+test("侧栏区分项目草稿、会话草稿和附件，模型偏好不产生草稿", async () => {
   const workspace = fixture();
   workspace.drafts = {
     "p:super": { text: "", sources: [], model: "alpha" },
     "t:example-5": { text: "", sources: ["nsh"] },
-    dot: { text: "继续昨天的工作", sources: [] },
   };
   const a = await openWeb({ network: network({}, workspaceServer(workspace)) });
   const badge = (label: string) => a.shows("id:sidebar >> label:" + label + " >> text:草稿");
-  expect(badge("dot")).toBe(true);
   expect(badge("SuperAgent")).toBe(false);
   expect(badge("架构审查报告")).toBe(true);
   await a.type("消息", "新起草的任务");

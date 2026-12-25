@@ -7,9 +7,6 @@ import { setCwd } from "./connection";
 import { api, ApiError } from "../client/http";
 
 const currentState = signal("");
-const dotSessionState = signal("");
-const dotUnavailableState = signal(false);
-const dotLoadingState = signal(false);
 const dataState = signal(workspace());
 const historiesState = signal<Record<string, ThreadState>>({});
 const readyState = signal(false);
@@ -18,17 +15,8 @@ const activeThreadState = signal("");
 const epochState = signal(0);
 const storageErrorState = signal("");
 
-// The dot session id comes from the bridge config, never from workspace data.
-export type DotMapping = { dotSessionId?: string; dotUnavailable?: boolean };
 /** The active conversation id (tracked where it is read). */
 export const current = () => currentState();
-/** The dot session id reported by the bridge config (tracked where it is read). */
-export const dotSession = () => dotSessionState();
-/** Whether the bridge dot mapping is unavailable (tracked where it is read). */
-export const dotUnavailable = () => dotUnavailableState();
-/** Whether the dot session id is being fetched (tracked where it is read). */
-export const dotLoading = () => dotLoadingState();
-export const dotActive = computed(() => !!dotSessionState() && currentState() === dotSessionState());
 
 /** The local workspace snapshot (tracked where it is read). */
 export const data = () => dataState();
@@ -70,22 +58,6 @@ export const epoch = () => epochState();
 /** The latest workspace save error (tracked where it is read). */
 export const storageError = () => storageErrorState();
 
-/** Selects the active conversation. */
-export function setCurrent(next: string) {
-  currentState.set(next);
-}
-/** Records the dot session id supplied by the bridge config. */
-export function setDotSession(next: string) {
-  dotSessionState.set(next);
-}
-/** Records whether the bridge dot mapping is unavailable. */
-export function setDotUnavailable(next: boolean) {
-  dotUnavailableState.set(next);
-}
-/** Records whether the dot session id is being fetched. */
-export function setDotLoading(next: boolean) {
-  dotLoadingState.set(next);
-}
 /** Selects the conversation currently running a turn. */
 export function setActiveThread(next: string) {
   activeThreadState.set(next);
@@ -110,7 +82,7 @@ export function setBusy(next: boolean) {
 export function navigate(id: string, t = "") {
   batch(() => {
     if (data().project !== id) change({ project: id, lastProject: id || null });
-    setCurrent(t);
+    currentState.set(t);
     setTab("chats");
     close();
   });
@@ -272,8 +244,6 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
     historiesState.set({});
     setRemote([]);
     setCursor("");
-    dotSessionState.set("");
-    dotUnavailableState.set(false);
     epochState.update((n) => n + 1);
     navigate(loaded.project || loaded.projects[0]?.id || "");
     readyState.set(true);

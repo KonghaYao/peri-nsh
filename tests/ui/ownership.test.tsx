@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { endpoint, fixture, network, openWeb, payload, sent, workspaceServer } from "./helpers";
+import { endpoint, fixture, network, openWeb, payload, workspaceServer } from "./helpers";
 
 const sessions = [
   { sessionId: "kept", title: "保留会话", updatedAt: "2026-06-01T10:00:00" },
@@ -58,16 +58,16 @@ test("未归属和失效归属的 Peri 会话不出现在列表与选择器", as
   expect(a.shows("未归属")).toBe(false);
 });
 
-test("dot 不依赖会话列表或项目归属也能打开", async () => {
-  const a = await openWeb({
-    network: network({
-      ["POST " + endpoint + "list"]: { body: { sessions: [] } },
-      ["POST " + endpoint + "dot"]: { body: { sessionId: "dot-independent" } },
-      ["POST " + endpoint + "load"]: { body: { sessionId: "dot-independent", status: "idle", messages: [{ role: "user", text: "dot 独立历史" }] } },
-    }),
-  });
-  await a.press("dot");
-  await a.waitFor("dot 独立历史");
-  expect(payload(a, "load")).toEqual({ sessionId: "dot-independent" });
-  expect(sent(a, "list")).toHaveLength(1);
+test("默认项目接收未归属的 Mini 历史，保留原归属、归档和移除记录", async () => {
+  const initial = workspace();
+  initial.projects.push({ id: "default", title: "我的项目", instructions: "" });
+  initial.sessions.lost = { project: "" };
+  initial.sessions["lost-archived"] = { project: "super", archived: true };
+  const server = workspaceServer(initial);
+  const a = await openWeb({ network: servers(server) });
+  await a.waitFor("孤立会话");
+  await a.waitUntil(() => server.workspace?.sessions.orphan?.project === "default");
+  expect(server.workspace!.sessions).toEqual({ ...initial.sessions, orphan: { project: "default" } });
+  expect(a.shows("失主会话")).toBe(false);
+  expect(a.shows("失主归档")).toBe(false);
 });

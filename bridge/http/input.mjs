@@ -93,7 +93,6 @@ const schemas = new Map([
   ['contains', ['sessionId', 'query']],
   ['export', ['sessionId']],
   ['prepare', ['sessionId', 'title', 'model', 'projectId']],
-  ['dot', []],
   ['send', ['turnId', 'sessionId', 'text']],
   ['resume', ['turnId', 'sessionId']],
   ['cancel', ['turnId']],
