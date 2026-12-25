@@ -4,7 +4,8 @@ import type { Message } from "../../domain";
 import { draft, edit } from "../../state/drafts";
 import { phone } from "../../state/shell";
 import { assignQuest, canAssign, taskSource } from "../../state/team";
-import { chain } from "../../state/tasks";
+import { returnFor } from "../../state/dispatch";
+import { chain, person } from "../../state/tasks";
 import { current, epoch } from "../../state/workspace";
 import { hover, row } from "../../ui/controls";
 import { IconButton } from "../../ui/index";
@@ -62,13 +63,16 @@ export function QuestHeader(p: {
   active: boolean;
 }) {
   const id = () => p.input.turnId ? " · " + questId(p.input.turnId) : "";
+  const origin = () => returnFor(p.input.turnId);
   const title = computed(() => {
+    const row = origin();
+    if (row) return person(row.to) + "的任务回报";
     const line = p.input.text.trim().split(/\r?\n/, 1)[0] || p.input.files?.join("、") || "附件";
     return line.length > 160 ? line.slice(0, 160) + "…" : line;
   });
   const source = computed(() => taskSource(p.input));
   const sent = computed(() => chain().filter((t) => t.from === current() && t.quest === p.input.turnId).length);
-  const metadata = () => "Quest" + id() + (sent() ? "  ·  已分派 " + sent() + " 项" : "") +
+  const metadata = () => origin() ? "汇总 · 原 Quest " + questId(origin()!.quest) : "Quest" + id() + (sent() ? "  ·  已分派 " + sent() + " 项" : "") +
     (source() ? (phone() ? "\n" : "  ·  ") + "Task 来自 " + source() : "");
   const state = () => p.active ? "进行中" : p.reply?.failed ? "未完成" : p.folded && p.reply ? "已回复" : "";
   function quote() {
@@ -99,7 +103,7 @@ export function QuestHeader(p: {
       </View>
       <IconButton accessibilityLabel="引用 Quest" tooltip="引用提问到输入框" icon="text-quote" iconSize={16}
         size={phone() ? 36 : 32} tone="muted" onPress={quote} />
-      <If when={canAssign() && p.input.turnId}>
+      <If when={canAssign() && p.input.turnId && !origin()}>
         <IconButton accessibilityLabel="分派此 Quest" tooltip="分派任务" icon="git-branch" iconSize={16}
           size={phone() ? 36 : 32} tone="secondary" onPress={() => assignQuest(p.input, p.reply)} />
       </If>

@@ -7,7 +7,7 @@ import { questId } from "../../chat/quest";
 import type { Message, TaskLink } from "../../domain";
 import { draft, edit } from "../../state/drafts";
 import { canAssign, thread } from "../../state/sessions";
-import { delivery, dispatchError, updateDispatch } from "../../state/dispatch";
+import { delivery, dispatchError, returnFor, updateDispatch } from "../../state/dispatch";
 import { close, fail, show } from "../../state/shell";
 import { assignQuest, selectedTask } from "../../state/team";
 import { chain, markTask, participant, person, taskLinks, proposedWork, recipients } from "../../state/tasks";
@@ -46,8 +46,12 @@ function showTask(task: TaskLink) {
 // receive a receipt, scoped by both sender session and input id.
 export function QuestTasks(p: { input: Message; reply: Message }) {
   const sent = computed(() => chain().filter((t) => t.from === current() && t.quest === p.input?.turnId));
+  function resultLabel(task: TaskLink) {
+    const repeated = sent().filter((t) => t.to === task.to).length > 1;
+    return "查看分派结果 " + person(task.to) + (repeated ? " · " + taskStatus(task) + " · " + taskSummary(task) : "");
+  }
   const proposed = computed(() => {
-    if (!canAssign() || !p.reply || p.reply.failed || !p.reply.text.includes("分派给【")) return [];
+    if (!canAssign() || returnFor(p.input?.turnId) || !p.reply || p.reply.failed || !p.reply.text.includes("分派给【")) return [];
     const names = recipients(current()).filter((t) => data().sessions[t.id].member);
     const counts = new Map<string, number>();
     for (const t of names) counts.set(t.title, (counts.get(t.title) ?? 0) + 1);
@@ -58,7 +62,7 @@ export function QuestTasks(p: { input: Message; reply: Message }) {
     <If when={sent().length || proposed().length}>
       <View style={{ ...row, flexWrap: "wrap", gap: 7, paddingBottom: 14 }}>
         <Each of={sent()} key={(task) => task.turn}>
-          {(task) => <Button label={person(task().to) + " · " + taskStatus(task())} accessibilityLabel={"查看分派结果 " + person(task().to)}
+          {(task) => <Button label={person(task().to) + " · " + taskStatus(task())} accessibilityLabel={resultLabel(task())}
             variant="outline" shape="pill" size="sm" tone="secondary" style={{ maxWidth: "100%" }}
             icon={task().status === "completed" ? "circle-check" : "git-branch"} onPress={() => showTask(task())} />}
         </Each>
@@ -74,7 +78,7 @@ export function QuestTasks(p: { input: Message; reply: Message }) {
 export function TaskChain() {
   const open = signal(false);
   effect(() => { current(); epoch(); open.set(false); });
-  const latest = computed(() => thread()?.messages.findLast((m) => m.role === "user" && !!m.turnId));
+  const latest = computed(() => thread()?.messages.findLast((m) => m.role === "user" && !!m.turnId && !returnFor(m.turnId)));
   const unread = computed(() => chain().filter((t) => resultNotice(t) === "新结果").length);
   const count = computed(() => chain().filter((t) => t.status === "completed").length);
   return (
@@ -149,7 +153,8 @@ export function TaskDetail() {
     } catch (e) { fail(e); }
   };
   const lines = () => running() ? histories()[task.to]?.messages : messages();
-  const prompt = () => queued() ? receipt()?.summary : lines()?.find((m) => m.turnId === task.turn && m.role === "user")?.text;
+  const fullPrompt = () => lines()?.find((m) => m.turnId === task.turn && m.role === "user")?.text;
+  const prompt = () => fullPrompt() ?? receipt()?.summary;
   const reply = () => lines()?.find((m) => m.turnId === task.turn && m.role === "assistant")?.text;
   const controller = new AbortController();
   cleanup(() => controller.abort());
@@ -199,7 +204,7 @@ export function TaskDetail() {
       </If>
       <If when={error()}><Explain>{error()}</Explain></If>
       <If when={prompt()}>
-        <Section title={queued() ? "任务摘要" : "任务内容"} />
+        <Section title={fullPrompt() ? "任务内容" : "任务摘要"} />
         <Text style={{ marginHorizontal: 12, fontSize: 15, lineHeight: 24, color: token("foreground"), userSelect: "text" }}>{prompt()}</Text>
       </If>
       <If when={reply()}>

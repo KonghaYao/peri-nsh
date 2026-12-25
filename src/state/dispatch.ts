@@ -23,6 +23,8 @@ export const dispatches = computed(() => rows().filter((r) =>
   linked()[r.to]?.project && (linked()[r.from]?.chief || linked()[r.from]?.project)));
 const index = computed(() => new Map(dispatches().map((r) => [r.turn, r])));
 export const delivery = (turn: string) => index().get(turn);
+const returns = computed(() => new Map(dispatches().filter((r) => r.returnId).map((r) => [r.returnId!, r])));
+export const returnFor = (turn?: string) => turn ? returns().get(turn) : undefined;
 const working = (state?: string) => state === "active" || state === "waiting";
 const ongoing = (state?: string) => working(state) || state === "queued" || state === "submitting";
 const owners = computed(() => {
@@ -63,6 +65,7 @@ export async function refreshDispatches() {
     const prior = new Map(rows().map((r) => [r.turn, r]));
     const next = tasks.map((task) => {
       const row = project(task), old = prior.get(task.turn);
+      if (!row.summary && old?.summary) row.summary = old.summary;
       return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
     });
     if (next.length !== rows().length || next.some((r, i) => rows()[i] !== r)) rows.set(next);
@@ -90,6 +93,7 @@ export async function updateDispatch(method: "create" | "read" | "cancel", body:
   if (at !== epoch()) return;
   sequence++;
   const row = project(receipt);
+  row.summary ??= delivery(row.turn)?.summary;
   rows.update((list) => list.some((t) => t.turn === row.turn)
     ? list.map((t) => t.turn === row.turn ? row : t) : [...list, row]);
   later(80);

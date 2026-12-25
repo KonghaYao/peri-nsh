@@ -8,7 +8,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from dogfood import client, fixture, ok
 from mini_team import CHECK, ENGINEER, GOAL, LEAD, NOTES, PROJECT, RELEASE, REPORT
-from model import provider, text
+from model import ASK, provider, text
 
 
 SUMMARY = "收到回滚方案，试用前请发布负责人确认暂停条件。"
@@ -140,6 +140,35 @@ def exercise(browser, enter, model):
         assert not first.get("returnId") and last["returnId"] == wake["turnId"]
         assert len(calls) == 4 and not errors, (calls, errors)
         ok("Reopening restored both jobs and the lead's summary without extra turns")
+
+        # The wake-up is associated with the original Quest, never a new
+        # source of autonomous work. Only the user confirms this third job.
+        chain = page.get_by_test_id("task-chain")
+        dialog = page.get_by_role("dialog")
+        button("分派任务", chain).click()
+        button(ENGINEER, dialog).click()
+        field("任务内容").fill(ASK)
+        with page.expect_response("**/api/tasks/create") as posted:
+            button("确认分派", dialog).click()
+        task = posted.value.json()
+        assert task["quest"] == original_quest["turnId"] and not task["wake"]
+        expect(button(ENGINEER, sidebar).get_by_test_id("sidebar-task")).to_have_attribute("aria-label", ASK)
+        expect(button("提交回答")).to_have_count(0)
+        button("任务链", chain).click()
+        rows = chain.get_by_role("button", name="查看任务 · 派给 " + ENGINEER, exact=True)
+        rows.filter(has_text=ASK).click()
+        button("打开 " + ENGINEER + " 的会话", dialog).click()
+        expect(button("提交回答")).to_be_disabled()
+        for choice in ("小范围试用", "登录流程", "文件同步"):
+            button(choice).click()
+        with page.expect_response("**/api/answer") as answer:
+            button("提交回答").click()
+        body = answer.value.request.post_data_json
+        assert answer.value.ok and body["sessionId"] == task["to"] and body["turnId"] == task["turn"]
+        expect(chat).to_contain_text("收到选择")
+        expect(chain).to_contain_text("3 / 3 已完成")
+        assert model.answered and model.calls.count("AskUserQuestion") == 1 and not errors, errors
+        ok("A background question resumed from the task chain and answered only the requesting member")
     finally:
         release.set()
         model.reply = original

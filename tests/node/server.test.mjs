@@ -1110,3 +1110,45 @@ test('a real bridge uses only the configured gateway and canonical workspace on 
   await bridge.close()
   assert.ok((await fetch(env.PERI_NSH_MINI_URL + '/healthz')).ok)
 })
+
+test('task endpoints use workspace authentication, reject ambiguous inputs and keep queued content out of snapshots', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'peri-tasks-'))
+  t.after(() => rm(cwd, { recursive: true, force: true }))
+  const quest = 'turn_input_' + randomUUID(), turn = 'turn_input_' + randomUUID()
+  const { post, headers, close } = await setup(t, {
+    async inspect({ sessionId, turnId }) {
+      assert.equal(sessionId, 'chief')
+      assert.equal(turnId, quest)
+      return { status: 'completed', input: '核对发布' }
+    },
+    async prepare(_session, _title, _model, { signal }) {
+      if (!signal.aborted) await once(signal, 'abort')
+      signal.throwIfAborted()
+    },
+    async submit() { assert.fail('cancelled before delivery') },
+  }, { cwd, workspaceFile: join(cwd, 'workspace.json') })
+  assert.equal((await status(post('info'), 200)).coordination, true)
+  const workspace = {
+    version: 2, project: 'p', projects: [{ id: 'p', title: '项目', instructions: '' }],
+    profile: '本地用户', drafts: {}, sources: [],
+    sessions: { chief: { chief: true, project: '' }, member: { project: 'p' } },
+  }
+  const { revision } = await status(post('workspace/save', { baseRevision: '', workspace }), 200)
+  const request = { from: 'chief', to: 'member', quest, turn, text: '核对发布' + ' '.repeat(70000) + 'PRIVATE', wake: false }
+  await status(post('tasks/list', {}, { headers: { ...headers, Authorization: 'Bearer wrong' } }), 401)
+  await status(post('tasks/create', request, { headers: { ...headers, 'X-Peri-Instance': 'old' } }), 409)
+  for (const patch of [{ wake: 'true' }, { turn: 'short' }, { quest: 'q_short' }, { text: '' }, { state: 'completed' }])
+    await status(post('tasks/create', { ...request, ...patch }), 400)
+  await status(post('tasks/create', { ...request, from: 'member', to: 'chief' }), 403)
+  await status(post('tasks/create', request), 200)
+  await status(post('tasks/create', request), 200)
+  await status(post('tasks/create', { ...request, text: '另一个任务' }), 409)
+  const { tasks } = await status(post('tasks/list'), 200)
+  assert.equal(tasks.length, 1)
+  assert.equal(tasks[0].state, 'queued')
+  assert.doesNotMatch(JSON.stringify(tasks), /PRIVATE/)
+  assert.equal((await status(post('tasks/cancel', { turn }), 200)).state, 'cancelled')
+  await status(post('tasks/cancel', { turn }), 409)
+  assert.deepEqual(await status(post('workspace'), 200), { revision, workspace })
+  await close()
+})

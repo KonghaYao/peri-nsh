@@ -231,3 +231,84 @@ test("重连后用本次工作区凭据读取首席历史，不创建新会话",
   await a.press("关闭");
   expect(sent(a, "send")).toHaveLength(0);
 });
+
+test("服务接管派单，取消尚未投递的任务不会停止成员正在执行的回合", async () => {
+  const server = setup();
+  const first = {
+    from: "boss", to: "worker", quest, turn: "turn_input_first", created: 1,
+    state: "active", summary: "第一项核对", wake: false,
+  };
+  let tasks = [first];
+  const a = await openWeb({ network: routes(server, {
+    [api + "info"]: { headers: webHeaders, body: { ...info, coordination: true } },
+    [api + "tasks/list"]: () => ({ body: { tasks } }),
+    [api + "tasks/create"]: r => {
+      const body = JSON.parse(r.body!);
+      const next = { ...first, turn: body.turn, summary: "第二项检查", created: 2, state: "queued", wake: body.wake };
+      tasks = [first, next];
+      return { body: next };
+    },
+    [api + "tasks/cancel"]: () => {
+      tasks = [first, { ...tasks[1], state: "cancelled" }];
+      return { body: tasks[1] };
+    },
+  }) });
+  await choose(a);
+  await a.clear("任务内容");
+  await a.type("任务内容", "第二项检查");
+  await a.press("完成后唤醒首席");
+  await a.press("确认分派");
+  await a.waitFor("排队 1");
+  const body = payload(a, "tasks/create");
+  expect(body).toMatchObject({ from: "boss", to: "worker", quest, wake: true });
+  expect(body.text).toContain("第二项检查");
+  expect(a.shows("id:sidebar-task >> text:第一项核对")).toBe(true);
+  await a.press("查看分派结果 工程师 · 排队中 · 第二项检查");
+  await a.waitFor("撤销排队任务");
+  await a.press("撤销排队任务");
+  await a.waitUntil(() => sent(a, "tasks/cancel").length === 1);
+  expect(payload(a, "tasks/cancel")).toEqual({ turn: body.turn });
+  expect(sent(a, "send")).toHaveLength(0);
+  expect(sent(a, "cancel")).toHaveLength(0);
+  expect(a.shows("id:sidebar-task >> text:第一项核对")).toBe(true);
+  expect(server.workspace!.drafts["t:worker"].text).toBe("不发送草稿");
+});
+
+test("首席查看未读结果只确认当前任务，自动回报关联原 Quest 且不能再次分派", async () => {
+  const server = setup();
+  const done = { from: "boss", to: "worker", quest, turn: "turn_input_done", created: 1,
+    state: "completed", returnState: "unread", wake: false };
+  const summary = { ...done, to: "lead", turn: "turn_input_child", returnId: "turn_input_summary",
+    created: 2, wake: true, returnState: "completed" };
+  const a = await openWeb({ network: routes(server, {
+    [api + "info"]: { headers: webHeaders, body: { ...info, coordination: true } },
+    [api + "tasks/list"]: () => ({ body: { tasks: [done, summary] } }),
+    [api + "tasks/read"]: () => {
+      done.returnState = "read";
+      return { body: done };
+    },
+    [api + "load"]: r => {
+      const { sessionId, taskTurn } = JSON.parse(r.body!);
+      if (taskTurn) return { body: { sessionId, turnId: taskTurn, taskStatus: "completed", messages: [
+        { role: "user", text: "核对约定", turnId: done.turn },
+        { role: "assistant", text: "验证通过", turnId: done.turn },
+      ] } };
+      return { body: { sessionId, status: "idle", messages: [
+        { role: "user", text: "上线前检查", turnId: quest },
+        { role: "assistant", text: "已拆解", turnId: quest },
+        { role: "user", text: "成员任务回报", turnId: summary.returnId },
+        { role: "assistant", text: "已汇总", turnId: summary.returnId },
+      ] } };
+    },
+  }) });
+  await a.press("id:sidebar-chief");
+  await a.waitFor("1 项新结果");
+  await a.waitFor("◇  技术负责人的任务回报");
+  expect(a.count("分派此 Quest")).toBe(1);
+  await a.press("查看分派结果 工程师");
+  await a.waitFor("验证通过");
+  await a.waitUntil(() => sent(a, "tasks/read").length === 1);
+  expect(payload(a, "tasks/read")).toEqual({ turn: done.turn });
+  expect(sent(a, "send")).toHaveLength(0);
+  expect(sent(a, "tasks/create")).toHaveLength(0);
+});
