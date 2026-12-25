@@ -94,9 +94,10 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | `/api/mcp/uninstall` | 传 `localName`、`entryTag` 和可选 `sessionId`，卸载全局受管条目并返回收据。 |
 | `/api/mcp/update` | 传 `localName`、精确 `version`、`planTag` 和可选 `sessionId`，更新全局受管条目并返回收据。 |
 | `/api/mcp/doctor` | 传可选 `localName`、`deep`，读取 MCP 诊断报告；`deep=true` 必须同时指定 `localName`。 |
-| `/api/tasks/create` | 传 `from`、`to`、原始 `quest`、目标 `turn`、`text` 和布尔值 `wake`。两个回合标识都是完整的 `turn_input_<UUID>`。返回已保存的委派记录。 |
+| `/api/tasks/create` | 传 `from`、`to`、原始 `quest`、目标 `turn`、`text` 和布尔值 `wake`。支持可选布尔值 `askBack`、`review`，以及明确替换的同成员受阻子任务 `replaces`。两个回合标识都是完整的 `turn_input_<UUID>`。返回已保存的委派记录。 |
 | `/api/tasks/list` | 返回 `{tasks}`，含路由、状态、可用的短摘要、父任务和回报关联。 |
-| `/api/tasks/cancel` | 传 `turn`，仅撤销未投递的排队任务。已开始投递时返回 409。 |
+| `/api/tasks/cancel` | 传 `turn`，撤销排队任务或停止等待子项、已暂停、尚未送出或回执不明的验收。正在执行的回合请在对应会话中停止。 |
+| `/api/tasks/resume` | 传 `turn` 重新验收暂停项。仅在用户明确放弃未确认建议时另传 `waive: workId`，状态或回合过期返回 409。 |
 | `/api/tasks/read` | 传 `turn`，将该项新结果标为已读。 |
 | `/api/send` | 传 `turnId`、`sessionId` 和非空 `text`，返回 NDJSON。按 Mini 持久化的 UTF-8 JSON 计算，含文本转义、角色和输入 UUID，最多 1 MiB。 |
 | `/api/resume` | 传 `sessionId` 和历史中的活动 `turnId` 继续读取回合，不重复提交输入。若旧输入超过 Mini 的存储上限，网关仍按根消息的稳定 ID 归属回复与工具记录，无法还原已截断的正文。 |
@@ -130,6 +131,19 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 [本机调度记录](task-store.mjs)位于工作区快照旁的 `<快照文件名>.tasks.json`，文件权限 0600，大小上限 32 MiB。记录按原子替换写入。跨进程按接收人锁定投递，文件写锁只覆盖短事务。待发正文包含成员的项目说明或已授权回报，得到接收确认、明确失败或撤销后清除。服务端在读取记录失败时保留原文件，错误响应不回显存储正文。
 
 自动唤醒只在确认单项任务时选择。只引用该回合的任务文字和最终可见答复，不附带思考、工具调用、附件或其他聊天。回报最多取任务开头 160 个字符和答复开头 24,000 个字符，完整内容仍可在成员会话中查看。没有可用正文时保留结果提醒，取消或失败不唤醒。回报使用首席的现有会话及其工具策略。汇总提示要求只总结，工具权限仍由模型运行环境控制。
+
+### 自动协作
+
+`/api/info` 中的 `taskReview: true` 表示支持下表的扩展。旧委派不会自动加入。任务主键始终是最初的 `turn`，返工更新 `workId`。追问、验收和回报各自绑定原任务，不能用作派单来源。只有接收人、项目、请求标识和回合匹配时才发送原生答复。
+
+| 环节 | 处理方式 |
+| --- | --- |
+| `askBack` | [原生表单](managed/actions.mjs)只接受当前回合唯一的单字段 `ask_back`，选项须为空或约定的两项。直接上级返回 `{"answer":"…"}` 时按原请求标识送答。`{"manual":true}`、循环追问、答复无法识别或持续送达失败时转人工。 |
+| `children` | [验收逻辑](task-review.mjs)逐条统计分派建议，另行核对已确认子项。只有所有有效子项的 `verdict` 均为 `passed` 且没有待确认建议时才提交验收。失败或取消的子项仅在显式指定 `replaces` 后退出依赖集合。 |
+| `reviewing` | 发送原任务、最新可见交付及直接子项的验收摘要与证据。只解析该验收回合的最终正文。`{"decision":"pass","evidence":"…","summary":"…"}` 才能通过。`{"decision":"rework","reason":"…"}` 让原成员返工。 |
+| `paused` | 材料过长、缺少正文、格式错误、验收失败或达到退回上限时等待用户。第四次连续退回或两次连续退回且交付正文哈希未变时暂停。手动重验重置连续计数，保留累计返工次数。 |
+
+[追问与验收](task-exchange.mjs)使用上级已有会话，沿用其模型上下文和工具策略。提示要求只答复或验收，未禁用会话工具。服务不会代答普通表单或批准权限。待发消息确认后清除，本机调度记录还保留最新追问、关联回合、短标题、证据、结论和原因。该记录与 Mini 的会话历史均可能含项目敏感内容。
 
 ## Git 克隆与 GitHub 仓库列表
 
