@@ -95,7 +95,7 @@ const schemas = new Map([
   ['contains', ['sessionId', 'query']],
   ['export', ['sessionId']],
   ['prepare', ['sessionId', 'title', 'model', 'projectId']],
-  ['send', ['turnId', 'sessionId', 'text']],
+  ['send', ['turnId', 'sessionId', 'text', 'autonomous']],
   ['resume', ['turnId', 'sessionId']],
   ['cancel', ['sessionId', 'turnId']],
   ['permission', ['sessionId', 'turnId', 'requestId', 'optionId']],
@@ -355,6 +355,10 @@ export function validate(method, body) {
       break
     }
     case 'send':
+      if ('autonomous' in body) {
+        id(body.autonomous, '授权项目')
+        if (!taskTurn('turn_input_' + body.turnId)) throw new HttpError(400, '请检查自主分派回合')
+      }
       if (typeof body.text !== 'string' || !body.text.trim()) throw new HttpError(400, '请输入消息')
       if (!fitsInput(body.text)) throw new HttpError(413, '消息编码后超过 1 MiB，请精简内容')
       break

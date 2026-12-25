@@ -25,6 +25,17 @@ export function legacyChatInput(text, files, instructions = '') {
   ].filter(Boolean).join('\n\n')
 }
 
+// Reconstruct only a canonical envelope before adding a server-side role.
+export function withInstructions(id, input, instructions) {
+  const turn = 'turn_input_' + id
+  const original = userMessage(turn, input)
+  if (!original.files) return chatInput(id, input, [], instructions)
+  const marker = start(id)
+  const context = JSON.parse(input.slice(input.lastIndexOf(marker) + marker.length, -end.length))
+  const files = (context[sourcesLabel] ?? []).map(({ title, content }) => ({ title, body: content }))
+  return chatInput(id, original.text, files, instructions)
+}
+
 export function userMessage(turnId, input) {
   const original = { turnId, role: 'user', text: input }
   if (!input.endsWith(end) || !turnId?.startsWith('turn_input_')) return original

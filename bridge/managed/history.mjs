@@ -153,7 +153,7 @@ async function taskDetail(client, sessionId, turnId, signal) {
 // The dispatcher may poll without projecting an entire transcript. When
 // delivering a result, only the exact opener and final public text may cross
 // sessions. Never forward tools, reasoning, instructions or a later steer.
-async function inspect(client, { sessionId, turnId, signal, statusOnly = false }) {
+async function inspect(client, { sessionId, turnId, signal, statusOnly = false, rawInput = false }) {
   const turn = await readTurn(client, sessionId, turnId, signal)
   if (!turn) return { status: 'missing' }
   const { status } = turn
@@ -168,6 +168,7 @@ async function inspect(client, { sessionId, turnId, signal, statusOnly = false }
   return {
     status,
     ...(opener && { input: userMessage(turnId, textOf(opener.content)).text }),
+    ...(opener && rawInput && { rawInput: textOf(opener.content) }),
     ...(result && { result }),
   }
 }

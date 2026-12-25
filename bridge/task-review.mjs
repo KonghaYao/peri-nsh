@@ -49,11 +49,11 @@ export function pause(row, reason) {
 
 // Build the prompt under the same short transaction that freezes the child
 // set. Never silently omit a branch or truncate a failed check into a pass.
-export function review(row, tasks, original, result) {
+export function review(row, tasks, original, result, output = []) {
   const { ready, items } = children(row, tasks)
   if (!ready) return
   if (!original?.trim() || !result?.trim()) return pause(row, '未能读取原任务或最终正文，请核实后重试')
-  const evidence = items.map(t => ({ task: t.turn, assignment: t.summary, summary: t.conclusion, evidence: t.evidence }))
+  const evidence = output.length ? output : items.map(t => ({ task: t.turn, assignment: t.summary, summary: t.conclusion, evidence: t.evidence }))
   const prompt = '任务验收 · ' + row.turn.slice(-8) + '\n\n原任务：' + original +
     '\n\n成员结果：' + result + (items.length ? '\n\n下级已通过的验收记录：' + JSON.stringify(evidence) : '')
   if (!fitsInput(prompt)) return pause(row, '验收材料过长，请人工复核')
