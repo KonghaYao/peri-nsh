@@ -1127,7 +1127,9 @@ test('task endpoints use workspace authentication, reject ambiguous inputs and k
     },
     async submit() { assert.fail('cancelled before delivery') },
   }, { cwd, workspaceFile: join(cwd, 'workspace.json') })
-  assert.equal((await status(post('info'), 200)).coordination, true)
+  const info = await status(post('info'), 200)
+  assert.equal(info.coordination, true)
+  assert.equal(info.taskReview, true)
   const workspace = {
     version: 2, project: 'p', projects: [{ id: 'p', title: '项目', instructions: '' }],
     profile: '本地用户', drafts: {}, sources: [],
@@ -1137,7 +1139,8 @@ test('task endpoints use workspace authentication, reject ambiguous inputs and k
   const request = { from: 'chief', to: 'member', quest, turn, text: '核对发布' + ' '.repeat(70000) + 'PRIVATE', wake: false }
   await status(post('tasks/list', {}, { headers: { ...headers, Authorization: 'Bearer wrong' } }), 401)
   await status(post('tasks/create', request, { headers: { ...headers, 'X-Peri-Instance': 'old' } }), 409)
-  for (const patch of [{ wake: 'true' }, { turn: 'short' }, { quest: 'q_short' }, { text: '' }, { state: 'completed' }])
+  for (const patch of [{ wake: 'true' }, { review: 1 }, { askBack: 'yes' }, { replaces: 'x' },
+    { wake: true, review: true }, { turn: 'short' }, { quest: 'q_short' }, { text: '' }, { state: 'completed' }])
     await status(post('tasks/create', { ...request, ...patch }), 400)
   await status(post('tasks/create', { ...request, from: 'member', to: 'chief' }), 403)
   await status(post('tasks/create', request), 200)
@@ -1149,6 +1152,7 @@ test('task endpoints use workspace authentication, reject ambiguous inputs and k
   assert.doesNotMatch(JSON.stringify(tasks), /PRIVATE/)
   assert.equal((await status(post('tasks/cancel', { turn }), 200)).state, 'cancelled')
   await status(post('tasks/cancel', { turn }), 409)
+  await status(post('tasks/resume', { turn }), 409)
   assert.deepEqual(await status(post('workspace'), 200), { revision, workspace })
   await close()
 })

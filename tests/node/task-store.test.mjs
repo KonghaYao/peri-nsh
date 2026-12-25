@@ -129,3 +129,17 @@ test('a dangling task file link cannot be mistaken for a new queue', { skip: pro
   await assert.rejects(store.read(), { code: 'tasks_unavailable' })
   await assert.rejects(store.update((rows) => rows.push(task())), { code: 'tasks_unavailable' })
 })
+
+test('recovery rejects orphan deliveries and inconsistent review relationships', async t => {
+  const { store } = await setup(t)
+  const audit = { id: turn(), created: Date.now(), phase: 'queued', text: '验收' }
+  const row = task({ wake: false, review: true, state: 'cancelled', text: undefined })
+  for (const fields of [
+    { audit }, { state: 'reviewing' }, { state: 'reviewing', audit: { ...audit, phase: 'completed' } },
+    { state: 'active', askBack: true, ask: { ...audit, requestId: 'elicit_1', question: '问题', workId: turn() } },
+    { state: 'completed', verdict: 'passed' }, { parent: turn(), supersededBy: turn() }, { attempts: [row.turn] },
+  ]) {
+    await assert.rejects(store.update(rows => rows.push({ ...row, ...fields })), { code: 'tasks_unreadable' })
+  }
+  assert.deepEqual(await store.read(), [])
+})

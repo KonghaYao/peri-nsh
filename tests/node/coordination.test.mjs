@@ -329,3 +329,204 @@ test('a project lead forwarding a received Quest preserves the exact parent dele
   await f.restart()
   assert.equal((await f.row(child)).parent, parent.turn)
 })
+
+const approve = evidence => JSON.stringify({ decision: 'pass', evidence, summary: '已核对' })
+const rework = reason => JSON.stringify({ decision: 'rework', reason })
+
+async function completeWork(f, task, output) {
+  const { workId } = await f.advance(task, 'active')
+  f.record(task.to, workId, 'completed', output, task.text)
+  await f.api.tick()
+  return f.row(task)
+}
+
+async function grade(f, task, verdict) {
+  const { audit } = await f.advance(task, 'reviewing')
+  await f.api.tick()
+  assert.equal((await f.row(task)).audit.phase, 'active')
+  f.record(task.from, audit.id, 'completed', verdict)
+  await f.api.tick()
+  return f.row(task)
+}
+
+test('only confirmed children count, review waits for every branch, and results roll up through direct supervisors', async t => {
+  const f = await fixture(t)
+  const parent = { ...job('lead', '发布检查'), review: true }
+  const child = to => ({ ...job(to), from: 'lead', quest: parent.turn, wake: true })
+  const a = child('qa'), b = child('dev')
+  await f.api.create(parent)
+  const plan = await completeWork(f, parent, '1. 分派给【测试】：验证\n- 分派给【开发】: 改进')
+  assert.equal(plan.children.missing, 2)
+  await f.api.tick()
+  assert.equal(f.calls.length, 1)
+  const first = await f.api.create(a)
+  assert.equal(first.review, true)
+  assert.equal(first.wake, false)
+  await completeWork(f, a, '检查完成')
+  const done = await grade(f, a, approve('证据 A'))
+  assert.equal(done.parent, parent.turn)
+  await f.restart()
+  await f.api.tick()
+  assert.deepEqual((await f.row(parent)).children, { total: 1, passed: 1, missing: 1, blocked: 0 })
+  await f.api.create(b)
+  await completeWork(f, b, '实现完成')
+  assert.equal((await f.row(parent)).state, 'children')
+  await grade(f, b, approve('证据 B'))
+  const result = await grade(f, parent, approve('版本已验证'))
+  assert.equal(result.verdict, 'passed')
+  assert.equal(result.returnState, 'unread')
+  assert.equal((await f.api.read(parent)).returnState, 'read')
+  const audits = f.calls.filter(c => c.text.startsWith('任务验收'))
+  assert.deepEqual(audits.map(c => c.sessionId), ['lead', 'lead', 'ceo'])
+  assert.match(audits[2].text, /证据 A.*证据 B/)
+  assert.equal((await f.api.list()).tasks.length, 3)
+  await assert.rejects(f.api.create(child('qa')), { status: 409 })
+  await assert.rejects(f.api.create({ ...job(), quest: result.audit.id }), { status: 409 })
+})
+
+test('waiving a suggestion cannot bypass a failed or cancelled child, but explicit replacement can repair it', async t => {
+  const f = await fixture(t)
+  const parent = { ...job('lead'), review: true }
+  const child = { ...job('qa'), from: 'lead', quest: parent.turn }
+  await f.api.create(parent)
+  await completeWork(f, parent, '分派给【测试】：验证\n分派给【开发】：改进')
+  await f.api.create(child)
+  await f.api.cancel(child)
+  const waiting = await f.api.resume({ turn: parent.turn, waive: parent.turn })
+  assert.deepEqual(waiting.children, { total: 1, passed: 0, missing: 0, blocked: 1 })
+  await assert.rejects(f.api.resume(parent), { status: 409 })
+  await f.api.tick()
+  assert.equal((await f.row(parent)).state, 'children')
+  const unrelated = { ...child, text: '其他检查', turn: newTurn() }
+  await f.api.create(unrelated)
+  await completeWork(f, unrelated, '检查完成')
+  await grade(f, unrelated, approve('另一项证据'))
+  assert.equal((await f.row(parent)).children.blocked, 1)
+  const replacement = { ...child, turn: newTurn(), replaces: child.turn }
+  await assert.rejects(f.api.create({ ...replacement, to: 'dev' }), { status: 409 })
+  await f.api.create(replacement)
+  await assert.rejects(f.api.create({ ...replacement, turn: newTurn() }), { status: 409 })
+  await completeWork(f, replacement, '完成验证')
+  await grade(f, replacement, approve('检查记录'))
+  assert.equal((await f.row(child)).supersededBy, replacement.turn)
+  assert.equal((await grade(f, parent, approve('交付'))).state, 'completed')
+})
+
+test('invalid decisions pause without retry or completion and manual resume rechecks only the result', async t => {
+  const f = await fixture(t)
+  const task = { ...job(), review: true }
+  await f.api.create(task)
+  await completeWork(f, task, '成员自报通过')
+  const invalid = ['通过', '{}', approve(' '), rework(''), '{"decision":"pass","evidence":"x","summary":"ok","reason":"redo"}']
+  for (const value of invalid) {
+    const paused = await grade(f, task, value)
+    assert.equal(paused.state, 'paused')
+    assert.equal(paused.evidence, undefined)
+    await f.restart()
+    await f.api.tick()
+    assert.equal((await f.row(task)).state, 'paused')
+    await f.api.resume(task)
+  }
+  const passed = await grade(f, task, approve('记录 14'))
+  assert.equal(passed.exchanges.length, invalid.length)
+  assert.equal(passed.reworks, 0)
+  assert.equal(f.calls.filter(c => c.sessionId === task.to).length, 1)
+})
+
+test('rework keeps the root key and original input, stops after two unchanged results or four returns', async t => {
+  for (const changes of [false, true]) {
+    const f = await fixture(t)
+    const task = { ...job(), review: true }
+    await f.api.create(task)
+    const limit = changes ? 4 : 3
+    for (let i = 1; i <= limit; i++) {
+      await completeWork(f, task, changes ? '版本 ' + i : '没有变化')
+      const result = await grade(f, task, rework('需要修改 ' + i))
+      assert.equal(result.turn, task.turn)
+      if (i < limit) {
+        assert.equal(result.state, 'queued')
+        assert.notEqual(result.workId, task.turn)
+        await f.restart()
+      } else {
+        assert.equal(result.state, 'paused')
+        assert.equal(result.reworks, limit - 1)
+      }
+    }
+    assert.equal((await f.api.list()).tasks.length, 1)
+    assert.equal(f.calls.filter(c => c.text.startsWith('任务返工')).length, limit - 1)
+    assert.equal((await f.api.cancel(task)).state, 'cancelled')
+  }
+})
+
+test('an unconfirmed late child cannot race an already queued audit or be created from the audit turn', async t => {
+  const f = await fixture(t)
+  const parent = { ...job('lead'), review: true }
+  await f.api.create(parent)
+  await completeWork(f, parent, '已交付')
+  const queued = await f.advance(parent, 'reviewing')
+  await assert.rejects(f.api.create({ ...job(), from: 'lead', quest: parent.turn }), { status: 409 })
+  assert.equal(queued.audit.phase, 'queued')
+  assert.equal((await f.api.cancel(parent)).state, 'cancelled')
+  await f.api.tick()
+  assert.equal(f.calls.length, 1)
+})
+
+test('two suggestions for the same member require separate dispatches or an explicit waiver', async t => {
+  const f = await fixture(t)
+  const root = { ...job('lead'), review: true }
+  await f.api.create(root)
+  const plan = await completeWork(f, root, '分派给【测试】：冒烟\n分派给【测试】：回归')
+  assert.equal(plan.children.missing, 2)
+  const child = { ...job('qa', '冒烟'), from: 'lead', quest: root.turn }
+  await f.api.create(child)
+  await completeWork(f, child, '冒烟结果')
+  await grade(f, child, approve('已验证冒烟'))
+  await f.api.tick()
+  const waiting = await f.row(root)
+  assert.equal(waiting.state, 'children')
+  assert.equal(waiting.children.missing, 1)
+  const second = { ...child, turn: newTurn(), text: '回归' }
+  await f.api.create(second)
+  await completeWork(f, second, '回归结果')
+  await grade(f, second, approve('已验证回归'))
+  assert.equal((await grade(f, root, approve('已核实两项'))).children.passed, 2)
+})
+
+test('nested supervisors settle bottom up after a restart without skipping the middle level', async t => {
+  const f = await fixture(t)
+  f.workspace.sessions.dev.member.lead = true
+  const root = { ...job('lead'), review: true }
+  const middle = { ...job('dev'), from: 'lead', quest: root.turn }
+  const leaf = { ...job('qa'), from: 'dev', quest: middle.turn }
+  for (const [task, message] of [[root, '分派给【开发】：修复'], [middle, '分派给【测试】：核验'], [leaf, '测试记录']]) {
+    assert.equal((await f.api.create(task)).review, true)
+    await completeWork(f, task, message)
+  }
+  await f.restart()
+  await grade(f, leaf, approve('记录一'))
+  assert.equal((await f.row(root)).state, 'children')
+  await grade(f, middle, approve('记录二'))
+  await f.restart()
+  await grade(f, root, approve('记录三'))
+  assert.deepEqual(f.calls.filter(c => c.text.startsWith('任务验收')).map(c => c.sessionId), ['dev', 'lead', 'ceo'])
+  assert.match(f.calls.at(-1).text, /记录二/)
+  assert.doesNotMatch(f.calls.at(-1).text, /记录一/)
+})
+
+test('resuming a delayed final answer discovers proposals before any supervisor review', async t => {
+  const f = await fixture(t)
+  const root = { ...job('lead'), review: true }
+  await f.api.create(root)
+  await completeWork(f, root, '')
+  await f.advance(root, 'paused')
+  await f.restart()
+  f.record('lead', root.turn, 'completed', '分派给【测试】：请验证', root.text)
+  await f.api.resume(root)
+  await f.api.tick()
+  assert.equal((await f.row(root)).children.missing, 1)
+  assert.equal(f.calls.length, 1)
+  await assert.rejects(f.api.resume(root), { status: 409 })
+  await assert.rejects(f.api.resume({ turn: root.turn, waive: newTurn() }), { status: 409 })
+  await f.api.resume({ turn: root.turn, waive: root.turn })
+  assert.equal((await grade(f, root, approve('已由首席直接确认'))).state, 'completed')
+})
