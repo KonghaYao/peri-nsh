@@ -1,4 +1,4 @@
-import { createActions } from './actions.mjs'
+import { createActions, createClarifications } from './actions.mjs'
 import { createAgentClient, protocolError } from './agents.mjs'
 import { events, observeTurn } from './events.mjs'
 import { HttpError } from '../errors.mjs'
@@ -199,6 +199,7 @@ export function createTransport(config) {
     sessionForCreation: client.sessionForCreation,
     list: client.list,
     submit: (prompt) => submit(client, prompt),
+    ...createClarifications(client),
     inspect: history.inspect,
     load: history.load,
     search: history.search,
