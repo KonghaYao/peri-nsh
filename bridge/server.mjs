@@ -13,6 +13,7 @@ import { staticFile } from './http/static.mjs'
 import { connectMini, failStartup } from './mini.mjs'
 import { createTurns } from './http/turn.mjs'
 import { createWorkspaceStore, defaultWorkspaceFile } from './workspace.mjs'
+import { readTemplates } from './templates.mjs'
 import { createGitService, defaultReposDir } from './git.mjs'
 import { resolveSettingsSource, createSettingsStore } from './mcp/settings.mjs'
 import { createRegistryClient } from './mcp/registry.mjs'
@@ -140,6 +141,8 @@ function createApi({ cwd, desktop, transport, turns, workspaces, git, instanceId
         return json(res, await transport.list(body))
       case 'workspace':
         return json(res, await workspaces.read())
+      case 'templates':
+        return json(res, await readTemplates())
       case 'workspace/save':
         return json(res, await workspaces.save(body.baseRevision, body.workspace))
       case 'git/github':

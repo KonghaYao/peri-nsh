@@ -107,6 +107,69 @@ test("任务关联写入冲突时不提交，也不覆盖对方输入", async ()
   expect(a.value("任务内容")).toBe("核对约定");
 });
 
+test("任务链和成员第二行同步显示确认后的任务，跨会话仍可见，结束后恢复摘要", async () => {
+  const server = setup();
+  for (let i = 0; i < 6; i++) {
+    server.workspace!.sessions["other-" + i] = {
+      project: "super", position: i, member: { name: "协作者 " + i, role: "" },
+    };
+  }
+  const a = await openWeb({ network: routes(server, {
+    [api + "send"]: { body: start, parts: [{ body: end, delay: 5000 }] },
+  }) });
+  const worker = "id:sidebar >> label:工程师 >> ";
+  expect(a.shows("id:sidebar >> label:工程师")).toBe(false);
+  await a.press("折叠 SuperAgent");
+  await choose(a);
+  await a.clear("任务内容");
+  await a.type("任务内容", "核对   交付清单");
+  expect(a.shows("id:sidebar-task")).toBe(false);
+  await a.press("确认分派");
+  await a.waitFor(worker + "text:执行中");
+  expect(a.shows(worker + "id:sidebar-task >> text:核对 交付清单")).toBe(true);
+  expect(a.shows(worker + "text:待发")).toBe(true);
+  expect(a.shows("id:sidebar >> label:技术负责人 >> id:sidebar-task")).toBe(false);
+  await a.press("任务链");
+  expect(a.shows("id:task-chain >> text:执行中")).toBe(true);
+  expect(a.shows("id:task-chain >> text:q_e724447f   ·   核对 交付清单")).toBe(true);
+  await a.press("id:sidebar >> label:研究员");
+  await a.waitFor("制定发布计划");
+  expect(a.shows(worker + "id:sidebar-task >> text:核对 交付清单")).toBe(true);
+  expect(JSON.stringify(server.workspace)).not.toContain("交付清单");
+  await a.wait(5200);
+  expect(a.shows("id:sidebar-task")).toBe(false);
+  expect(a.shows(worker + "text:核对完毕")).toBe(true);
+  expect(a.shows(worker + "text:待发")).toBe(true);
+  expect(sent(a, "send")).toHaveLength(1);
+});
+
+test("重连时仅展示与实时回合匹配的任务，摘要来自本回合输入", async () => {
+  const server = setup(), turn = "turn_input_recovered";
+  server.workspace!.tasks = [
+    { from: "boss", to: "worker", quest, turn, created: 1, status: "active" },
+    { from: "boss", to: "worker", quest, turn: "turn_input_other", created: 2, status: "active" },
+  ];
+  const a = await openWeb({ network: routes(server, {
+    [api + "load"]: { body: { sessionId: "worker", status: "in_progress", turnId: turn, messages: [
+      { role: "user", turnId: "turn_input_other", text: "旧任务" },
+      { role: "user", turnId: turn, text: "本轮核验" },
+      { role: "assistant", turnId: turn, text: "临时进度" },
+    ] } },
+    [api + "resume"]: { body: start, parts: [{ body: end, delay: 4000 }] },
+  }) });
+  expect(a.shows("id:sidebar-task")).toBe(false);
+  await a.press("id:sidebar >> label:工程师");
+  await a.waitFor("id:sidebar-task >> text:本轮核验");
+  expect(a.shows("id:sidebar >> text:临时进度")).toBe(false);
+  await a.press("任务链");
+  expect(a.shows("id:task-chain >> text:待核实")).toBe(true);
+  expect(a.shows("id:task-chain >> text:执行中")).toBe(true);
+  expect(sent(a, "load")).toHaveLength(1);
+  expect(sent(a, "send")).toHaveLength(0);
+  await a.wait(4200);
+  expect(a.shows("id:sidebar-task")).toBe(false);
+});
+
 test("后台成员待回答时首席能跳转处理，停止后任务未计为完成", async () => {
   const server = setup();
   const a = await openWeb({ network: routes(server, { [api + "send"]: {
@@ -118,6 +181,8 @@ test("后台成员待回答时首席能跳转处理，停止后任务未计为�
   await choose(a);
   await a.press("确认分派");
   await a.waitFor("待回答");
+  expect(a.shows("id:sidebar >> label:工程师 >> text:待回答")).toBe(true);
+  expect(a.shows("id:sidebar-task >> text:核对约定")).toBe(true);
   expect(a.shows("确认环境")).toBe(false);
   await a.press("返回运行中的聊天");
   await a.waitFor("开发环境");
@@ -125,6 +190,7 @@ test("后台成员待回答时首席能跳转处理，停止后任务未计为�
   await a.waitUntil(() => sent(a, "answer").length === 1);
   await a.press("停止生成");
   await a.wait(3000);
+  expect(a.shows("id:sidebar-task")).toBe(false);
   expect(server.workspace!.tasks![0].status).toBe("cancelled");
   expect(payload(a, "cancel").turnId).toBe(payload(a, "send").turnId);
   expect(sent(a, "send")).toHaveLength(1);
@@ -138,6 +204,7 @@ test("未确认任务保留原回合关联，按该回合核实结果，重开�
   await choose(a);
   await a.press("确认分派");
   await a.waitUntil(() => server.workspace?.tasks?.[0].status === "unknown");
+  expect(a.shows("id:sidebar-task")).toBe(false);
   expect(server.workspace!.drafts["t:worker"].text).toBe("不发送草稿");
   await a.press("任务链");
   await a.waitFor("待核实");

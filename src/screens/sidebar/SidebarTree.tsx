@@ -1,15 +1,16 @@
 import { transition } from "../../ui/motion";
 import { Scroll, Text, View, computed, effect, signal, untracked, type ViewRef, token } from "nsh";
 import { openThread } from "../../chat/navigation";
+import { activeTask, runningLabel, taskSummary } from "../../chat/taskStatus";
 import { waitingFor } from "../../chat/turn";
 import { dateLabel } from "../../domain";
 import { draftStatus } from "../../state/drafts";
-import { activeThread, allProjects, busy, current, data, group, navigate } from "../../state/workspace";
+import { activeThread, visibleProjects, busy, current, data, group, navigate } from "../../state/workspace";
 import { compact, page } from "../../state/shell";
 import { newMember } from "../../state/team";
 import { moveSidebarProject, moveSidebarThread, sidebarThreads } from "../../state/sessions";
 import { hover, row } from "../../ui/controls";
-import { Icon, IconButton } from "../../ui/index";
+import { Icon, IconButton, Tooltip } from "../../ui/index";
 import { adjacent, SidebarMenu } from "./SidebarMenu";
 import { sidebarDrag } from "./sidebarDrag";
 import { memberLimit, sidebarRows, type Insertion, type SidebarRow } from "./sidebarOrder";
@@ -23,7 +24,7 @@ export function SidebarStatus(p: { draftKey: string; session?: string }) {
   const pending = computed(() => draftStatus(p.draftKey));
   const running = computed(() => {
     if (!p.session || activeThread() !== p.session) return "";
-    return waitingFor() || "生成中";
+    return runningLabel();
   });
   return (
     <>
@@ -33,7 +34,7 @@ export function SidebarStatus(p: { draftKey: string; session?: string }) {
       <If when={running()}>
         <Text accessibilityLabel={running()} style={{
           fontSize: 12, numberOfLines: 1,
-          color: running() === "生成中" ? token("link") : token("warning"),
+          color: waitingFor() ? token("warning") : token("link"),
         }}>{running()}</Text>
       </If>
     </>
@@ -42,9 +43,13 @@ export function SidebarStatus(p: { draftKey: string; session?: string }) {
 
 function Member(p: { item: SidebarRow }) {
   const member = computed(() => data().sessions[p.item.id]?.member);
-  // Legacy chats already use their subject as the title. Only named members
-  // use a second line for a message or role, without fetching more history.
+  const task = computed(() => {
+    const live = activeTask();
+    return live?.to === p.item.id ? live : undefined;
+  });
   const subtitle = computed(() => {
+    const work = task();
+    if (work) return taskSummary(work);
     if (member() && p.item.preview) return p.item.preview.slice(0, 150).replace(/\s+/g, " ").trim();
     return p.item.updated ? dateLabel(p.item.updated) : "";
   });
@@ -62,9 +67,16 @@ function Member(p: { item: SidebarRow }) {
         <SidebarStatus draftKey={"t:" + p.item.id} session={p.item.id} />
       </View>
       <If when={subtitle()}>
-        <Text style={{ color: token("muted-foreground"), fontSize: 13, lineHeight: 18, numberOfLines: 1 }}>
-          {subtitle()}
-        </Text>
+        <View testID={task() ? "sidebar-task" : undefined}
+          accessibilityLabel={task() ? subtitle() : undefined}
+          tooltip={task() && !compact() ? <Tooltip label={subtitle()} placement="right" style={{ maxWidth: 320 }} /> : undefined}
+          style={{ ...row, gap: 5 }}>
+          <If when={task()}><Icon name="git-branch" size={12} tone="secondary" /></If>
+          <Text style={{ flex: 1, color: task() ? token("secondary-foreground") : token("muted-foreground"),
+            fontSize: 13, lineHeight: 18, numberOfLines: 1 }}>
+            {subtitle()}
+          </Text>
+        </View>
       </If>
     </View>
   );
@@ -77,8 +89,8 @@ function Row(p: {
   fold: () => void;
 }) {
   const project = () => p.item.kind === "project";
-  const sortable = () => project() ? allProjects().length > 1 : (sidebarThreads().get(p.item.project)?.length ?? 0) > 1;
-  const canTransfer = () => !project() && allProjects().length > 1 && !data().queued?.["t:" + p.item.id];
+  const sortable = () => project() ? visibleProjects().length > 1 : (sidebarThreads().get(p.item.project)?.length ?? 0) > 1;
+  const canTransfer = () => !project() && visibleProjects().length > 1 && !data().queued?.["t:" + p.item.id];
   const movable = computed(() => {
     if (project()) return sortable();
     if (busy() || activeThread() === p.item.id) return false;
@@ -200,14 +212,22 @@ function toggle(set: Set<string>, id: string) {
 export function SidebarTree() {
   const folded = signal(new Set<string>());
   const expanded = signal(new Set<string>());
-  const rows = computed(() => sidebarRows(allProjects(), sidebarThreads(), folded(), expanded(), compact()));
+  const rows = computed(() => sidebarRows(visibleProjects(), sidebarThreads(), folded(), expanded(), compact()));
   function reveal(project: string, id: string) {
     if (folded().has(project)) folded.update((set) => toggle(set, project));
     const index = sidebarThreads().get(project)?.findIndex((t) => t.id === id) ?? -1;
     if (index >= memberLimit && !expanded().has(project)) expanded.update((set) => new Set(set).add(project));
   }
-  // Task links and search may open members outside the currently visible rows.
-  // A manual fold stays in effect until the user navigates again.
+  // Reveal a recipient once on dispatch, even if the sender stays on screen.
+  // A manual fold survives later status changes and edits.
+  const recipient = computed(() => activeTask()?.to);
+  effect(() => {
+    const id = recipient();
+    if (id) untracked(() => {
+      const project = data().sessions[id]?.project;
+      if (project) reveal(project, id);
+    });
+  });
   effect(() => {
     const id = current();
     if (id) untracked(() => {

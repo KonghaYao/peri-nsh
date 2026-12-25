@@ -1,14 +1,14 @@
 import { entrance } from "../../ui/motion";
 import { Overlay, Scroll, Text, View, windowSize, type ViewRef, token } from "nsh";
 import { BaseButton } from "../../ui/base";
-import { allProjects } from "../../state/workspace";
+import { visibleProjects } from "../../state/workspace";
 import { sidebarThreads } from "../../state/sessions";
 import { hover, row, shadows } from "../../ui/controls";
 import { Icon, type Glyph } from "../../ui/index";
 import type { Insertion, SidebarRow } from "./sidebarOrder";
 
 export function adjacent(item: SidebarRow, direction: -1 | 1): Insertion | undefined {
-  const siblings = item.kind === "project" ? allProjects() : sidebarThreads().get(item.project) ?? [];
+  const siblings = item.kind === "project" ? visibleProjects() : sidebarThreads().get(item.project) ?? [];
   const i = siblings.findIndex((s) => s.id === item.id);
   if (i < 0 || !siblings[i + direction]) return;
   return { project: item.project, before: siblings[direction < 0 ? i - 1 : i + 2]?.id };
@@ -64,7 +64,7 @@ export function SidebarMenu(p: {
           <Text style={{ color: token("muted-foreground"), fontSize: 12, marginBottom: 4 }}>移到项目</Text>
         </View>
         <Scroll style={{ maxHeight: Math.min(204, windowSize().height * 0.34) }}>
-          <Each of={allProjects().filter((project) => project.id !== p.item.project)} key={(v) => v.id}>
+          <Each of={visibleProjects().filter((project) => project.id !== p.item.project)} key={(v) => v.id}>
             {(v) => (
               <MenuRow
                 title={v().title}

@@ -1,6 +1,7 @@
 import { cleanup, computed, effect, Scroll, signal, Text, token, untracked, View, windowSize } from "nsh";
 import { readPage, type History } from "../../chat/history";
-import { activeTurn, waitingFor } from "../../chat/turn";
+import { activeTurn } from "../../chat/turn";
+import { taskStatus, taskSummary } from "../../chat/taskStatus";
 import { openThread } from "../../chat/navigation";
 import { questId } from "../../chat/quest";
 import type { Message, TaskLink } from "../../domain";
@@ -8,23 +9,13 @@ import { draft, edit } from "../../state/drafts";
 import { canAssign, thread } from "../../state/sessions";
 import { close, show } from "../../state/shell";
 import { assignQuest, selectedTask } from "../../state/team";
-import { chain, markTask, participant, person, taskLinks, proposedWork, recipients, taskPreview } from "../../state/tasks";
+import { chain, markTask, participant, person, taskLinks, proposedWork, recipients } from "../../state/tasks";
 import { current, activeThread, data, epoch, flush, histories } from "../../state/workspace";
 import { hover, row } from "../../ui/controls";
 import { Button, Icon, ListItem } from "../../ui/index";
 import { Explain, Section } from "../../ui/form";
 import { DisclosureArrow } from "../../ui/motion";
 
-const states = {
-  pending: "准备中", active: "执行中", completed: "已完成", failed: "失败", cancelled: "已停止", unknown: "待核实",
-};
-function stateOf(t: TaskLink) {
-  if (t.status === "active" || t.status === "pending") {
-    if (activeThread() !== t.to || activeTurn() !== t.turn) return "待核实";
-    if (waitingFor()) return waitingFor();
-  }
-  return states[t.status];
-}
 function taskName(task: TaskLink) {
   return (task.from === current() ? "派给 " + person(task.to) : "来自 " + person(task.from));
 }
@@ -50,7 +41,7 @@ export function QuestTasks(p: { input: Message; reply: Message }) {
     <If when={sent().length || proposed().length}>
       <View style={{ ...row, flexWrap: "wrap", gap: 7, paddingBottom: 14 }}>
         <Each of={sent()} key={(task) => task.turn}>
-          {(task) => <Button label={person(task().to) + " · " + stateOf(task())} accessibilityLabel={"查看分派结果 " + person(task().to)}
+          {(task) => <Button label={person(task().to) + " · " + taskStatus(task())} accessibilityLabel={"查看分派结果 " + person(task().to)}
             variant="outline" shape="pill" size="sm" tone="secondary" style={{ maxWidth: "100%" }}
             icon={task().status === "completed" ? "circle-check" : "git-branch"} onPress={() => showTask(task())} />}
         </Each>
@@ -68,13 +59,6 @@ export function TaskChain() {
   effect(() => { current(); epoch(); open.set(false); });
   const latest = computed(() => thread()?.messages.findLast((m) => m.role === "user" && !!m.turnId));
   const count = computed(() => chain().filter((t) => t.status === "completed").length);
-  // Never substitute the thread's latest reply for the requested turn.
-  const summary = (task: TaskLink) => {
-    const known = taskPreview(task);
-    if (known) return known;
-    const input = histories()[task.to]?.messages.find((m) => m.turnId === task.turn && m.role === "user");
-    return input?.text.trim().slice(0, 96).replace(/\s+/g, " ") || "Task " + task.turn.slice(-8);
-  };
   return (
     <If when={current() && (canAssign() || chain().length)}>
       <View testID="task-chain" style={{ marginBottom: 8, borderWidth: 1, borderColor: token("border"), borderRadius: 13, paddingHorizontal: 5 }}>
@@ -104,11 +88,11 @@ export function TaskChain() {
                   <View style={{ flex: 1, gap: 3 }}>
                     <Text style={{ fontSize: 14, color: token("foreground"), numberOfLines: 1 }}>{taskName(t())}</Text>
                     <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>
-                      {questId(t().quest) + "   ·   " + summary(t())}
+                      {questId(t().quest) + "   ·   " + taskSummary(t())}
                     </Text>
                   </View>
                   <Text style={{ fontSize: 13, color: t().status === "failed" ? token("destructive") : token("secondary-foreground") }}>
-                    {stateOf(t())}
+                    {taskStatus(t())}
                   </Text>
                   <Icon name="chevron-right" size={15} tone="muted" />
                 </View>
@@ -168,7 +152,7 @@ export function TaskDetail() {
   }
   return (
     <View>
-      <Explain>{person(task.from) + " → " + person(task.to) + "　·　" + stateOf(row() ?? task)}</Explain>
+      <Explain>{person(task.from) + " → " + person(task.to) + "　·　" + taskStatus(row() ?? task)}</Explain>
       <Explain>{"Quest · " + questId(task.quest) + "　/　Task · " + task.turn.slice(-8)}</Explain>
       <If when={pending()}><Explain>正在读取任务…</Explain></If>
       <If when={error()}><Explain>{error()}</Explain></If>

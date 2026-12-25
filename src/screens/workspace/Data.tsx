@@ -1,6 +1,6 @@
 import { Text, View, signal, token } from "nsh";
 import { phone, show } from "../../state/shell";
-import { data, flush, ready, storageError, unreadable } from "../../state/workspace";
+import { visibleProjects, data, flush, ready, storageError, unreadable } from "../../state/workspace";
 import { exportText } from "../../storage/export";
 import { autoConnect, web } from "../../client/api";
 import { row } from "../../ui/controls";
@@ -44,7 +44,7 @@ export function LocalData() {
       }>
         <View style={{ marginHorizontal: 8 }}>
           <Text style={{ fontSize: 17, lineHeight: 27, color: token("foreground"), marginBottom: 6 }}>当前工作区</Text>
-          <DataRow label="本地项目" value={data().projects.length + " 个"} />
+          <DataRow label="本地项目" value={visibleProjects().length + " 个"} />
           <DataRow label="已关联聊天" value={projectThreads() + " 条"} />
           <DataRow label="项目来源" value={data().sources.length + " 份"} />
           <DataRow label="工作区数据大小" value={bytes < 1048576

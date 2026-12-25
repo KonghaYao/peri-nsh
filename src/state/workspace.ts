@@ -39,9 +39,21 @@ export const cursor = () => cursorState();
 /** Loaded thread histories keyed by session id (tracked where it is read). */
 export const histories = () => historiesState();
 export const allProjects = computed(() => dataState().projects);
+const allSources = computed(() => dataState().sources);
+// Mini can discover unassigned sessions into the original default project.
+// Keep that ownership intact, but don't give an unused container a sidebar row.
+const linkedSessions = computed(() => data().sessions);
+const hasDefaultContent = computed(() => allSources().some((s) => s.project === "default") ||
+  Object.values(linkedSessions()).some((s) => s.project === "default"));
+const showDefault = computed(() => {
+  const w = data(), draft = w.drafts["p:default"];
+  return !!(draft?.text.trim() || draft?.sources.length || draft?.model || draft?.unconfirmed || w.queued?.["p:default"] ||
+    hasDefaultContent());
+});
+export const visibleProjects = computed(() => allProjects().filter((p) =>
+  p.id !== "default" || p.title !== "我的项目" || p.instructions || p.git || showDefault()));
 export const group = computed(() => dataState().project);
 export const project = computed(() => allProjects().find((p) => p.id === group()));
-const allSources = computed(() => dataState().sources);
 export const sources = computed(() => allSources().filter((s) => s.project === group()));
 
 /** Whether a workspace has been loaded (tracked where it is read). */

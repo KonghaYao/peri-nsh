@@ -1,7 +1,7 @@
 import { cleanup, computed, signal, Text, token, View } from "nsh";
 import { delegate } from "../../chat/turn";
 import { questId } from "../../chat/quest";
-import { activeThread, allProjects, busy, data } from "../../state/workspace";
+import { activeThread, allProjects, visibleProjects, busy, data } from "../../state/workspace";
 import { assignment, memberEditor, memberProblem, newMember, saveMember } from "../../state/team";
 import { proposedWork, recipients, taskLinks } from "../../state/tasks";
 import { newProject } from "../../state/projectDraft";
@@ -92,10 +92,10 @@ export function AssignmentForm() {
         <If when={!results().length && options().length}><Explain>没有匹配的成员。</Explain></If>
         <If when={!options().length}>
           <Explain>先在项目下创建成员，再从这条 Quest 分派任务。</Explain>
-          <Each of={allProjects().filter((p) => data().sessions[from]?.chief || p.id === data().sessions[from]?.project)}>
+          <Each of={visibleProjects().filter((p) => data().sessions[from]?.chief || p.id === data().sessions[from]?.project)}>
             {(p) => <ListItem label={"在 " + p().title + " 新建成员"} icon="plus" onPress={() => newMember(p().id)} />}
           </Each>
-          <If when={!allProjects().length}><ListItem label="新建项目" icon="folder-plus" onPress={newProject} /></If>
+          <If when={!visibleProjects().length}><ListItem label="新建项目" icon="folder-plus" onPress={newProject} /></If>
         </If>
       </If>
       <If when={busy() || activeThread()}><Explain>{busy() ? "正在准备会话…" : "请等待当前回合结束后再分派。"}</Explain></If>

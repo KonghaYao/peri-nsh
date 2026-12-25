@@ -16,7 +16,8 @@ import { ProjectForm } from "../workspace/ProjectSettings";
 import { Mcp } from "../workspace/Mcp";
 import { Dialog, dismiss } from "./Dialog";
 import { autoConnect, connecting, web } from "../../client/api";
-import { ask, loadHistory, stop, waitingFor } from "../../chat/turn";
+import { runningLabel } from "../../chat/taskStatus";
+import { ask, loadHistory, stop } from "../../chat/turn";
 
 function Drawer() {
   const mounted = signal(false);
@@ -117,7 +118,7 @@ export function Workbench() {
               >
                 <Button
                   accessibilityLabel="返回运行中的聊天"
-                  label={(waitingFor() || "生成中") + " · " + (threads().find((t) => t.id === activeThread())?.title || "Peri")}
+                  label={runningLabel() + " · " + (threads().find((t) => t.id === activeThread())?.title || "Peri")}
                   onPress={() => openThread(activeThread())}
                   style={{ flex: 1 }}
                 />

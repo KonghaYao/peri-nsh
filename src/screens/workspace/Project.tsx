@@ -125,7 +125,7 @@ export function Project() {
           <Illustration scene="sail" width={phone() ? 148 : 192} />
         </If>
         <Text style={{ color: token("foreground"), fontSize: 25 }}>创建你的第一个项目</Text>
-        <Text style={{ fontSize: 15, color: token("secondary-foreground") }}>用项目整理聊天、资料和工作说明。</Text>
+        <Text style={{ fontSize: 15, color: token("secondary-foreground") }}>选择团队模板，定义每位 Agent 的职责。</Text>
         <Button accessibilityLabel="新建项目" label="新建项目" icon="plus" tone="primary" variant="accent" size="lg" paddingX={18} onPress={newProject} />
       </View>
     }>

@@ -113,7 +113,7 @@ test('same-origin web requests require this launch’s secret, including discove
   const one = await setup(t)
   const two = await setup(t)
   const { Authorization, ...bare } = one.headers
-  for (const method of ['info', 'list', 'send', 'permission', 'answer', 'desktop']) {
+  for (const method of ['info', 'list', 'templates', 'send', 'permission', 'answer', 'desktop']) {
     const denied = await one.post(method, {}, { headers: bare })
     assert.equal(denied.headers.get('X-Peri-Web-Session'), null)
     await status(denied, 401)
@@ -130,6 +130,25 @@ test('same-origin web requests require this launch’s secret, including discove
   const native = await one.post('info', {}, { headers: { ...content, Authorization } })
   assert.equal(native.headers.get('X-Peri-Web-Session'), null)
   await status(native, 200)
+})
+
+test('templates use only bundled definitions and never prepare sessions or change the workspace', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'peri-templates-'))
+  t.after(() => rm(cwd, { recursive: true, force: true }))
+  await mkdir(join(cwd, 'template'))
+  await writeFile(join(cwd, 'template/01-software.md'), '# Untrusted\nTest\n## Owner\nUnknown')
+  const { post, headers } = await setup(t, {}, { cwd, workspaceFile: join(cwd, 'workspace.json') })
+  await status(post('templates', {}, { headers: { ...headers, 'X-Peri-Instance': 'old' } }), 409)
+  await status(post('templates', { path: cwd }), 400)
+  const { templates } = await status(post('templates'), 200)
+  const bundled = templates.filter(({ id }) => ['01-software', '02-research', '03-editorial'].includes(id))
+  assert.deepEqual(bundled.map(({ title }) => title), ['软件研发', '调研分析', '内容创作'])
+  assert.deepEqual(bundled[0].members.map(({ name }) => name), ['项目负责人', '全栈工程师', '质量与发布工程师'])
+  for (const { instructions, members } of bundled) {
+    assert.ok(instructions && members.every(({ role }) => role.trim()))
+    assert.deepEqual(members.map(({ lead }) => lead), [true, undefined, undefined])
+  }
+  assert.deepEqual(await status(post('workspace'), 200), { workspace: null, revision: '' })
 })
 
 test('launch URL token pairs once and exposes a usable web session', async (t) => {

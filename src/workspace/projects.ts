@@ -1,16 +1,24 @@
 import { type Project, type Thread, uid } from "../domain";
-import { busy, activeThread, change, data, navigate, flush, flushAndNotify } from "../state/workspace";
-import { close, tell } from "../state/shell";
+import { busy, epoch, activeThread, change, data, navigate, flush, flushAndNotify } from "../state/workspace";
+import { close, tell, visit } from "../state/shell";
 import { requestClone } from "../state/git";
 import { thread, nameConflict, archiveSession, linkSession, unlinkSession } from "../state/sessions";
 import { gitUrlProblem, normalizeGitUrl, sameGitUrl } from "../../shared/git-url.mjs";
+import { agentDrafts, editProjectDraft, projectDraft } from "../state/projectDraft";
+import { membersProblem, prepareMembers } from "../state/team";
 
-export async function saveProject(
-  title: string,
-  instructions: string,
-  create: boolean,
-  gitUrl = "",
-): Promise<boolean> {
+export async function saveProject(): Promise<boolean> {
+  const { title, instructions, mode, gitUrl, projectId } = projectDraft();
+  const create = mode === "new";
+  const members = agentDrafts();
+  const generation = epoch(), page = visit();
+  if (members.length) {
+    const problem = membersProblem(members);
+    if (problem || busy() || activeThread()) {
+      tell(problem || "请先结束当前操作");
+      return false;
+    }
+  }
   const name = title.trim();
   if (!name) {
     tell("请填写项目名");
@@ -29,12 +37,16 @@ export async function saveProject(
     tell("请检查 Git 仓库地址");
     return false;
   }
-  const id = create ? uid() : data().project;
+  const id = projectId || uid();
   if (data().projects.some((p) => p.title === name && p.id !== id)) {
     tell("这个项目名已在使用");
     return false;
   }
-  const previous = create ? undefined : data().projects.find((p) => p.id === id);
+  const previous = data().projects.find((p) => p.id === id);
+  if (projectId && (!previous || (!create && data().project !== id))) {
+    tell("项目已变更，请重新打开");
+    return false;
+  }
   const next: Project = {
     id,
     title: name,
@@ -44,15 +56,27 @@ export async function saveProject(
   const shouldClone =
     !!normalizedGit &&
     (create || !previous?.git || !sameGitUrl(previous.git.url, normalizedGit));
-  change({
-    projects: create ? [...data().projects, next] : data().projects.map((p) => (p.id === id ? next : p)),
-  });
-  navigate(id);
-  const saved = await flush();
-  if (!saved) return false;
-  if (shouldClone && normalizedGit) {
-    await requestClone(id, normalizedGit);
+  if (!create || !previous) {
+    change({
+      projects: create ? [...data().projects, next] : data().projects.map((p) => (p.id === id ? next : p)),
+    });
   }
+  if (members.length) {
+    // Freeze the submitted plan. A retry resumes this exact group, never
+    // creates a second project or rewrites a member who has already started.
+    editProjectDraft({ projectId: id });
+    if (!(await prepareMembers(id, members)) || epoch() !== generation) return false;
+    const first = members.find((m) => m.lead) ?? members[0];
+    const session = Object.keys(data().sessions).find((key) => {
+      const link = data().sessions[key];
+      return link.project === id && link.member?.name === first.name.trim();
+    });
+    if (visit() === page) navigate(id, session);
+  } else {
+    navigate(id);
+  }
+  if (!(await flush()) || generation !== epoch()) return false;
+  if (shouldClone && normalizedGit) await requestClone(id, normalizedGit);
   return true;
 }
 export function discardProject() {

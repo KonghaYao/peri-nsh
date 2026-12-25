@@ -4,7 +4,7 @@ import { MEMBER_NAME_MAX, MEMBER_ROLE_MAX } from "../../shared/workspace.mjs";
 import { ensureSession } from "../client/api";
 import { openThread } from "../chat/navigation";
 import { busy, activeThread, setBusy, current, data, change, epoch, flush, navigate, storageError } from "./workspace";
-import { show, tell, fail, visit } from "./shell";
+import { show, tell, visit } from "./shell";
 import { canAssign, chiefId, mergeHistory, nameConflict, thread } from "./sessions";
 export { canAssign, chiefId, isChief } from "./sessions";
 export { taskSource } from "./tasks";
@@ -33,18 +33,35 @@ export function openChief() {
   if (id) return openThread(id);
   void preparePerson("");
 }
-export function memberProblem(project: string, id: string, name: string, role: string) {
+function definitionProblem(name: string, role: string) {
   if (!name.trim()) return "请填写成员名称";
   if (name.trim().length > MEMBER_NAME_MAX || /[\x00-\x1f\x7f]/.test(name.trim())) return "名称限 40 字以内的单行文字";
   if (role.trim().length > MEMBER_ROLE_MAX) return "职责说明不能超过 500 字";
-  if (name.trim() === "首席执行官" || nameConflict(project, id, name.trim())) return "该名称已在使用";
+  if (name.trim() === "首席执行官") return "该名称已在使用";
   return "";
+}
+export function memberProblem(project: string, id: string, name: string, role: string) {
+  return definitionProblem(name, role) || (nameConflict(project, id, name.trim()) ? "该名称已在使用" : "");
+}
+export function membersProblem(members: readonly Member[]) {
+  const names = new Set<string>();
+  for (const [index, member] of members.entries()) {
+    const name = member.name.trim();
+    const problem = definitionProblem(name, member.role);
+    if (problem) return "第 " + (index + 1) + " 位成员 · " + problem;
+    if (names.has(name)) return "成员名称「" + name + "」重复";
+    names.add(name);
+  }
+  return "";
+}
+function normalizeMember(value: Member): Member {
+  return { name: value.name.trim(), role: value.role.trim(), ...(value.lead ? { lead: true } : {}) };
 }
 export async function saveMember(value: Member) {
   const { project, id } = memberEditor();
   const problem = memberProblem(project, id, value.name, value.role);
   if (problem) return tell(problem);
-  const member = { ...value, name: value.name.trim(), role: value.role.trim() };
+  const member = normalizeMember(value);
   if (!id) return preparePerson(project, member);
   const link = data().sessions[id];
   if (!link || id !== current() || link.project !== project || link.chief) return tell("会话已变更");
@@ -54,40 +71,90 @@ export async function saveMember(value: Member) {
   await flush();
 }
 
-// Keep the creation key for a lost acknowledgement. Never attach a second
-// identity to a session already owned by this workspace.
-let retry: { generation: number; identity: string; key: string } | undefined;
-async function preparePerson(projectId: string, member?: Member) {
-  if (busy() || activeThread()) return tell("请先结束当前操作");
+// Retry only missing sessions. A previous attempt may have committed part
+// of the team, or lost the acknowledgement for the next Mini session.
+export async function prepareMembers(projectId: string, members: readonly Member[]): Promise<boolean> {
+  const problem = membersProblem(members);
+  if (problem) {
+    tell(problem);
+    return false;
+  }
+  const pending: Member[] = [];
+  const sessions = Object.values(data().sessions).filter((link) => link.project === projectId);
+  for (const member of members.map(normalizeMember)) {
+    const existing = sessions.find((link) => link.member?.name === member.name);
+    if (!existing) pending.push(member);
+    else if (existing.archived || existing.member?.role !== member.role || !!existing.member.lead !== !!member.lead) {
+      tell("「" + member.name + "」已归档或职责不同，未覆盖已有成员");
+      return false;
+    }
+  }
+  return prepareSessions(projectId, { kind: "template", members: pending });
+}
+
+function preparePerson(projectId: string, member?: Member) {
+  return prepareSessions(projectId, { kind: "single", member });
+}
+
+let retryEpoch = -1;
+const retryKeys = new Map<string, string>();
+type Creation = { kind: "single"; member?: Member } | { kind: "template"; members: Member[] };
+
+async function prepareSessions(projectId: string, creation: Creation) {
+  if (busy() || activeThread()) {
+    tell("请先结束当前操作");
+    return false;
+  }
   const group = data().projects.find((p) => p.id === projectId);
-  if (member && !group) return tell("请先选择项目");
-  const title = member?.name ?? "首席执行官";
+  const single = creation.kind === "single";
+  if (!group && (!single || creation.member)) {
+    tell("请先选择项目");
+    return false;
+  }
+  // Project creation may still be cloning the repo. An empty template
+  // session gets its worktree on first send or delegation.
+  const git = single ? group?.git?.url : undefined;
   const generation = epoch(), page = visit();
-  const identity = JSON.stringify([projectId, title, group?.git?.url]);
-  if (retry?.generation !== generation || retry.identity !== identity)
-    retry = { generation, identity, key: String(Date.now()).padStart(13, "0") + "-" + uid() };
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  if (retryEpoch !== generation) {
+    retryEpoch = generation;
+    retryKeys.clear();
+  }
+  let preparing = "";
   setBusy(true);
   try {
-    if (!(await flush())) return tell(storageError() || "未能保存工作区");
-    if (generation !== epoch() || page !== visit()) return;
-    const result = await ensureSession({ title, projectId: group?.git ? projectId : undefined }, controller.signal, retry.key);
-    if (generation !== epoch()) return;
-    const id = result.sessionId;
-    retry = undefined;
-    if (data().sessions[id] || (!member && chiefId())) return tell("会话已存在，请重新载入");
-    batch(() => {
-      const link = member ? { project: projectId, member } : { project: "", chief: true as const };
-      change({ sessions: { ...data().sessions, [id]: link } });
-      mergeHistory(id, { title, model: result.model, messages: [], loaded: true, updated: Date.now() });
-      if (visit() === page) navigate(projectId, id);
-    });
-    await flush();
+    if (!(await flush())) throw Error(storageError() || "未能保存工作区");
+    if (generation !== epoch() || (single && page !== visit())) return false;
+    for (const member of single ? [creation.member] : creation.members) {
+      const title = member?.name ?? "首席执行官";
+      if (!single) preparing = title;
+      const identity = JSON.stringify([projectId, title, git]);
+      const key = retryKeys.get(identity) ?? String(Date.now()).padStart(13, "0") + "-" + uid();
+      retryKeys.set(identity, key);
+      const result = await ensureSession({ title, projectId: git ? projectId : undefined }, AbortSignal.timeout(30000), key);
+      if (generation !== epoch()) return false;
+      const id = result.sessionId;
+      if (data().sessions[id] || (!member && chiefId())) throw Error("会话已存在，请重新载入");
+      if (member && (!data().projects.some((p) => p.id === projectId) || nameConflict(projectId, "", title)))
+        throw Error("项目或成员已变更，请重新核对");
+      retryKeys.delete(identity);
+      batch(() => {
+        const link = member ? { project: projectId, member } : { project: "", chief: true as const };
+        change({ sessions: { ...data().sessions, [id]: link } });
+        mergeHistory(id, { title, model: result.model, messages: [], loaded: true, updated: Date.now() });
+        if (single && visit() === page) navigate(projectId, id);
+      });
+      if (!(await flush())) throw Error(storageError() || "未能保存工作区");
+      if (generation !== epoch()) return false;
+    }
+    return true;
   } catch (error) {
-    if (generation === epoch()) fail(controller.signal.aborted ? "创建超时，请重试" : error);
+    if (generation === epoch()) {
+      const prefix = preparing ? "「" + preparing + "」尚未就绪 · " : "";
+      const message = error instanceof Error ? error.name === "TimeoutError" ? "创建超时，请重试" : error.message : String(error);
+      tell(prefix + message);
+    }
+    return false;
   } finally {
-    clearTimeout(timer);
     setBusy(false);
   }
 }

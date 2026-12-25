@@ -99,6 +99,7 @@ const schemas = new Map([
   ['permission', ['turnId', 'requestId', 'optionId']],
   ['answer', ['turnId', 'requestId', 'action', 'content']],
   ['workspace', []],
+  ['templates', []],
   ['workspace/save', ['baseRevision', 'workspace']],
   ['git/github', []],
   ['git/clone', ['projectId', 'url']],

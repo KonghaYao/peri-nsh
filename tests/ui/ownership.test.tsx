@@ -71,3 +71,26 @@ test("默认项目接收未归属的 Mini 历史，保留原归属、归档和�
   expect(a.shows("失主会话")).toBe(false);
   expect(a.shows("失主归档")).toBe(false);
 });
+
+test("只隐藏空的初始分组，留有草稿或已改名的项目始终可见", async () => {
+  const initial = workspace();
+  initial.projects.unshift({ id: "default", title: "我的项目", instructions: "" });
+  const server = workspaceServer(initial);
+  const app = () => openWeb({ network: network({ ["POST " + endpoint + "list"]: { body: { sessions: [] } } }, server) });
+  const a = await app();
+  expect(a.shows("id:sidebar >> label:我的项目")).toBe(false);
+  expect(a.shows("id:sidebar >> label:SuperAgent")).toBe(true);
+  expect(server.workspace!.projects[0].id).toBe("default");
+  server.workspace!.drafts["p:default"] = { text: "草稿", sources: [] };
+  const b = await app();
+  expect(b.shows("id:sidebar >> label:我的项目")).toBe(true);
+  await b.press("id:sidebar >> label:我的项目");
+  expect(b.value("消息")).toBe("草稿");
+  await b.clear("消息");
+  expect(b.shows("id:sidebar >> label:我的项目")).toBe(false);
+  await b.press("编辑项目说明与 Git 绑定");
+  await b.clear("项目名称");
+  await b.type("项目名称", "仓储管理");
+  await b.press("保存更改");
+  expect(b.shows("id:sidebar >> label:仓储管理")).toBe(true);
+});

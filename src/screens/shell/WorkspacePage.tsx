@@ -65,6 +65,7 @@ export function WorkspacePage(p: {
   width?: number;
   action?: JSX.Element;
   tabs?: JSX.Element;
+  footer?: JSX.Element;
   children: JSX.Element;
 }) {
   const motion = entrance("page", page);
@@ -85,6 +86,7 @@ export function WorkspacePage(p: {
             contentStyle={{ paddingTop: phone() ? 16 : 22, paddingBottom: 36 }}>
             {p.children}
           </Scroll>
+          {p.footer}
         </View>
       </View>
     </View>

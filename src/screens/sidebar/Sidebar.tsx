@@ -1,7 +1,7 @@
 import { transition } from "../../ui/motion";
 import { Text, View, computed, keymap, signal, windowSize, token } from "nsh";
 import {
-  allProjects,
+  visibleProjects,
   data,
   group,
   navigate,
@@ -24,8 +24,10 @@ import { railWidth } from "./sidebarOrder";
 export { dismissSidebarDrag } from "./sidebarDrag";
 
 export function shortcut() {
-  const project = group() || data().lastProject || allProjects()[0]?.id;
-  if (project && allProjects().some((entry) => entry.id === project)) navigate(project);
+  const last = group() || data().lastProject;
+  const project = visibleProjects().find((entry) => entry.id === last) ?? visibleProjects()[0];
+  if (project) navigate(project.id);
+  else if (data().projects.length) navigate(data().projects[0].id);
   else newProject();
 }
 

@@ -1,6 +1,6 @@
 import { cleanup, computed, effect, keymap, Scroll, signal, Text, token, View, windowSize, type ScrollRef, type ViewRef } from "nsh";
 import { preview } from "../../domain";
-import { data, epoch, histories, navigate } from "../../state/workspace";
+import { visibleProjects, data, epoch, histories, navigate } from "../../state/workspace";
 import { panel, openPage, phone, show, setSourceId } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
 import { ask } from "../../chat/turn";
@@ -129,14 +129,14 @@ export function Search() {
   const docs = computed(() =>
     data().sources.filter((s) => match(s.title) || match(s.body)),
   );
-  const groups = computed(() => data().projects.filter((p) => match(p.title)));
+  const groups = computed(() => visibleProjects().filter((p) => match(p.title)));
   const matches = computed(() => actions.filter(a => match(a.label)));
   const empty = () => !hits().length && !groups().length && !docs().length && !matches().length;
   // Keyboard and pointer navigation use the same ordered results. Keep the
   // selected identity stable when late body matches arrive before a project.
   const rows = computed(() => {
     const items: Result[] = [];
-    const projects = new Map(data().projects.map(p => [p.id, p.title]));
+    const projects = new Map(visibleProjects().map(p => [p.id, p.title]));
     for (const t of hits().slice(0, take())) {
       const body = bodies().has(t.id);
       items.push({
