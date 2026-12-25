@@ -71,16 +71,25 @@ def exercise(page, enter, model, screens):
     with page.expect_response("**/api/mcp") as settings:
         page.get_by_test_id("sidebar").get_by_role("button", name="MCP 插件", exact=True).click()
     assert settings.value.ok and settings.value.json()["servers"] == []
-    expect(page.get_by_text("Peri 全局配置", exact=True)).to_be_visible()
+    expect(page.get_by_text("本机全局配置", exact=True)).to_be_visible()
     capture("mini-mcp")
+    # Chromium can lose input events if an empty editor reflows behind an inert dialog.
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(button("打开侧栏")).to_be_attached()
+    page.set_viewport_size({"width": 1440, "height": 960})
+    expect(page.get_by_test_id("sidebar")).to_be_attached()
     page.keyboard.press("Escape")
+    field("消息").fill("插件配置后继续输入")
+    expect(field("消息")).to_have_value("插件配置后继续输入")
+    expect(button("发送")).to_be_enabled()
+    field("消息").fill("")
     page.set_viewport_size({"width": 390, "height": 844})
     expect(button("打开侧栏")).to_be_visible()
     expect(page.get_by_test_id("sidebar")).to_have_count(0)
     with page.expect_response("**/api/mcp") as mobile:
         button("MCP 插件").click()
     assert mobile.value.ok
-    expect(page.get_by_text("Peri 全局配置", exact=True)).to_be_visible()
+    expect(page.get_by_text("本机全局配置", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
     page.set_viewport_size({"width": 1440, "height": 960})
     button("新建项目").click()

@@ -70,7 +70,7 @@ export function ProjectActivity() {
                 onPress={() => setTab(id())} class={hover}
                 style={{ ...row, height: 48, gap: 7, borderBottomWidth: 2,
                   borderColor: selected() ? token("primary") : "transparent" }}>
-                <Text style={{ color: selected() ? token("primary") : token("secondary-foreground"), fontSize: 15, fontWeight: selected() ? 600 : 450 }}>
+                <Text style={{ color: selected() ? token("primary") : token("secondary-foreground"), fontSize: 15 }}>
                   {label()}
                 </Text>
                 <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: token("accent") }}>

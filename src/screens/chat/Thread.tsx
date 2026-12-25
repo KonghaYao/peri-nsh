@@ -62,7 +62,7 @@ function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnTy
           </Text>
           <Icon name="chevron-right" tone="muted" size={14} />
         </If>
-        <Text style={{ fontSize: 15, flex: 1, color: token("foreground"), fontWeight: 600, numberOfLines: 1 }}>
+        <Text style={{ fontSize: 15, flex: 1, color: token("foreground"), numberOfLines: 1 }}>
           {thread()?.title}
         </Text>
         <ExecutionToggle panel={run} />

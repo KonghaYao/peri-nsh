@@ -66,7 +66,7 @@ function ProjectBody() {
       <View accessibilityElementsHidden={!!current()}
         style={{ ...row, display: current() ? "none" : "flex", gap: 9, paddingHorizontal: phone() ? 15 : 26, height: 62 }}>
         <Icon name="folder" tone="secondary" size={19} />
-        <Text style={{ fontSize: 15, fontWeight: 500, color: token("secondary-foreground"), numberOfLines: 1, flex: 1 }}>
+        <Text style={{ fontSize: 15, color: token("secondary-foreground"), numberOfLines: 1, flex: 1 }}>
           项目工作台
         </Text>
         <Button accessibilityLabel="编辑项目说明与 Git 绑定" icon={project()?.git ? "git-branch" : "settings-2"}
@@ -119,7 +119,7 @@ export function Project() {
     <If when={project() || current()} else={
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 16 }}>
         <Brand size={48} />
-        <Text style={{ color: token("foreground"), fontSize: 25, fontWeight: 600 }}>创建你的第一个项目</Text>
+        <Text style={{ color: token("foreground"), fontSize: 25 }}>创建你的第一个项目</Text>
         <Text style={{ fontSize: 15, color: token("secondary-foreground") }}>用项目整理聊天、资料和工作说明。</Text>
         <Button accessibilityLabel="新建项目" label="新建项目" icon="plus" tone="primary" variant="accent" size="lg" paddingX={18} onPress={newProject} />
       </View>

@@ -57,7 +57,7 @@ export type McpGlobalServer = {
   canUninstall: boolean;
   entryTag?: string;
 };
-export type McpGlobalResult = { writable: boolean; servers: McpGlobalServer[] };
+export type McpGlobalResult = { writable: boolean; servers: McpGlobalServer[]; sources?: McpSourceOption[] };
 export type McpSourceOption = { source: string; sourceAlias?: string };
 export type McpMarketItem = {
   name: string;
@@ -264,6 +264,13 @@ async function writeMcp<T>(method: string, body: object): Promise<T> {
 }
 export function mcpGlobal(signal?: AbortSignal) {
   return readMcp<McpGlobalResult>("mcp", {}, signal);
+}
+export type McpSettingsData = { name: string; disabled: boolean; direct: boolean; configTag: string };
+export function mcpSettings(localName: string, signal?: AbortSignal) {
+  return readMcp<McpSettingsData>("mcp/settings", { localName }, signal);
+}
+export function mcpConfigure({ name, disabled, direct, configTag }: McpSettingsData) {
+  return writeMcp<McpSettingsData>("mcp/configure", { localName: name, disabled, direct, configTag });
 }
 export function mcpMarketList(
   input: { q?: string; cursor?: string; source?: string } = {},

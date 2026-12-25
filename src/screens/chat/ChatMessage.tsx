@@ -92,7 +92,7 @@ export function ExecutionSteps(p: { tools?: ToolEntry[]; plan?: ToolTodo[]; live
         <View style={{ gap: 9, borderRadius: 10, borderWidth: 1, borderColor: token("border"), padding: 12 }}>
           <View style={{ ...row, gap: 8 }}>
             <Icon name="list-checks" tone="primary" size={16} />
-            <Text style={{ fontSize: 13.5, color: token("foreground"), fontWeight: 550, flex: 1 }}>任务计划</Text>
+            <Text style={{ fontSize: 13.5, color: token("foreground"), flex: 1 }}>任务计划</Text>
             <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{completed() + " / " + plan().length}</Text>
           </View>
           <PlanRows items={plan()} />

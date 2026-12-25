@@ -210,3 +210,29 @@ test("仅完整 Edit 请求展开后显示替换预览，Write 和截断输入�
   await a.press("工具 Edit · 完成");
   expect(a.shows("替换请求预览")).toBe(false);
 });
+
+test("插件调用在名称解析后保留单张卡，展开后可复制插件结果和实际参数", async () => {
+  const a = await openWeb({
+    network: network({
+      ["POST " + endpoint + "send"]: {
+        body: started +
+          tool({ phase: "end", id: "lookup", name: "ToolSearch", status: "completed",
+            rawInput: { query: "select:mcp__palette__export_palette" }, output: "找到工具" }) +
+          tool({ phase: "start", id: "p1", name: "ToolInvoke", status: "in_progress" }) +
+          tool({ phase: "end", id: "p1", name: "mcp__palette__export_palette", status: "completed",
+            rawInput: { colors: "#365794" }, output: "--color-1: #365794;" }) + done("已生成样式"),
+      },
+    }),
+  });
+  await a.type("消息", "生成配色");
+  await a.press("发送");
+  await a.waitFor("复制回复");
+  expect(a.shows("text:palette · export_palette")).toBe(true);
+  expect(a.count("插件 palette · export_palette · 完成")).toBe(1);
+  expect(a.shows("工具 ToolInvoke · 完成")).toBe(false);
+  await a.press("插件 palette · export_palette · 完成");
+  await a.press("复制插件结果");
+  expect(a.clipboard()).toBe("--color-1: #365794;");
+  await a.press("复制调用参数");
+  expect(JSON.parse(a.clipboard()!)).toEqual({ colors: "#365794" });
+});

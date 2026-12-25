@@ -62,7 +62,7 @@ function PendingDraft() {
       <View style={{ flex: 1, gap: 3 }}>
         <View style={{ ...row, gap: 6 }}>
           <Icon name="clock-3" size={14} tone="primary" />
-          <Text style={{ color: token("foreground"), fontWeight: 550, fontSize: 13 }}>
+          <Text style={{ color: token("foreground"), fontSize: 13 }}>
             {willAutoSend() ? "本轮完成后发送" : "待发 · 取回后发送"}
           </Text>
           <If when={fileCount()}>
@@ -261,7 +261,7 @@ export function Composer(p: { home?: boolean }) {
         <View style={{ borderRadius: 18, borderWidth: 1, borderColor: token("border"), backgroundColor: token("popover"), padding: 8,
           boxShadow: shadows.suggestions(), gap: 4 }}>
           <View style={{ ...row, paddingLeft: 9, gap: 6 }}>
-            <Text style={{ color: token("secondary-foreground"), fontSize: 13, fontWeight: 550, flex: 1 }}>
+            <Text style={{ color: token("secondary-foreground"), fontSize: 13, flex: 1 }}>
               {mentions() ? "引用资料" : "会话命令"}
             </Text>
             <If when={!narrow()}><Text style={{ color: token("muted-foreground"), fontSize: 12 }}>↑ ↓ 选择　Enter 确认　Esc 关闭</Text></If>
@@ -337,7 +337,7 @@ export function Composer(p: { home?: boolean }) {
                 <Button accessibilityLabel="选择模型" height={40} paddingX={9} shape="pill"
                   onPress={() => show("model")} style={{ flexShrink: 1, gap: 5, marginRight: 5 }}>
                   <If when={!phone()}><Icon name="bolt" tone="default" size={16} /></If>
-                  <Text style={{ color: token("foreground"), fontSize: phone() ? 14 : 15, fontWeight: 500, flexShrink: 1, numberOfLines: 1 }}>
+                  <Text style={{ color: token("foreground"), fontSize: phone() ? 14 : 15, flexShrink: 1, numberOfLines: 1 }}>
                     {model() || "默认模型"}
                   </Text>
                   <Icon name="chevron-down" tone="muted" size={14} />

@@ -58,7 +58,7 @@ export function DialogCard(p: DialogCardProps) {
       }}
     >
       <View style={{ ...row, height: 46, paddingLeft: 12, paddingRight: 3, marginBottom: 4 }}>
-        <Text style={{ flex: 1, color: token("foreground"), fontSize: 19, fontWeight: 600 }}>{p.title}</Text>
+        <Text style={{ flex: 1, color: token("foreground"), fontSize: 19, fontWeight: 500 }}>{p.title}</Text>
         <IconButton accessibilityLabel="关闭" icon="x" onPress={p.onClose} iconSize={20} />
       </View>
       <Scroll style={{ flexShrink: 1 }} contentStyle={{ paddingBottom: 9 }}>

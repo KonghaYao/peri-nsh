@@ -68,7 +68,7 @@ function Card(p: { which: Exclude<Sheet, ""> | "permission" }) {
   return (
     <DialogCard
       title={p.which === "permission" && ask()?.type === "question" ? "需要你的选择" : title}
-      width={p.which === "search" ? 610 : p.which === "mcp" || p.which === "github" ? 560 : 476}
+      width={p.which === "search" ? 610 : p.which === "mcp" ? 690 : p.which === "github" ? 560 : 476}
       hidden={hidden()}
       onClose={dismiss}
     >

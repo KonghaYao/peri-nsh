@@ -1,5 +1,10 @@
 // NSH copies this host module verbatim. No extra host capabilities are exposed.
 export function createHost(player) {
+  // Chromium can stop dispatching input after an empty textarea reflows
+  // behind an inert dialog. Recompute text layout when the dialog closes.
+  const inertEditor = document.createElement("style")
+  inertEditor.textContent = "[inert] textarea:placeholder-shown { tab-size: 4 }"
+  document.head.append(inertEditor)
   player.registerComponent("peri.chatBlock", mount)
   return { call() { throw new Error("Unsupported host call") } }
 }

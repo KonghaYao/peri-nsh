@@ -70,7 +70,7 @@ export function ExecutionPanel(p: { panel: Panel }) {
     }}>
       <View style={{ ...row, height: 46, gap: 7 }}>
         <Icon name="terminal" size={17} tone="secondary" />
-        <Text role="header" style={{ fontSize: 14, color: token("foreground"), fontWeight: 600, flex: 1 }}>
+        <Text role="header" style={{ fontSize: 14, color: token("foreground"), flex: 1 }}>
           {run.live() ? "本轮执行" : "最近执行"}
         </Text>
         <If when={run.tools()?.length}>

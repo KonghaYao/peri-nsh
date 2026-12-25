@@ -1,44 +1,23 @@
 import { Scroll, Text, View, cleanup, signal, windowSize, type ScrollRef, token } from "nsh";
 import {
-  ApiError,
-  mcpCheck,
-  mcpGlobal,
-  mcpInstall,
-  mcpMarketDetail,
-  mcpMarketList,
-  mcpUninstall,
-  mcpUpdate,
-  type McpCheckItem,
-  type McpCheckResult,
-  type McpGlobalResult,
-  type McpGlobalServer,
-  type McpInstallPlan,
-  type McpMarketDetail,
-  type McpMarketInstall,
-  type McpMarketItem,
-  type McpMarketList,
-  type McpReceipt,
-  type McpRegistryRef,
-  type McpSourceOption,
+  ApiError, mcpCheck, mcpGlobal, mcpInstall, mcpMarketDetail, mcpMarketList, mcpUninstall, mcpUpdate,
+  type McpCheckItem, type McpGlobalResult, type McpGlobalServer, type McpInstallPlan,
+  type McpMarketDetail, type McpMarketItem, type McpReceipt, type McpSourceOption,
 } from "../../client/api";
-import { instance } from "../../state/connection";
-import { visit } from "../../state/shell";
-import { hover, row } from "../../ui/controls";
-import { Explain } from "../../ui/form";
-import { Button, Empty, Field, ListItem, Separator } from "../../ui/index";
+import { instance, miniMode } from "../../state/connection";
+import { phone, visit } from "../../state/shell";
+import { row } from "../../ui/controls";
+import { Button, Icon, IconButton, Input } from "../../ui/index";
 import { mcpLocalNameProblem } from "../../../shared/mcp-name.mjs";
+import { MCP_LOCAL_NAME_MAX, MCP_QUERY_MAX } from "../../../shared/mcp-limits.mjs";
 import {
-  MCP_CURSOR_MAX, MCP_DESCRIPTION_MAX, MCP_ERROR_MAX, MCP_LOCAL_NAME_MAX, MCP_NAME_MAX,
-  MCP_PLAN_URL_MAX, MCP_QUERY_MAX, MCP_SOURCE_LIMIT, MCP_SOURCE_MAX, MCP_TAG_MAX, MCP_VERSION_MAX,
-  MCP_WARNING_MAX, MCP_WARNINGS_MAX,
-} from "../../../shared/mcp-limits.mjs";
+  BadMcpResponse, describeReceipt, detailPlan, installedLabelFor, managed, marketSourceLabel, marketStatusLabel,
+  normalizeSource, readError, sanitizeCheckResult, sanitizeGlobal, sanitizeMarketDetail, sanitizeMarketList,
+  writeFailureState, type WriteState,
+} from "./mcpData";
+import { Badge, Confirm, EmptyPlugins, Feedback, Hint, Info, MarketItem, Plan, Receipt, Tab } from "./McpWidgets";
+import { McpSettings } from "./McpSettings";
 
-type WriteState = {
-  kind: "pending" | "saved" | "unknown" | "error";
-  title: string;
-  detail: string;
-  code?: string;
-};
 type CheckState = { loading: boolean; error: string; result?: McpCheckItem };
 type MarketAction = { kind: "first" | "search" | "more"; q: string; cursor?: string; source?: string };
 type MarketDetailTarget = { name: string; version: string; source?: string };
@@ -46,490 +25,8 @@ type UpdateTarget = {
   localName: string;
   version: string;
   planTag: string;
-  plan?: McpInstallPlan;
-  warnings?: string[];
-  fromVersion?: string;
+  plan: McpInstallPlan;
 };
-
-class BadMcpResponse extends Error {
-  constructor() {
-    super("bad mcp response");
-    this.name = "BadMcpResponse";
-  }
-}
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
-}
-function safeString(value: unknown, max = MCP_ERROR_MAX): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const text = value.replace(/\r\n/g, "\n").trim();
-  if (!text) return undefined;
-  return text.slice(0, max);
-}
-function opaqueString(value: unknown, max = MCP_TAG_MAX): string | undefined {
-  if (typeof value !== "string" || !value) return undefined;
-  return value.slice(0, max);
-}
-function warningList(raw: unknown): string[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const list = raw.flatMap((entry) => {
-    const text = safeString(entry, MCP_WARNING_MAX);
-    return text ? [text] : [];
-  }).slice(0, MCP_WARNINGS_MAX);
-  return list.length ? list : undefined;
-}
-function sanitizeRegistry(raw: unknown): McpRegistryRef | undefined {
-  const r = record(raw);
-  if (!r) return undefined;
-  const source = safeString(r.source, MCP_SOURCE_MAX);
-  const name = safeString(r.name, MCP_NAME_MAX);
-  const version = safeString(r.version, MCP_VERSION_MAX);
-  if (!source || !name || !version) return undefined;
-  const out: McpRegistryRef = { source, name, version };
-  const sourceAlias = safeString(r.sourceAlias, MCP_SOURCE_MAX);
-  if (sourceAlias) out.sourceAlias = sourceAlias;
-  return out;
-}
-function sanitizePlan(raw: unknown): McpInstallPlan | undefined {
-  const r = record(raw);
-  if (!r) return undefined;
-  const kind = r.kind === "http" || r.kind === "npm" ? r.kind : undefined;
-  const transport = safeString(r.transport, 120);
-  const targetDisplay = safeString(r.targetDisplay, MCP_PLAN_URL_MAX);
-  if (!kind || !transport || !targetDisplay) return undefined;
-  const out: McpInstallPlan = { kind, transport, targetDisplay };
-  const registryType = safeString(r.registryType, 120);
-  if (registryType) out.registryType = registryType;
-  const registryBaseUrl = safeString(r.registryBaseUrl, MCP_PLAN_URL_MAX);
-  if (registryBaseUrl) out.registryBaseUrl = registryBaseUrl;
-  const identifier = safeString(r.identifier, MCP_PLAN_URL_MAX);
-  if (identifier) out.identifier = identifier;
-  const version = safeString(r.version, MCP_VERSION_MAX);
-  if (version) out.version = version;
-  const runtimeHint = safeString(r.runtimeHint, 128);
-  if (runtimeHint) out.runtimeHint = runtimeHint;
-  const warnings = warningList(r.warnings);
-  if (warnings) out.warnings = warnings;
-  return out;
-}
-function sanitizeGlobal(raw: unknown): McpGlobalResult | undefined {
-  const r = record(raw);
-  if (!r || typeof r.writable !== "boolean" || !Array.isArray(r.servers)) return undefined;
-  const servers = r.servers.flatMap((entry) => {
-    const s = record(entry);
-    if (!s) return [];
-    const name = safeString(s.name, MCP_LOCAL_NAME_MAX);
-    if (!name) return [];
-    const out: McpGlobalServer = {
-      name,
-      transport: safeString(s.transport, 120) ?? "未知",
-      disabled: s.disabled === true,
-      canUninstall: s.canUninstall === true,
-    };
-    const registry = sanitizeRegistry(s.registry);
-    if (registry) out.registry = registry;
-    const entryTag = opaqueString(s.entryTag, MCP_TAG_MAX);
-    if (entryTag) out.entryTag = entryTag;
-    return [out];
-  });
-  return { writable: r.writable, servers };
-}
-function sanitizeSourceOption(raw: unknown): McpSourceOption | undefined {
-  const r = record(raw);
-  if (!r) return undefined;
-  const source = safeString(r.source, MCP_SOURCE_MAX);
-  if (!source) return undefined;
-  const out: McpSourceOption = { source };
-  const sourceAlias = safeString(r.sourceAlias, MCP_SOURCE_MAX);
-  if (sourceAlias) out.sourceAlias = sourceAlias;
-  return out;
-}
-function sanitizeMarketList(raw: unknown): McpMarketList | undefined {
-  const r = record(raw);
-  if (!r || !Array.isArray(r.items)) return undefined;
-  const items = r.items.flatMap((entry) => {
-    const item = record(entry);
-    if (!item) return [];
-    const name = safeString(item.name, MCP_NAME_MAX);
-    const version = safeString(item.version, MCP_VERSION_MAX);
-    if (!name || !version) return [];
-    const out: McpMarketItem = {
-      name,
-      version,
-      description: safeString(item.description, MCP_DESCRIPTION_MAX) ?? "",
-      status: safeString(item.status, 100) ?? "",
-    };
-    const title = safeString(item.title, MCP_DESCRIPTION_MAX);
-    if (title) out.title = title;
-    return [out];
-  });
-  const out: McpMarketList = { source: safeString(r.source, MCP_SOURCE_MAX) ?? "", items };
-  const sourceAlias = safeString(r.sourceAlias, MCP_SOURCE_MAX);
-  if (sourceAlias) out.sourceAlias = sourceAlias;
-  if (Array.isArray(r.sources)) {
-    const sources = r.sources.slice(0, MCP_SOURCE_LIMIT).flatMap((entry) => {
-      const option = sanitizeSourceOption(entry);
-      return option ? [option] : [];
-    });
-    if (sources.length) out.sources = sources;
-  }
-  const nextCursor = opaqueString(r.nextCursor, MCP_CURSOR_MAX);
-  if (nextCursor) out.nextCursor = nextCursor;
-  return out;
-}
-function sanitizeMarketDetail(raw: unknown): McpMarketDetail | undefined {
-  const r = record(raw);
-  if (!r) return undefined;
-  const name = safeString(r.name, MCP_NAME_MAX);
-  const version = safeString(r.version, MCP_VERSION_MAX);
-  const installRaw = record(r.install);
-  if (!name || !version || !installRaw) return undefined;
-  const install: McpMarketInstall = { allowed: installRaw.allowed === true };
-  const reason = safeString(installRaw.reason, MCP_ERROR_MAX);
-  if (reason) install.reason = reason;
-  const suggestedName = safeString(installRaw.suggestedName, MCP_LOCAL_NAME_MAX);
-  if (suggestedName) install.suggestedName = suggestedName;
-  const transport = safeString(installRaw.transport, 120);
-  if (transport) install.transport = transport;
-  const targetDisplay = safeString(installRaw.targetDisplay, MCP_PLAN_URL_MAX);
-  if (targetDisplay) install.targetDisplay = targetDisplay;
-  const planTag = opaqueString(installRaw.planTag, MCP_TAG_MAX);
-  if (install.allowed && (!suggestedName || !planTag)) return undefined;
-  if (planTag) install.planTag = planTag;
-  if (installRaw.kind === "http" || installRaw.kind === "npm") install.kind = installRaw.kind;
-  const warnings = warningList(installRaw.warnings);
-  if (warnings) install.warnings = warnings;
-  const plan = sanitizePlan(installRaw.plan);
-  if (plan) install.plan = plan;
-  const out: McpMarketDetail = {
-    source: safeString(r.source, MCP_SOURCE_MAX) ?? "",
-    name,
-    version,
-    description: safeString(r.description, MCP_DESCRIPTION_MAX) ?? "",
-    status: safeString(r.status, 100) ?? "",
-    install,
-  };
-  const sourceAlias = safeString(r.sourceAlias, MCP_SOURCE_MAX);
-  if (sourceAlias) out.sourceAlias = sourceAlias;
-  const title = safeString(r.title, MCP_DESCRIPTION_MAX);
-  if (title) out.title = title;
-  return out;
-}
-function sanitizeCheckResult(raw: unknown): McpCheckResult | undefined {
-  const r = record(raw);
-  if (!r || !Array.isArray(r.items)) return undefined;
-  const items = r.items.flatMap((entry) => {
-    const item = record(entry);
-    if (!item) return [];
-    const localName = safeString(item.localName, MCP_LOCAL_NAME_MAX);
-    const registry = sanitizeRegistry(item.registry);
-    const status = item.status === "up_to_date" || item.status === "update_available" || item.status === "unavailable"
-      ? item.status
-      : undefined;
-    if (!localName || !registry || !status) return [];
-    const out: McpCheckItem = { localName, registry, status };
-    const latestVersion = safeString(item.latestVersion, MCP_VERSION_MAX);
-    if (latestVersion) out.latestVersion = latestVersion;
-    const planTag = opaqueString(item.planTag, MCP_TAG_MAX);
-    if (planTag) out.planTag = planTag;
-    const plan = sanitizePlan(item.plan);
-    if (plan) out.plan = plan;
-    const reason = safeString(item.reason, MCP_ERROR_MAX);
-    if (reason) out.reason = reason;
-    if (typeof item.installChanged === "boolean") out.installChanged = item.installChanged;
-    if (typeof item.installMethodChanged === "boolean") out.installMethodChanged = item.installMethodChanged;
-    const checkedAt = safeString(item.checkedAt, 120);
-    if (checkedAt) out.checkedAt = checkedAt;
-    return [out];
-  });
-  return { observedAt: safeString(r.observedAt, 120) ?? "", items };
-}
-
-function apiErrorText(e: ApiError): string {
-  switch (e.code) {
-    case "invalid_input":
-      return "请求参数无效，请检查输入后重试。";
-    case "mcp_config_read_only":
-      return "全局配置由环境注入或文件不可写，不能修改 MCP 配置。";
-    case "mcp_session_unsupported":
-      return "当前版本不提供会话内 MCP 状态，仅支持查看和管理全局持久配置。";
-    case "mcp_server_not_found":
-      return "找不到这个 MCP 服务，请刷新后重试。";
-    case "mcp_market_not_found":
-      return "找不到这个 Market 服务或版本。";
-    case "mcp_name_conflict":
-      return "同名服务已存在，请换一个本机名称后重试。";
-    case "mcp_config_conflict":
-      return "配置在确认后发生变化，请刷新后重试。";
-    case "mcp_plan_changed":
-      return "服务详情或安装计划已变化，请重新检查更新或详情后确认。";
-    case "mcp_write_busy":
-      return "另一个配置写入正在进行，请稍后重试。";
-    case "mcp_not_installable":
-      return "该服务当前不可安装，请查看服务详情中的原因。";
-    case "mcp_market_rate_limited":
-      return e.retryAfter !== undefined
-        ? "Market 请求过于频繁，请在 " + e.retryAfter + " 秒后重试。"
-        : "Market 请求过于频繁，请稍后重试。";
-    case "mcp_market_unavailable":
-      return "Market 暂时不可用，请稍后重试。";
-    case "mcp_market_bad_response":
-      return "Market 返回了无法识别的内容，请稍后重试。";
-    case "mcp_catalog_unavailable":
-      return "无法读取 MCP 目录，请稍后重试。";
-    case "mcp_config_unavailable":
-      return "无法读取全局 MCP 配置，请稍后重试。";
-    case "mcp_market_disabled":
-      return "Market 已被禁用，无法浏览。";
-    case "mcp_market_timeout":
-      return "Market 请求超时，请稍后重试。";
-    case "mcp_catalog_timeout":
-      return "MCP 目录请求超时，请稍后重试。";
-    case "mcp_write_outcome_unknown":
-      return "写入结果未确认，请不要直接重复提交；先刷新并核对配置。";
-    case "mcp_not_registry_managed":
-      return "该服务不是 Registry 管理的条目，不能检查或更新。";
-    case "mcp_install_method_changed":
-      return "该服务的安装方式已变化，需先卸载后重新安装并确认。";
-    case "INPUT_REJECTED":
-      return "请求被拒绝，请检查输入后重试。";
-    default:
-      break;
-  }
-  if (e.status === 401) return "连接凭据已失效，请重新连接。";
-  if (e.status === 403) return "当前操作不被允许。";
-  if (e.status === 404) return "找不到请求的内容，请刷新后重试。";
-  if (e.status === 409) return "状态已变化，请刷新后重试。";
-  if (e.status === 422) return "当前请求无法处理。";
-  if (e.status === 429) {
-    return e.retryAfter !== undefined
-      ? "请求过于频繁，请在 " + e.retryAfter + " 秒后重试。"
-      : "请求过于频繁，请稍后重试。";
-  }
-  if (e.status === 502 || e.status === 503 || e.status === 504) return "服务暂时不可用，请稍后重试。";
-  return "请求失败，请稍后重试。";
-}
-function readError(e: unknown): string {
-  if (e instanceof BadMcpResponse) return "服务返回了无法识别的内容，请稍后重试。";
-  if (e instanceof ApiError) return apiErrorText(e);
-  if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) return "请求超时，请重试。";
-  return "无法连接本机服务，请检查连接后重试。";
-}
-function writeFailureState(e: unknown): WriteState {
-  if (e instanceof ApiError) {
-    if (e.code === "mcp_write_outcome_unknown" || e.status === 504) {
-      return {
-        kind: "unknown",
-        title: "提交未确认",
-        detail: "写入结果未确认，请不要直接重复提交；请先刷新并核对配置，不会自动重试。",
-        code: e.code,
-      };
-    }
-    return { kind: "error", title: "提交失败", detail: apiErrorText(e), code: e.code };
-  }
-  return {
-    kind: "unknown",
-    title: "提交未确认",
-    detail: "写入结果未确认（请求超时或网络异常），请不要直接重复提交；请先刷新并核对配置，不会自动重试。",
-    code: "network",
-  };
-}
-function describeReceipt(raw: unknown): WriteState {
-  const r = record(raw);
-  const outcome = r?.outcome;
-  const committed = r?.config === "committed" &&
-    (outcome === "installed" || outcome === "removed" || outcome === "updated");
-  const unchanged = r?.config === "unchanged" &&
-    (outcome === "already_installed" || outcome === "already_absent" || outcome === "already_up_to_date");
-  // The bridge writes global settings only. Never infer a live session change.
-  if (
-    !r || (!committed && !unchanged) || r.appliesTo !== "new_host_assemblies" ||
-    record(r.runtime)?.status !== "skipped"
-  ) {
-    return {
-      kind: "unknown",
-      title: "提交未确认",
-      detail: "提交回执无法识别，请不要直接重复提交；请先刷新并核对配置。",
-      code: "bad_response",
-    };
-  }
-  if (unchanged) {
-    const reason = outcome === "already_installed" ? "该服务已安装"
-      : outcome === "already_absent" ? "该服务未安装" : "已是最新版本";
-    return { kind: "saved", title: "配置没有变化", detail: reason + "，无需重复更改。" };
-  }
-  const fromVersion = safeString(r.fromVersion, MCP_VERSION_MAX);
-  const toVersion = safeString(r.toVersion, MCP_VERSION_MAX);
-  const versionNote = fromVersion && toVersion && fromVersion !== toVersion
-    ? "（" + fromVersion + " → " + toVersion + "）"
-    : "";
-  return {
-    kind: "saved",
-    title: "已保存",
-    detail: "全局配置已保存" + versionNote + "，将在新的宿主装配时生效，当前活跃会话不会热更新。",
-  };
-}
-
-function normalizeSource(value: string) {
-  const text = value.trim();
-  try {
-    const url = new URL(text);
-    return (url.origin + url.pathname.replace(/\/+$/, "")).replace(/\/+$/, "");
-  } catch {
-    return text.replace(/\/+$/, "");
-  }
-}
-function installedLabelFor(source: string, name: string, servers: McpGlobalServer[]) {
-  const normalized = normalizeSource(source);
-  const matches = servers.filter(
-    (server) =>
-      server.registry && normalizeSource(server.registry.source) === normalized && server.registry.name === name,
-  );
-  if (!matches.length) return "";
-  return matches
-    .map((server) => "已安装 · 版本 " + server.registry!.version + " · 本机名 " + server.name)
-    .join("；");
-}
-function marketSourceLabel(alias: string | undefined, source: string | undefined) {
-  const label = (alias || source || "").trim();
-  const address = (source || "").trim();
-  if (!label) return "";
-  return address && address !== label ? label + "（" + address + "）" : label;
-}
-function marketStatusLabel(status: string) {
-  if (status === "deprecated") return "deprecated（已弃用）";
-  if (status === "deleted") return "deleted（已删除）";
-  return status || "未知";
-}
-function detailPlan(install: McpMarketInstall): McpInstallPlan | undefined {
-  if (install.plan) {
-    const warnings = install.plan.warnings ?? install.warnings;
-    return warnings ? { ...install.plan, warnings } : install.plan;
-  }
-  if (!install.kind || !install.transport || !install.targetDisplay) return undefined;
-  const plan: McpInstallPlan = {
-    kind: install.kind,
-    transport: install.transport,
-    targetDisplay: install.targetDisplay,
-  };
-  if (install.warnings) plan.warnings = install.warnings;
-  return plan;
-}
-
-function TabButton(p: { label: string; selected: boolean; on: () => void }) {
-  return (
-    <View
-      role="button"
-      accessibilityLabel={p.label}
-      accessibilityState={{ selected: p.selected }}
-      onPress={p.on}
-      class={hover}
-      style={{
-        ...row,
-        justifyContent: "center",
-        height: 44,
-        paddingHorizontal: 14,
-        borderRadius: 10,
-        backgroundColor: p.selected ? token("accent") : undefined,
-      }}
-    >
-      <Text style={{ fontSize: 14, fontWeight: p.selected ? 600 : 400, color: p.selected ? token("foreground") : token("secondary-foreground") }}>
-        {p.label}
-      </Text>
-    </View>
-  );
-}
-function ErrorNote(p: { text: string }) {
-  return (
-    <Text style={{ marginHorizontal: 10, marginVertical: 5, fontSize: 13, lineHeight: 20, color: token("destructive"), userSelect: "text" }}>
-      {p.text}
-    </Text>
-  );
-}
-function RetryBtn(p: { name: string; on: () => void }) {
-  return (
-    <Button
-      accessibilityLabel={p.name}
-      label="重试"
-      icon="refresh-cw"
-      iconSize={14}
-      textSize={13}
-      height={44}
-      variant="outline"
-      onPress={p.on}
-      style={{ marginHorizontal: 8, alignSelf: "flex-start" }}
-    />
-  );
-}
-function Info(p: { label: string; value: string }) {
-  return (
-    <View style={{ paddingHorizontal: 12, paddingVertical: 3, gap: 2 }}>
-      <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{p.label}</Text>
-      <Text style={{ fontSize: 14, lineHeight: 21, color: token("foreground"), userSelect: "text" }}>{p.value}</Text>
-    </View>
-  );
-}
-function WriteStatusCard(p: { state: WriteState }) {
-  return (
-    <View
-      accessibilityLiveRegion="polite"
-      style={{
-        marginHorizontal: 8,
-        marginBottom: 6,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 12,
-        backgroundColor: token("muted"),
-        borderWidth: 1,
-        borderColor: token("border"),
-        gap: 2,
-      }}
-    >
-      <Text style={{ fontSize: 14, fontWeight: 600, color: p.state.kind === "saved" || p.state.kind === "pending" ? token("foreground") : token("destructive") }}>
-        {p.state.title}
-      </Text>
-      <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground"), userSelect: "text" }}>{p.state.detail}</Text>
-    </View>
-  );
-}
-function PlanNotice() {
-  return (
-    <Explain>
-      nsh 不会执行命令或 npm；安装配置只写入 Peri 全局 settings，由 Peri 宿主在以后装配时运行。安装 npm/stdio 包将以本机用户权限运行，请确认来源可信；首版不接受需要认证输入的候选，也不会写入
-      headers/env/凭据。安装计划仅来自受控内容（仅无需凭据的公网 HTTPS Streamable HTTP 或 npm/stdio）。
-    </Explain>
-  );
-}
-function PlanDetails(p: { plan: McpInstallPlan; warnings?: string[] }) {
-  const warnings = Array.from(new Set([...(p.plan.warnings ?? []), ...(p.warnings ?? [])]));
-  return (
-    <View style={{ marginHorizontal: 8, marginVertical: 6, padding: 10, borderRadius: 12, backgroundColor: token("muted"), gap: 3 }}>
-      <Text style={{ fontSize: 13, fontWeight: 600, color: token("foreground") }}>安装计划</Text>
-      <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>{"kind：" + p.plan.kind}</Text>
-      <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>{"transport：" + p.plan.transport}</Text>
-      <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>{"targetDisplay：" + p.plan.targetDisplay}</Text>
-      <If when={p.plan.registryType}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>{"registryType：" + p.plan.registryType}</Text>
-      </If>
-      <If when={p.plan.registryBaseUrl}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground"), userSelect: "text" }}>{"registryBaseUrl：" + p.plan.registryBaseUrl}</Text>
-      </If>
-      <If when={p.plan.identifier}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground"), userSelect: "text" }}>{"identifier：" + p.plan.identifier}</Text>
-      </If>
-      <If when={p.plan.version}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>{"version：" + p.plan.version}</Text>
-      </If>
-      <If when={p.plan.runtimeHint}>
-        <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>{"runtimeHint：" + p.plan.runtimeHint}</Text>
-      </If>
-      <Each of={warnings} key={(w, i) => w + ":" + i}>
-        {(w) => <Text style={{ fontSize: 13, lineHeight: 20, color: token("warning"), userSelect: "text" }}>{"warnings：" + w()}</Text>}
-      </Each>
-    </View>
-  );
-}
 
 export function Mcp() {
   const pageVisit = visit();
@@ -538,6 +35,7 @@ export function Mcp() {
 
   let scroller: ScrollRef | undefined;
   let scrollPos = 0;
+  let scrollTimer: ReturnType<typeof setTimeout> | undefined;
   const tabOffsets = { installed: 0, market: 0 };
   let marketDetailReturn = 0;
   const tab = signal<"installed" | "market">("installed");
@@ -551,6 +49,9 @@ export function Mcp() {
 
   const marketSources = signal<McpSourceOption[]>([]);
   const marketSelectedSource = signal("");
+  // Keep the locally configured choices available even if the first registry is offline.
+  const sourceOptions = () => marketSources().length ? marketSources() : globalData()?.sources ?? [];
+  const selectedOption = () => marketSelectedSource() || sourceOptions()[0]?.source;
   const marketItems = signal<McpMarketItem[]>([]);
   const marketSource = signal("");
   const marketSourceAlias = signal("");
@@ -575,12 +76,20 @@ export function Mcp() {
 
   const checkStates = signal<Record<string, CheckState>>({});
   const checkControllers = new Map<string, AbortController>();
-  const checkSeqs: Record<string, number> = {};
+  const checkSeqs: Record<string, number> = Object.create(null);
   const updateTarget = signal<UpdateTarget | null>(null);
   const writeState = signal<WriteState | undefined>(undefined);
 
   const active = () => !disposed && visit() === pageVisit && instance() === bootInstance;
-  const isReadOnly = () => globalData()?.writable !== true;
+  const isReadOnly = () => !!globalError() || globalData()?.writable !== true;
+  const savingPolicy = signal(false);
+  const pending = () => savingPolicy() || writeState()?.kind === "pending";
+  const settings = signal<McpGlobalServer | null>(null);
+  let settingsReturn = 0;
+  let composing = false;
+  const scope = (confirming = false) => miniMode() === "external"
+    ? "外接 Mini 不会自动同步本机配置，请在服务端单独设置。"
+    : confirming ? "安装后请新建聊天，首次连接可能需要稍等。" : "新聊天可使用已启用的插件。已有会话可能继续使用原配置。";
   const installNameValid = () => {
     const value = installName().trim();
     return value.length <= MCP_LOCAL_NAME_MAX && mcpLocalNameProblem(value) === "";
@@ -600,14 +109,20 @@ export function Mcp() {
     marketDetailController?.abort();
     checkControllers.forEach((controller) => controller.abort());
     checkControllers.clear();
+    clearTimeout(scrollTimer);
     scroller = undefined;
   });
 
-  function restoreScroll(y: number) {
-    const target = Math.max(0, Math.round(y));
-    scrollPos = target;
-    queueMicrotask(() => scroller?.scrollTo({ y: target, animated: false }));
-    setTimeout(() => scroller?.scrollTo({ y: target, animated: false }), 0);
+  function restoreScroll(y: number | "end") {
+    clearTimeout(scrollTimer);
+    if (y !== "end") scrollPos = Math.max(0, Math.round(y));
+    const target = scrollPos;
+    const move = () => y === "end"
+      ? scroller?.scrollToEnd({ animated: false })
+      : scroller?.scrollTo({ y: target, animated: false });
+    // Repeat after the new panel has been measured, including on small screens.
+    queueMicrotask(move);
+    scrollTimer = setTimeout(move, 32);
   }
 
   async function reloadGlobal() {
@@ -633,7 +148,7 @@ export function Mcp() {
     }
   }
 
-  const activeMarketSource = () => (marketSources().length > 1 ? marketSelectedSource() : "");
+  const activeMarketSource = () => (sourceOptions().length > 1 ? marketSelectedSource() : "");
 
   async function requestMarket(action: MarketAction) {
     marketController?.abort();
@@ -648,6 +163,11 @@ export function Mcp() {
         : "非空搜索至少需要 3 个字符，请调整关键词。");
       return;
     }
+    if (action.kind !== "more") {
+      restoreScroll(0);
+      marketItems.set([]);
+      marketNext.set("");
+    }
     marketLoading.set(true);
     marketError.set("");
     try {
@@ -660,7 +180,9 @@ export function Mcp() {
       if (controller.signal.aborted) return;
       if (seq !== marketSeq || !active()) return;
       const safe = sanitizeMarketList(raw);
-      if (!safe) throw new BadMcpResponse();
+      if (!safe?.source || (source && normalizeSource(safe.source) !== normalizeSource(source))) {
+        throw new BadMcpResponse();
+      }
       if (action.kind === "more") {
         const seen = new Set(marketItems().map((item) => item.name + "@" + item.version));
         marketItems.update((old) => [
@@ -685,7 +207,7 @@ export function Mcp() {
       if (e instanceof ApiError && e.code === "invalid_input") {
         marketError.set(action.kind === "more"
           ? "分页游标无效或已过期，请重新搜索或浏览全部。"
-          : "Market 请求参数无效，请重新搜索或浏览全部。");
+          : "市场请求参数无效，请重新搜索或浏览全部。");
       } else {
         marketError.set(readError(e));
         marketRetry.set(action);
@@ -695,6 +217,7 @@ export function Mcp() {
     }
   }
   function submitMarketSearch() {
+    if (composing) return;
     const source = activeMarketSource();
     void requestMarket({ kind: "search", q: marketQuery().trim(), ...(source ? { source } : {}) });
   }
@@ -707,7 +230,7 @@ export function Mcp() {
     });
   }
   function selectMarketSource(source: string) {
-    if (!source || source === marketSelectedSource()) return;
+    if (!source || source === selectedOption()) return;
     marketDetailController?.abort();
     marketDetailSeq++;
     marketDetailTarget.set(null);
@@ -719,6 +242,8 @@ export function Mcp() {
     marketNext.set("");
     marketItems.set([]);
     marketAppliedQuery.set("");
+    marketSource.set("");
+    marketSourceAlias.set("");
     marketSelectedSource.set(source);
     void requestMarket({ kind: "search", q: marketQuery().trim(), source });
   }
@@ -735,7 +260,8 @@ export function Mcp() {
       if (seq !== marketDetailSeq || !active()) return;
       if (marketDetailTarget()?.name !== target.name || marketDetailTarget()?.version !== target.version) return;
       const safe = sanitizeMarketDetail(raw);
-      if (!safe) throw new BadMcpResponse();
+      if (!safe || safe.name !== target.name || safe.version !== target.version ||
+          normalizeSource(safe.source) !== normalizeSource(marketSource())) throw new BadMcpResponse();
       marketDetailData.set(safe);
       installName.set(safe.install.suggestedName ?? "");
       installAttempted.set(false);
@@ -753,8 +279,9 @@ export function Mcp() {
     }
   }
   function openMarketDetail(item: McpMarketItem) {
+    writeState.set(undefined);
     marketDetailReturn = scrollPos;
-    const source = marketSources().length > 1 ? (marketSource() || marketSelectedSource()) : "";
+    const source = activeMarketSource();
     marketDetailTarget.set({ name: item.name, version: item.version, ...(source ? { source } : {}) });
     marketDetailData.set(undefined);
     marketDetailError.set("");
@@ -766,6 +293,8 @@ export function Mcp() {
     void fetchMarketDetail({ name: item.name, version: item.version, ...(source ? { source } : {}) });
   }
   function closeMarketDetail() {
+    if (pending()) return;
+    writeState.set(undefined);
     marketDetailController?.abort();
     marketDetailSeq++;
     marketDetailTarget.set(null);
@@ -785,7 +314,9 @@ export function Mcp() {
       installAttempted.set(true);
       return;
     }
+    writeState.set(undefined);
     confirmInstall.set(true);
+    restoreScroll("end");
   }
   function performInstall() {
     const d = marketDetailData();
@@ -805,7 +336,15 @@ export function Mcp() {
       planTag: d.install.planTag,
     };
     void runWrite(() => mcpInstall(body), (state) => {
-      if (state.kind !== "error" || state.code === "mcp_plan_changed") confirmInstall.set(false);
+      if (state.kind !== "error" || state.code === "mcp_plan_changed" || state.code === "mcp_name_conflict") {
+        confirmInstall.set(false);
+      }
+      if (state.committed) {
+        closeMarketDetail();
+        chooseTab("installed");
+        restoreScroll(0);
+        writeState.set(state);
+      }
     });
   }
   function confirmUninstallNow() {
@@ -839,8 +378,7 @@ export function Mcp() {
       if (seq !== checkSeqs[localName] || !active()) return;
       const safe = sanitizeCheckResult(raw);
       if (!safe) throw new BadMcpResponse();
-      const item = safe.items.find((entry) => entry.localName === localName) ??
-        (safe.items.length === 1 ? safe.items[0] : undefined);
+      const item = safe.items.find((entry) => entry.localName === localName);
       if (!item) throw new BadMcpResponse();
       setCheckState(localName, { loading: false, error: "", result: item });
     } catch (e) {
@@ -866,18 +404,18 @@ export function Mcp() {
   function startUpdate(localName: string, item: McpCheckItem) {
     if (item.installMethodChanged || item.status !== "update_available" ||
         !item.latestVersion || !item.planTag || !item.plan) return;
+    writeState.set(undefined);
+    uninstallTarget.set(null);
     updateTarget.set({
       localName,
       version: item.latestVersion,
       planTag: item.planTag,
       plan: item.plan,
-      warnings: item.plan.warnings,
-      fromVersion: item.registry.version,
     });
   }
   function confirmUpdateNow() {
     const target = updateTarget();
-    if (!target || writeState()?.kind === "pending") return;
+    if (!target || isReadOnly() || pending()) return;
     const body = {
       localName: target.localName,
       version: target.version,
@@ -912,7 +450,12 @@ export function Mcp() {
   }
 
   function chooseTab(next: "installed" | "market") {
-    if (next === tab()) return;
+    if (next === tab() || pending()) return;
+    composing = false;
+    uninstallTarget.set(null);
+    updateTarget.set(null);
+    writeState.set(undefined);
+    if (marketDetailTarget()) closeMarketDetail();
     tabOffsets[tab()] = scrollPos;
     tab.set(next);
     scrollPos = tabOffsets[next];
@@ -923,524 +466,347 @@ export function Mcp() {
     restoreScroll(tabOffsets[next]);
   }
 
+  function editSettings(server: McpGlobalServer) {
+    if (!managed(server) || pending()) return;
+    writeState.set(undefined);
+    uninstallTarget.set(null);
+    updateTarget.set(null);
+    settingsReturn = scrollPos;
+    settings.set(server);
+    restoreScroll(0);
+  }
+  function exitSettings(saved: boolean) {
+    if (!active()) return;
+    savingPolicy.set(false);
+    if (saved) {
+      clearCheck(settings()!.name);
+      writeState.set({ kind: "saved", title: "配置已保存", detail: miniMode() === "external"
+        ? "请在外接 Mini 上同步配置。" : "新聊天会使用更新后的配置。" });
+      void reloadGlobal();
+    }
+    settings.set(null);
+    restoreScroll(settingsReturn);
+  }
+
+  function browse() {
+    marketQuery.set("");
+    submitMarketSearch();
+  }
+  const selectedSource = () => marketSourceLabel(marketSourceAlias(), marketSource());
+  const currentDetail = () => tab() === "market" && !!marketDetailTarget();
+  const showMarket = () => tab() === "market" && !currentDetail();
+  const blocked = () => pending() || isReadOnly();
+  const installed = (name: string) => installedLabelFor(marketSource(), name, globalData()?.servers ?? []);
   void reloadGlobal();
 
-  return (
-    <View style={{ height: Math.max(220, windowSize().height - 150) }}>
-      <View style={{ ...row, gap: 6, paddingHorizontal: 8, paddingBottom: 6 }}>
-        <TabButton label="Installed" selected={tab() === "installed"} on={() => chooseTab("installed")} />
-        <TabButton label="Market" selected={tab() === "market"} on={() => chooseTab("market")} />
+  function CheckResult(p: { server: McpGlobalServer; item: McpCheckItem }) {
+    const canUpdate = () => !p.item.installMethodChanged && !!p.item.planTag && !!p.item.latestVersion && !!p.item.plan;
+    return (
+      <View style={{ gap: 9 }}>
+        <If when={p.item.installMethodChanged}>
+          <Hint text="安装方式已变化，需先卸载再重新安装。" warning />
+        </If>
+        <If when={p.item.status === "up_to_date"}>
+          <Hint text={"已是最新版本 " + (p.item.latestVersion || p.item.registry.version)} />
+          <If when={p.item.installChanged}>
+            <Hint text="同版本但安装声明已变化。如需应用，请卸载后重新安装。" warning />
+          </If>
+        </If>
+        <If when={p.item.status === "unavailable"}>
+          <Feedback text={p.item.reason || "暂时无法检查更新"} label={"重试检查更新 " + p.server.name}
+            retry={() => void runCheck(p.server.name)} />
+        </If>
+        <If when={p.item.status === "update_available" && !p.item.installMethodChanged}>
+          <Hint text={"当前版本 " + p.item.registry.version + " → 最新版本 " + (p.item.latestVersion ?? "")} />
+          <If when={canUpdate()} else={<Hint text="更新信息不完整，请重新检查更新。" warning />}>
+            <Button accessibilityLabel={"更新 " + p.server.name} label="查看更新" icon="download"
+              height={44} variant="outline" style={{ alignSelf: "flex-start" }} disabled={blocked()}
+              onPress={() => startUpdate(p.server.name, p.item)} />
+          </If>
+        </If>
       </View>
-      <If when={writeState()}>{(state) => <WriteStatusCard state={state()} />}</If>
+    );
+  }
+
+  function InstalledItem(p: { server: McpGlobalServer }) {
+    const s = () => p.server;
+    const updating = () => updateTarget()?.localName === s().name;
+    const removing = () => uninstallTarget()?.name === s().name;
+    return (
+      <View style={{ borderRadius: 14, borderWidth: 1, borderColor: token("border"), padding: 14, gap: 10 }}>
+        <View style={{ ...row, gap: 11 }}>
+          <View style={{ ...row, justifyContent: "center", width: 38, height: 38, borderRadius: 11, backgroundColor: token("muted") }}>
+            <Icon name={s().transport === "stdio" ? "terminal" : s().transport === "streamable-http" ? "globe" : "plug"}
+              tone="secondary" size={20} />
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={{ fontSize: 16, fontWeight: 500, color: token("foreground"), numberOfLines: 2, userSelect: "text" }}>
+              {s().name}
+            </Text>
+            <Text style={{ fontSize: 13, numberOfLines: 2, color: token("secondary-foreground") }}>
+              {(s().transport === "stdio" ? "本地 · stdio" : s().transport === "streamable-http" ? "远程 · HTTP" : s().transport)
+                + (s().registry ? "   /   v" + s().registry!.version : "")}
+            </Text>
+          </View>
+          <Badge active={!s().disabled} label={s().disabled ? "已停用" : "已启用"} />
+        </View>
+        <If when={s().registry}>
+          {(reg) => (
+            <Text style={{ fontSize: 13, lineHeight: 20, color: token("muted-foreground"), userSelect: "text" }}>
+              {(reg().sourceAlias || reg().source) + "   /   " + reg().name}
+            </Text>
+          )}
+        </If>
+        <If when={!managed(s())}>
+          <Hint text={s().registry ? "此插件仅可查看，无法在此修改。" : "手工配置或内置服务不能在此卸载。"} />
+        </If>
+        <If when={managed(s()) && !updating() && !removing()}>
+          <View style={{ ...row, flexWrap: "wrap", gap: 8 }}>
+            <Button accessibilityLabel={"配置 " + s().name} label="配置" variant="outline" icon="settings-2"
+              iconSize={16} height={phone() ? 44 : 36} onPress={() => editSettings(s())} disabled={pending()} />
+            <Button accessibilityLabel={"检查更新 " + s().name} label="检查更新" icon="refresh-cw"
+              iconSize={15} height={phone() ? 44 : 36} tone="secondary"
+              disabled={pending() || checkStates()[s().name]?.loading === true}
+              onPress={() => void runCheck(s().name)} />
+            <View style={{ flex: 1 }} />
+            <Button accessibilityLabel={"卸载 " + s().name} label="卸载" tone="danger" height={phone() ? 44 : 36}
+              disabled={blocked()} onPress={() => {
+                writeState.set(undefined);
+                updateTarget.set(null);
+                uninstallTarget.set(s());
+              }} />
+          </View>
+          <If when={checkStates()[s().name]}>
+            {(entry) => (
+              <View>
+                <If when={entry().loading}><Hint text="正在检查更新…" /></If>
+                <If when={entry().error}>
+                  <Feedback text={entry().error} label={"重试检查更新 " + s().name} retry={() => void runCheck(s().name)} />
+                </If>
+                <If when={entry().result}>{(result) => <CheckResult server={s()} item={result()} />}</If>
+              </View>
+            )}
+          </If>
+        </If>
+        <If when={updating()}>
+          <Hint text={"更新「" + s().name + "」至 " + updateTarget()?.version + "，保留本地策略和已有凭据。"} />
+          <If when={updateTarget()?.plan}>
+            {(plan) => <Plan plan={plan()} />}
+          </If>
+          <Confirm action="更新" pending={pending()} disabled={isReadOnly()}
+            onConfirm={confirmUpdateNow} onCancel={() => updateTarget.set(null)} />
+        </If>
+        <If when={removing()}>
+          <Hint text={"从全局配置移除「" + s().name + "」？旧会话可能仍可调用此插件。"} warning />
+          <Confirm action="卸载" pending={pending()} disabled={isReadOnly()}
+            onConfirm={confirmUninstallNow} onCancel={() => uninstallTarget.set(null)} />
+        </If>
+      </View>
+    );
+  }
+
+  function Installed() {
+    return (
+      <View style={{ gap: 10 }}>
+        <View style={{ ...row, gap: 8 }}>
+          <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>本机全局配置</Text>
+          <View style={{ flex: 1, height: 1, backgroundColor: token("border") }} />
+          <Button accessibilityLabel="刷新已安装插件" label={globalLoading() ? "读取中" : "刷新"} textSize={13}
+            icon="refresh-cw" tone="secondary" height={phone() ? 44 : 36} iconSize={15} paddingX={8}
+            disabled={pending() || globalLoading()} onPress={() => void reloadGlobal()} />
+        </View>
+        <If when={globalError()}>
+          <Feedback text={globalError()} label="重试读取已安装插件" retry={() => void reloadGlobal()} />
+        </If>
+        <If when={globalData()}>
+          {(g) => (
+            <View style={{ gap: 10 }}>
+              <If when={!g().writable}>
+                <Hint text="全局配置由环境注入或文件不可写，当前只能查看。" warning />
+              </If>
+              <If when={!globalError() && g().servers.length === 0}>
+                <EmptyPlugins icon="plug" title="还没有安装插件" action="浏览插件市场"
+                  detail="通过 MCP，让聊天可以调用第三方工具与服务。" onPress={() => chooseTab("market")} />
+              </If>
+              <Each of={g().servers} key={(s) => s.name}>
+                {(s) => <InstalledItem server={s()} />}
+              </Each>
+            </View>
+          )}
+        </If>
+        <Hint text={scope()} />
+      </View>
+    );
+  }
+
+  function Detail(p: { item: McpMarketDetail }) {
+    const d = () => p.item;
+    return (
+      <View style={{ gap: 12 }}>
+        <View style={{ gap: 5 }}>
+          <Text style={{ fontSize: 18, lineHeight: 25, fontWeight: 500, color: token("foreground"), userSelect: "text" }}>
+            {d().title || d().name}
+          </Text>
+          <If when={d().title && d().title !== d().name}><Hint text={d().name} /></If>
+          <If when={d().description && !confirmInstall()}><Hint text={d().description} /></If>
+        </View>
+        <View style={{ gap: 5 }}>
+          <Info label="插件版本" value={d().version + " · " + marketStatusLabel(d().status)} />
+          <Info label="市场来源" value={marketSourceLabel(d().sourceAlias, d().source)} />
+          <Info label="安装状态" value={installed(d().name)} />
+        </View>
+        <If when={detailPlan(d().install)}>
+          {(plan) => <Plan plan={plan()} warnings={d().install.warnings} />}
+        </If>
+        <If when={!d().install.allowed}>
+          <Hint text={"该服务当前不可安装。" + (d().install.reason || "未提供支持的安装方式。")} warning />
+        </If>
+        <If when={d().install.allowed && d().install.reason}><Hint text={d().install.reason || ""} warning /></If>
+        <If when={d().install.allowed && (!globalData() || !!globalError())}>
+          <Hint text={globalLoading() ? "正在读取全局配置…" : "请先在「已安装」中重新读取全局配置。"} />
+        </If>
+        <If when={d().install.allowed && globalData()?.writable === false}>
+          <Hint text="全局配置由环境注入或文件不可写，不能安装 MCP 服务。" warning />
+        </If>
+        <If when={d().install.allowed && !isReadOnly()}>
+          <If when={!confirmInstall()} else={
+            <View style={{ gap: 10 }}>
+              <Info label="本机名称" value={installName().trim()} />
+              <Hint text={scope(true)} />
+              <Confirm action="安装" pending={pending()} disabled={isReadOnly()} onConfirm={performInstall}
+                onCancel={() => { confirmInstall.set(false); writeState.set(undefined); }} />
+            </View>
+          }>
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: token("foreground"), fontSize: 14 }}>本机名称</Text>
+              <Input accessibilityLabel="本机名称" value={installName()} autoCorrect={false}
+                placeholder={d().install.suggestedName}
+                onChange={(value) => { installName.set(value); installAttempted.set(false); }}
+                onSubmit={beginInstall} />
+              <If when={installAttempted() && !installNameValid()} else={
+                <Hint text="仅限字母、数字、下划线和连字符，最多 4096 个字符。" />
+              }>
+                <Feedback text={installNameError()} />
+              </If>
+              <Button label="安装" icon="download" iconSize={16} variant="primary" paddingX={22}
+                disabled={pending()} onPress={beginInstall} style={{ alignSelf: phone() ? "stretch" : "flex-end" }} />
+            </View>
+          </If>
+        </If>
+      </View>
+    );
+  }
+
+  function MarketSearch() {
+    return (
+      <View style={{ ...row, gap: 8, paddingVertical: 12 }}>
+        <View style={{
+          ...row, flex: 1, borderWidth: 1, borderColor: token("input"), borderRadius: 12, gap: 5,
+          paddingLeft: 12, backgroundColor: token("muted"),
+        }}>
+          <Icon name="search" tone="secondary" size={17} />
+          <Input variant="inline" accessibilityLabel="搜索插件" placeholder="输入名称或关键词" value={marketQuery()}
+            onChange={marketQuery.set} autoCorrect={false} autoFocus={!phone()} submitBehavior="submit"
+            onCompositionChange={(value) => { composing = value; }} onSubmit={submitMarketSearch}
+            style={{ flex: 1, height: 44, placeholderColor: token("muted-foreground") }} />
+          <If when={marketQuery()}>
+            <IconButton accessibilityLabel="清空搜索" size={44} icon="x" iconSize={16} onPress={browse} />
+          </If>
+        </View>
+        <Button label="搜索" variant="primary" height={44} paddingX={phone() ? 14 : 20} onPress={submitMarketSearch} />
+      </View>
+    );
+  }
+
+  function Market() {
+    return (
+      <View style={{ gap: 10 }}>
+        <If when={sourceOptions().length > 1}>
+          <View style={{ ...row, gap: 7, flexWrap: "wrap" }}>
+            <Each of={sourceOptions()} key={(item) => item.source}>
+              {(item) => (
+                <Button accessibilityLabel={"切换市场来源 " + (item().sourceAlias ?? item().source)}
+                  label={item().sourceAlias ?? item().source}
+                  icon={selectedOption() === item().source ? "check" : "globe"} iconSize={15}
+                  height={phone() ? 44 : 36} variant="outline" style={{ maxWidth: "100%" }}
+                  selected={selectedOption() === item().source} onPress={() => selectMarketSource(item().source)} />
+              )}
+            </Each>
+          </View>
+        </If>
+        <If when={selectedSource()}>
+          <Text style={{ color: token("muted-foreground"), fontSize: 12, lineHeight: 18, userSelect: "text" }}>
+            {"市场来源 · " + selectedSource()}
+          </Text>
+        </If>
+        <If when={marketAppliedQuery() || marketError()}>
+          <View style={{ ...row, gap: 8 }}>
+            <Text style={{ flex: 1, color: token("secondary-foreground"), fontSize: 13, numberOfLines: 1 }}>
+              {marketItems().length && marketAppliedQuery() ? "“" + marketAppliedQuery() + "” 的结果" : ""}
+            </Text>
+            <Button label="浏览全部" onPress={browse} height={phone() ? 44 : 36} variant="outline" />
+          </View>
+        </If>
+        <If when={marketError()}>
+          <Feedback text={marketError()} label={marketRetry()?.kind === "more" ? "重试加载更多" : "重试市场列表"}
+            retry={marketRetry() ? () => { const retry = marketRetry(); if (retry) void requestMarket(retry); } : undefined} />
+        </If>
+        <If when={!marketLoading() && !marketError() && !marketItems().length}>
+          <EmptyPlugins icon="search" title="没有找到插件"
+            detail={marketAppliedQuery() ? "换个关键词，或浏览全部插件。" : "这个市场暂时没有可显示的插件。"} />
+        </If>
+        <Each of={marketItems()} key={(item, i) => item.name + "@" + item.version + ":" + i}>
+          {(item) => <MarketItem item={item()} installed={installed(item().name)} open={() => openMarketDetail(item())} />}
+        </Each>
+        <If when={marketLoading()}>
+          <Hint text={marketItems().length ? "正在加载更多…" : "正在读取插件市场…"} />
+        </If>
+        <If when={marketNext() && !marketError()}>
+          <Button label="加载更多" icon="chevron-down" height={44} variant="outline" disabled={marketLoading()}
+            onPress={loadMarketMore} />
+        </If>
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ maxHeight: Math.max(220, Math.min(700, windowSize().height - 145)), paddingHorizontal: phone() ? 4 : 12 }}>
+      <View style={{ ...row, gap: 12, borderBottomWidth: 1, borderBottomColor: token("border"), paddingBottom: 1 }}>
+        <If when={settings() || currentDetail()} else={
+          <View style={{ ...row, gap: 12 }}>
+            <Tab label="已安装" count={globalData()?.servers.length} selected={tab() === "installed"}
+              disabled={pending()} on={() => chooseTab("installed")} />
+            <Tab label="插件市场" selected={tab() === "market"} disabled={pending()} on={() => chooseTab("market")} />
+          </View>
+        }>
+          <Button label={settings() ? "返回已安装" : "返回插件市场"} icon="chevron-left" iconSize={17} paddingX={4}
+            height={44} disabled={pending()} onPress={() => settings() ? exitSettings(false) : closeMarketDetail()} />
+        </If>
+      </View>
+      <If when={writeState()}>{(state) => <Receipt state={state()} />}</If>
+      <If when={showMarket()}><MarketSearch /></If>
       <Scroll
         ref={(r) => { scroller = r; }}
         onScroll={(e) => { scrollPos = e.offset.y; }}
-        style={{ flex: 1 }}
-        contentStyle={{ paddingBottom: 9 }}
+        style={{ flexShrink: 1 }}
+        contentStyle={{ paddingBottom: 6, paddingTop: showMarket() ? 0 : 10 }}
       >
-        <If when={tab() === "installed"}>
-          <View>
-            <View style={{ ...row, paddingLeft: 12, paddingRight: 8, marginTop: 10, gap: 8 }}>
-              <Text style={{ flex: 1, fontSize: 12, fontWeight: 500, color: token("muted-foreground") }}>Peri 全局配置</Text>
-              <Button
-                accessibilityLabel="刷新已保存"
-                label="刷新"
-                icon="refresh-cw"
-                iconSize={14}
-                textSize={12}
-                height={44}
-                paddingX={8}
-                disabled={globalLoading()}
-                onPress={() => void reloadGlobal()}
-              />
-            </View>
-            <Explain>全局配置在新宿主启动时生效，正在运行的会话不受影响。</Explain>
-            <If when={globalLoading() && !globalData()}>
-              <Explain>正在读取已保存的 MCP 配置…</Explain>
-            </If>
-            <If when={globalError()}>
-              <ErrorNote text={globalError()} />
-              <RetryBtn name="重试读取已保存" on={() => void reloadGlobal()} />
-            </If>
-            <If when={globalData()}>
-              {(g) => (
-                <View>
-                  <If when={!g().writable}>
-                    <Explain>全局配置由环境注入或文件不可写，当前只能查看，不能在此安装、卸载或更新 MCP 服务。</Explain>
-                  </If>
-                  <If when={g().servers.length === 0}>
-                    <Empty
-                      icon="plug"
-                      title="还没有保存的 MCP 服务"
-                      detail="可在 Market 浏览并安装，或通过 Peri 配置添加。"
-                    />
-                  </If>
-                  <Each of={g().servers} key={(s) => s.name}>
-                    {(s) => (
-                      <View
-                        style={{
-                          marginHorizontal: 4,
-                          marginVertical: 1,
-                          paddingHorizontal: 12,
-                          paddingVertical: 8,
-                          borderRadius: 10,
-                          backgroundColor: token("muted"),
-                          gap: 4,
-                        }}
-                      >
-                        <Text style={{ fontSize: 15, lineHeight: 21, color: token("foreground"), fontWeight: 500 }}>{s().name}</Text>
-                        <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground") }}>
-                          {"传输：" + (s().transport || "未知") + " · 状态：" + (s().disabled ? "已禁用" : "已启用")}
-                        </Text>
-                        <If when={s().registry}>
-                          {(reg) => (
-                            <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground"), userSelect: "text" }}>
-                              {"Registry：" + (reg().sourceAlias ?? reg().source) + " / " + reg().name + " · 版本 " +
-                                reg().version + " · 本机名 " + s().name}
-                            </Text>
-                          )}
-                        </If>
-                        <If when={s().registry}>
-                          <Button
-                            accessibilityLabel={"检查更新 " + s().name}
-                            label="检查更新"
-                            icon="refresh-cw"
-                            iconSize={15}
-                            textSize={13}
-                            height={44}
-                            variant="outline"
-                            style={{ alignSelf: "flex-start" }}
-                            disabled={checkStates()[s().name]?.loading === true}
-                            onPress={() => void runCheck(s().name)}
-                          />
-                        </If>
-                        <If when={checkStates()[s().name]}>
-                          {(entry) => (
-                            <View style={{ paddingTop: 4, gap: 4 }}>
-                              <If when={entry().loading}>
-                                <Explain>正在检查更新…</Explain>
-                              </If>
-                              <If when={entry().error}>
-                                <ErrorNote text={entry().error} />
-                                <RetryBtn name={"重试检查更新 " + s().name} on={() => void runCheck(s().name)} />
-                              </If>
-                              <If when={entry().result}>
-                                {(res) => (
-                                  <View style={{ gap: 4 }}>
-                                    <If when={res().installMethodChanged}>
-                                      <View>
-                                        <Text style={{ fontSize: 13, lineHeight: 20, color: token("warning") }}>
-                                          安装方式已变化，需先卸载后重新安装。
-                                        </Text>
-                                        <Text style={{ fontSize: 12, lineHeight: 18, color: token("muted-foreground") }}>
-                                          已禁用直接更新，请先卸载当前版本，再重新确认安装计划。
-                                        </Text>
-                                      </View>
-                                    </If>
-                                    <If when={res().status === "up_to_date"}>
-                                      <View>
-                                        <Text style={{ fontSize: 13, lineHeight: 20, color: token("foreground") }}>
-                                          {"已是最新版本 " + (res().latestVersion || res().registry.version)}
-                                        </Text>
-                                        <If when={res().installChanged}>
-                                          <Text style={{ fontSize: 13, lineHeight: 20, color: token("warning") }}>
-                                            同版本但安装声明已变化
-                                          </Text>
-                                          <Text style={{ fontSize: 12, lineHeight: 18, color: token("muted-foreground") }}>
-                                            如需变更安装方式请卸载后重新安装。
-                                          </Text>
-                                        </If>
-                                      </View>
-                                    </If>
-                                    <If when={res().status === "unavailable"}>
-                                      <View>
-                                        <Text style={{ fontSize: 13, lineHeight: 20, color: token("warning") }}>
-                                          {"更新状态不可用：" + (res().reason || "暂时无法检查更新")}
-                                        </Text>
-                                        <RetryBtn name={"重试检查更新 " + s().name} on={() => void runCheck(s().name)} />
-                                      </View>
-                                    </If>
-                                    <If when={res().status === "update_available"}>
-                                      <View>
-                                        <Text style={{ fontSize: 13, lineHeight: 20, color: token("foreground") }}>
-                                          {"当前版本 " + res().registry.version + " → 最新版本 " +
-                                            (res().latestVersion ?? "")}
-                                        </Text>
-                                        <If when={res().plan}>
-                                          {(plan) => (
-                                            <View>
-                                              <PlanDetails plan={plan()} warnings={res().plan?.warnings} />
-                                              <PlanNotice />
-                                            </View>
-                                          )}
-                                        </If>
-                                        <If when={!res().installMethodChanged && !!res().planTag &&
-                                            !!res().latestVersion && !!res().plan}>
-                                          <Button
-                                            accessibilityLabel={"更新 " + s().name}
-                                            label="更新"
-                                            icon="upload"
-                                            iconSize={15}
-                                            textSize={13}
-                                            height={44}
-                                            variant="outline"
-                                            style={{ alignSelf: "flex-start" }}
-                                            disabled={!g().writable || writeState()?.kind === "pending"}
-                                            onPress={() => startUpdate(s().name, res())}
-                                          />
-                                        </If>
-                                        <If when={!res().plan || !res().planTag || !res().latestVersion}>
-                                          <Text style={{ fontSize: 13, lineHeight: 20, color: token("warning") }}>
-                                            更新信息不完整，请重新检查更新。
-                                          </Text>
-                                        </If>
-                                      </View>
-                                    </If>
-                                  </View>
-                                )}
-                              </If>
-                            </View>
-                          )}
-                        </If>
-                          <If when={updateTarget()?.localName === s().name}>
-                            <View style={{ gap: 4, paddingTop: 6 }}>
-                              <Explain>
-                                {"将更新全局配置中的「" + s().name + "」到版本 " +
-                                  (updateTarget()?.version ?? "") +
-                                  "。仅写入 Peri 全局配置，影响新的宿主装配；当前活跃会话不会热更新，不会自动重启；更新时保留本地策略、未知字段及已有 env/headers。nsh 只写配置，不会执行命令或 npm；npm/stdio 包以本机用户权限运行，请确认来源可信；不会新增 headers/env/凭据。关闭面板不会撤回已提交的写入。"}
-                              </Explain>
-                              <If when={updateTarget()?.plan}>
-                                {(plan) => (
-                                  <View>
-                                    <PlanDetails plan={plan()} warnings={updateTarget()?.warnings} />
-                                    <PlanNotice />
-                                  </View>
-                                )}
-                              </If>
-                              <Button
-                                variant="primary"
-                                label={writeState()?.kind === "pending" ? "提交中" : "确认更新"}
-                                disabled={writeState()?.kind === "pending" || !g().writable}
-                                onPress={confirmUpdateNow}
-                                style={{ marginHorizontal: 8, marginTop: 10 }}
-                              />
-                              <ListItem
-                                label="取消更新"
-                                icon="x"
-                                disabled={writeState()?.kind === "pending"}
-                                onPress={() => updateTarget.set(null)}
-                              />
-                            </View>
-                          </If>
-                        <If when={!s().canUninstall || !s().entryTag}>
-                          <Text style={{ fontSize: 12, lineHeight: 18, color: token("muted-foreground") }}>
-                            {s().registry
-                              ? "该条目不可卸载（可能为内置或受来源保护）。"
-                              : "手工配置或内置服务不能在此卸载。"}
-                          </Text>
-                        </If>
-                        <If when={s().canUninstall && !!s().entryTag}>
-                          <View style={{ ...row, flexWrap: "wrap", gap: 8 }}>
-                            <Button
-                              accessibilityLabel={"卸载 " + s().name}
-                              label="卸载"
-                              icon="x"
-                              height={44}
-                              variant="outline"
-                              disabled={!g().writable || writeState()?.kind === "pending"}
-                              onPress={() => uninstallTarget.set(s())}
-                            />
-                          </View>
-                        </If>
-                        <If when={uninstallTarget()?.name === s().name}>
-                          <View style={{ gap: 4, paddingTop: 4 }}>
-                            <Explain>
-                              {"将从 Peri 全局配置移除「" + s().name +
-                                "」。仅影响新的宿主装配；当前活跃会话不会热更新，不会自动重启。仅限 Registry 管理的受控安装条目（无凭据的公网 HTTPS Streamable HTTP 或 npm/stdio）；不会修改本地 env/headers，也不会处理手工或内置条目。"}
-                            </Explain>
-                            <Button
-                              variant="danger"
-                              label={writeState()?.kind === "pending" ? "提交中" : "确认卸载"}
-                              disabled={writeState()?.kind === "pending" || !g().writable}
-                              onPress={confirmUninstallNow}
-                              style={{ marginHorizontal: 8, marginTop: 10 }}
-                            />
-                            <ListItem
-                              label="取消卸载"
-                              icon="x"
-                              disabled={writeState()?.kind === "pending"}
-                              onPress={() => uninstallTarget.set(null)}
-                            />
-                          </View>
-                        </If>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              )}
-            </If>
-          </View>
+        <If when={settings()}>
+          {(server) => (
+            <McpSettings server={server()} writable={!isReadOnly()}
+              onSaving={(v: boolean) => savingPolicy.set(v)} onClose={() => exitSettings(false)} onSaved={() => exitSettings(true)} />
+          )}
         </If>
-
-        <If when={tab() === "market"}>
+        <If when={tab() === "installed" && !settings()}><Installed /></If>
+        <If when={showMarket()}><Market /></If>
+        <If when={currentDetail()}>
           <View>
-            <If when={marketDetailTarget()}>
-              <View>
-                <View style={{ ...row, gap: 8, paddingHorizontal: 8, paddingTop: 4 }}>
-                  <Button accessibilityLabel="返回 Market 列表" label="返回" icon="chevron-left" height={44} onPress={closeMarketDetail} />
-                  <Text style={{ flex: 1, fontSize: 15, fontWeight: 600, color: token("foreground") }}>
-                    {marketDetailData()?.title || marketDetailData()?.name || marketDetailTarget()?.name || ""}
-                  </Text>
-                </View>
-                <If when={marketDetailLoading()}>
-                  <Explain>正在读取 Market 服务详情…</Explain>
-                </If>
-                <If when={marketDetailError()}>
-                  <ErrorNote text={marketDetailError()} />
-                  <RetryBtn
-                    name="重试 Market 详情"
-                    on={() => { const target = marketDetailTarget(); if (target) void fetchMarketDetail(target); }}
-                  />
-                </If>
-                <If when={marketDetailData()}>
-                  {(d) => (
-                    <View style={{ gap: 2 }}>
-                      <Info label="名称" value={d().name} />
-                      <If when={d().title}><Info label="标题" value={d().title || ""} /></If>
-                      <Info label="版本" value={d().version} />
-                      <Info label="状态" value={marketStatusLabel(d().status)} />
-                      <Info label="来源" value={marketSourceLabel(d().sourceAlias, d().source)} />
-                      <If when={d().description}><Info label="描述" value={d().description} /></If>
-                      <If when={installedLabelFor(d().source, d().name, globalData()?.servers ?? [])}>
-                        {(label) => <Info label="安装状态" value={label()} />}
-                      </If>
-                      <Separator />
-                      <If when={d().install.allowed && d().install.reason}>
-                        <Info label="原因" value={d().install.reason || ""} />
-                      </If>
-                      <If when={d().install.transport}>
-                        <Info label="传输" value={d().install.transport || ""} />
-                      </If>
-                      <If when={d().install.targetDisplay}>
-                        <Info label="目标" value={d().install.targetDisplay || ""} />
-                      </If>
-                      <If when={d().install.suggestedName}>
-                        <Info label="建议本机名" value={d().install.suggestedName || ""} />
-                      </If>
-                      <If when={detailPlan(d().install)}>
-                        {(plan) => (
-                          <View>
-                            <PlanDetails plan={plan()} warnings={d().install.warnings} />
-                            <PlanNotice />
-                          </View>
-                        )}
-                      </If>
-                      <If when={d().install.allowed && !isReadOnly()}>
-                        <View>
-                          <If when={!confirmInstall()}>
-                            <View>
-                              <Field
-                                label="本机名称"
-                                value={installName()}
-                                onChange={(value) => { installName.set(value); installAttempted.set(false); }}
-                                placeholder={d().install.suggestedName ?? ""}
-                              />
-                              <Explain>
-                                本机名称仅允许字母、数字、下划线或连字符（A–Z、a–z、0–9、_、-），不能为空，也不能使用
-                                Peri 保留名（如 peri、workspace 等）；最多 4096 个字符。
-                              </Explain>
-                              <If when={!d().install.suggestedName}>
-                                <Explain>详情缺少建议本机名称（suggestedName），请返回后重新打开详情。</Explain>
-                              </If>
-                              <If when={!d().install.planTag}>
-                                <Explain>详情缺少确认标记（planTag），请返回后重新打开详情。</Explain>
-                              </If>
-                              <If when={installAttempted() && !installNameValid()}>
-                                <ErrorNote text={installNameError()} />
-                              </If>
-                              <Button
-                                variant="primary"
-                                label="安装"
-                                disabled={writeState()?.kind === "pending"}
-                                onPress={beginInstall}
-                                style={{ marginHorizontal: 8, marginTop: 10 }}
-                              />
-                            </View>
-                          </If>
-                          <If when={confirmInstall()}>
-                            <View style={{ gap: 4, paddingTop: 6 }}>
-                              <Explain>
-                                {"将把「" + d().name + "」版本 " + d().version + " 安装为全局配置中的「" +
-                                  installName().trim() +
-                                  "」。仅写入 Peri 全局配置，影响新的宿主装配；当前活跃会话不会热更新，不会自动重启；关闭面板不会撤回已提交的写入。"}
-                              </Explain>
-                              <Explain>
-                                nsh 不会执行命令或 npm；安装配置只写入 Peri 全局 settings，由 Peri 宿主在以后装配时运行。安装 npm/stdio 包将以本机用户权限运行，请确认来源可信；首版不接受需要认证输入的候选，也不会写入
-                                headers/env/凭据。仅展示受控安装计划（仅无需凭据的公网 HTTPS Streamable HTTP 或
-                                npm/stdio）。
-                              </Explain>
-                              <If when={detailPlan(d().install)}>
-                                {(plan) => (
-                                  <View>
-                                    <PlanDetails plan={plan()} warnings={d().install.warnings} />
-                                    <PlanNotice />
-                                  </View>
-                                )}
-                              </If>
-                              <Button
-                                variant="primary"
-                                label={writeState()?.kind === "pending" ? "提交中" : "确认安装"}
-                                disabled={writeState()?.kind === "pending" || isReadOnly()}
-                                onPress={performInstall}
-                                style={{ marginHorizontal: 8, marginTop: 10 }}
-                              />
-                              <ListItem
-                                label="取消安装"
-                                icon="x"
-                                disabled={writeState()?.kind === "pending"}
-                                onPress={() => confirmInstall.set(false)}
-                              />
-                            </View>
-                          </If>
-                        </View>
-                      </If>
-                      <If when={!d().install.allowed}>
-                        <Explain>{"该服务当前不可安装：" + (d().install.reason || "不满足安装条件")}</Explain>
-                      </If>
-                      <If when={d().install.allowed && !globalData()}>
-                        <Explain>{globalLoading() ? "正在读取全局配置…" : "请先在 Installed 页中重新读取全局配置。"}</Explain>
-                      </If>
-                      <If when={d().install.allowed && globalData()?.writable === false}>
-                        <Explain>全局配置由环境注入或文件不可写，不能安装 MCP 服务。</Explain>
-                      </If>
-                    </View>
-                  )}
-                </If>
-              </View>
+            <If when={marketDetailLoading()}><Hint text="正在读取插件详情…" /></If>
+            <If when={marketDetailError()}>
+              <Feedback text={marketDetailError()} label="重试插件详情"
+                retry={() => { const target = marketDetailTarget(); if (target) void fetchMarketDetail(target); }} />
             </If>
-            <If when={!marketDetailTarget()}>
-              <View>
-                <Field
-                  label="搜索 Market"
-                  value={marketQuery()}
-                  onChange={marketQuery.set}
-                  placeholder="搜索服务名或关键词"
-                  onSubmit={submitMarketSearch}
-                />
-                <View style={{ ...row, gap: 8, paddingHorizontal: 8, paddingBottom: 4, flexWrap: "wrap" }}>
-                  <Button
-                    label="搜索"
-                    icon="search"
-                    height={44}
-                    variant="outline"
-                    onPress={submitMarketSearch}
-                  />
-                  <Button
-                    label="浏览全部"
-                    icon="refresh-cw"
-                    height={44}
-                    variant="outline"
-                    onPress={() => { marketQuery.set(""); void requestMarket({ kind: "search", q: "" }); }}
-                  />
-                </View>
-                <Explain>
-                  非空搜索至少需要 3 个字符；留空提交可浏览全部服务。Market 内容由 nsh 后端直接读取已配置的 Peri Registry；安装配置写入 Peri 全局 settings，由 Peri 宿主在以后装配时运行服务。
-                </Explain>
-                <If when={marketSources().length > 1}>
-                  <View style={{ ...row, gap: 6, paddingHorizontal: 8, paddingBottom: 4, flexWrap: "wrap" }}>
-                    <Each of={marketSources()} key={(item) => item.source}>
-                      {(item) => (
-                        <Button
-                          accessibilityLabel={"切换 Market 来源 " + (item().sourceAlias ?? item().source)}
-                          label={item().sourceAlias ?? item().source}
-                          icon={marketSelectedSource() === item().source ? "check" : "globe"}
-                          height={44}
-                          variant="outline"
-                          selected={marketSelectedSource() === item().source}
-                          onPress={() => selectMarketSource(item().source)}
-                        />
-                      )}
-                    </Each>
-                  </View>
-                </If>
-                <If when={marketSourceLabel(marketSourceAlias(), marketSource())}>
-                  <Explain>{"Market 来源：" + marketSourceLabel(marketSourceAlias(), marketSource())}</Explain>
-                </If>
-                <If when={marketLoading() && marketItems().length === 0}>
-                  <Explain>正在读取 Market…</Explain>
-                </If>
-                <If when={marketError()}>
-                  <ErrorNote text={marketError()} />
-                  <If when={marketRetry()}>
-                    {(action) => (
-                      <RetryBtn
-                        name={action().kind === "more" ? "重试加载更多" : "重试 Market 列表"}
-                        on={() => { const value = action(); if (value) void requestMarket(value); }}
-                      />
-                    )}
-                  </If>
-                </If>
-                <If when={!marketLoading() && !marketError() && marketItems().length === 0}>
-                  <Empty
-                    icon="plug"
-                    title="没有找到 Market 服务"
-                    detail={marketAppliedQuery() ? "可调整关键词后重试。" : "Market 暂时没有可显示的服务。"}
-                  />
-                </If>
-                <Each of={marketItems()} key={(item, i) => item.name + "@" + item.version + ":" + i}>
-                  {(item) => (
-                    <View
-                      role="button"
-                      accessibilityLabel={item().title || item().name}
-                      onPress={() => openMarketDetail(item())}
-                      class={hover}
-                      style={{
-                        marginHorizontal: 4,
-                        marginVertical: 1,
-                        paddingHorizontal: 12,
-                        paddingVertical: 10,
-                        minHeight: 46,
-                        borderRadius: 10,
-                        gap: 3,
-                      }}
-                    >
-                      <View style={{ ...row, gap: 8, alignItems: "flex-start" }}>
-                        <Text style={{ flex: 1, fontSize: 15, lineHeight: 21, color: token("foreground"), fontWeight: 500 }}>
-                          {item().title || item().name}
-                        </Text>
-                        <Text style={{ fontSize: 13, color: token("muted-foreground") }}>{"v" + item().version}</Text>
-                      </View>
-                      <If when={item().title && item().title !== item().name}>
-                        <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{item().name}</Text>
-                      </If>
-                      <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground"), userSelect: "text" }}>
-                        {item().description}
-                      </Text>
-                      <Text style={{ fontSize: 12, lineHeight: 18, color: item().status === "deprecated" ? token("warning") : token("muted-foreground") }}>
-                        {"状态：" + marketStatusLabel(item().status)}
-                      </Text>
-                      <If when={installedLabelFor(marketSource(), item().name, globalData()?.servers ?? [])}>
-                        {(label) => <Text style={{ fontSize: 12, lineHeight: 18, color: token("foreground") }}>{label()}</Text>}
-                      </If>
-                    </View>
-                  )}
-                </Each>
-                <If when={marketLoading() && marketItems().length > 0}>
-                  <Explain>正在加载更多…</Explain>
-                </If>
-                <If when={marketNext() && !marketError()}>
-                  <Button
-                    label="加载更多"
-                    icon="chevron-down"
-                    height={44}
-                    variant="outline"
-                    style={{ marginHorizontal: 8, alignSelf: "flex-start" }}
-                    disabled={marketLoading()}
-                    onPress={loadMarketMore}
-                  />
-                </If>
-              </View>
-            </If>
+            <If when={marketDetailData()}>{(d) => <Detail item={d()} />}</If>
           </View>
         </If>
       </Scroll>

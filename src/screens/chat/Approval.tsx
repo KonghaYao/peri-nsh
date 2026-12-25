@@ -42,7 +42,7 @@ function Choices(p: { request: Question }) {
           <View>
             <Section title={q().title + (q().multiple ? " · 可多选" : "")} />
             <If when={q().description}>
-              <Text style={{ color: token("foreground"), fontSize: 16, lineHeight: 24, fontWeight: 550, margin: 10 }}>
+              <Text style={{ color: token("foreground"), fontSize: 16, lineHeight: 24, margin: 10 }}>
                 {q().description}
               </Text>
             </If>
@@ -92,7 +92,7 @@ export function Approval() {
   return (
     <View>
       <Explain>{"发起会话 · " + title()}</Explain>
-      <Text style={{ color: token("foreground"), fontSize: 16, fontWeight: 550, margin: 10 }}>{request.title}</Text>
+      <Text style={{ color: token("foreground"), fontSize: 16, margin: 10 }}>{request.title}</Text>
       <If when={request.input != null}>
         <Text style={{ color: token("secondary-foreground"), fontSize: 13, margin: 10, lineHeight: 21, userSelect: "text" }}>
           {JSON.stringify(request.input, null, 2)}

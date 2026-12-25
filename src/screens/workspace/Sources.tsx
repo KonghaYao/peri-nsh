@@ -157,7 +157,7 @@ export function SourceView() {
   const used = () => draft().sources.includes(s.id);
   return (
     <View>
-      <Text style={{ color: token("foreground"), fontSize: 18, fontWeight: 550, margin: 10 }}>{s.title}</Text>
+      <Text style={{ color: token("foreground"), fontSize: 18, margin: 10 }}>{s.title}</Text>
       <If when={s.project !== group()}>
         <Explain>
           这份资料来自「{location(s.project)}」，当前消息属于「{location(group())}」。

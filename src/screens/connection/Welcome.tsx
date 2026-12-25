@@ -14,9 +14,9 @@ export function Welcome() {
       <View style={{ maxWidth: 420, width: "100%", gap: 14 }}>
         <View style={{ ...row, gap: 10, marginLeft: 8, marginBottom: 14 }}>
           <Brand size={32} />
-          <Text style={{ color: token("foreground"), fontWeight: 650, fontSize: 22 }}>Peri</Text>
+          <Text style={{ color: token("foreground"), fontWeight: 500, fontSize: 22 }}>Peri</Text>
         </View>
-        <Text style={{ marginHorizontal: 8, fontSize: phone() ? 24 : 28, color: token("foreground"), fontWeight: 600 }}>
+        <Text style={{ marginHorizontal: 8, fontSize: phone() ? 24 : 28, color: token("foreground"), fontWeight: 500 }}>
           {error() ? "暂时无法打开工作区" : connecting() ? "正在连接本机服务…" : "连接你的工作区"}
         </Text>
         <Text style={{ marginHorizontal: 8, fontSize: 16, lineHeight: 26, color: token("secondary-foreground") }}>

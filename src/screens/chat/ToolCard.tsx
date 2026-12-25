@@ -19,8 +19,15 @@ const statusText = (status: ToolEntry["status"]) =>
 const mono = "Menlo, ui-monospace, monospace";
 const originalName = (name: string) => name.replace(/^mcp__(workspace|peri)__/, "");
 
+function pluginCall(name: string) {
+  const match = /^mcp__(.+?)__(.+)$/.exec(originalName(name));
+  return match ? { server: match[1], method: match[2] } : undefined;
+}
+
 function action(name: string) {
   switch (originalName(name)) {
+    case "ToolSearch": return "查找工具";
+    case "ToolInvoke": return "调用工具";
     case "AskUserQuestion": return "询问你的选择";
     case "Bash": return "运行命令";
     case "TodoWrite": return "更新待办";
@@ -40,6 +47,7 @@ function action(name: string) {
 
 function symbol(name: string): Glyph {
   switch (originalName(name)) {
+    case "ToolSearch": return "search";
     case "Bash": return "terminal";
     case "TodoWrite": return "list-checks";
     case "Task":
@@ -89,6 +97,11 @@ function summarize(tool: ToolEntry) {
     return query ? 'query: "' + short(query, 60) + '"' : "";
   }
   if (name === "WebFetch") return text("url");
+  if (name === "ToolSearch") {
+    const query = text("query").replace(/^select:/, "");
+    const plugin = pluginCall(query);
+    return plugin ? plugin.server + " · " + plugin.method : query;
+  }
   if (name === "ToolInvoke" || name === "ExecuteExtraTool") return text("name") || text("tool_name");
   if (name === "Task" || name === "Agent") return text("description") || text("prompt");
   const first = Object.values(row).find((value) => typeof value === "string");
@@ -183,6 +196,7 @@ function Replacement(p: { before: string; after: string }) {
 export function ToolCard(p: { tool: () => ToolEntry; planVisible?: boolean }) {
   const open = signal(false);
   const tool = p.tool;
+  const plugin = () => pluginCall(tool().name);
   const failed = () => !!tool().isError || tool().status === "failed";
   const state = () => statusText(failed() ? "failed" : tool().status);
   const input = () => {
@@ -194,15 +208,17 @@ export function ToolCard(p: { tool: () => ToolEntry; planVisible?: boolean }) {
       gap: 7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 11, borderWidth: 1,
       backgroundColor: failed() ? token("destructive-surface") : token("muted"), borderColor: failed() ? token("destructive-border") : token("border"),
     }}>
-      <View role="button" accessibilityLabel={"工具 " + displayName(tool().name) + " · " + state()}
+      <View role="button" accessibilityLabel={plugin()
+        ? "插件 " + plugin()!.server + " · " + plugin()!.method + " · " + state()
+        : "工具 " + displayName(tool().name) + " · " + state()}
         class={hover} onPress={() => open.update((value) => !value)}
         style={{ ...row, gap: 8, borderRadius: 6, minHeight: 26 }}>
-        <Icon name={symbol(tool().name)} tone={failed() ? "danger" : "secondary"} size={16} />
-        <Text style={{ color: token("foreground"), fontSize: 13, fontWeight: 600, numberOfLines: 1, maxWidth: "38%" }}>
-          {action(tool().name)}
+        <Icon name={plugin() ? "plug" : symbol(tool().name)} tone={failed() ? "danger" : "secondary"} size={16} />
+        <Text style={{ color: token("foreground"), fontSize: 13, numberOfLines: 1, maxWidth: "38%" }}>
+          {plugin()?.server ?? action(tool().name)}
         </Text>
         <Text style={{ fontSize: 12.5, color: token("secondary-foreground"), flex: 1, numberOfLines: 1, fontFamily: mono }}>
-          {summarize(tool())}
+          {plugin()?.method ?? summarize(tool())}
         </Text>
         <If when={tool().status === "completed" && !failed()}
           else={<Text style={{ color: failed() ? token("destructive") : token("muted-foreground"), fontSize: 12 }}>{state()}</Text>}>
@@ -231,8 +247,11 @@ export function ToolCard(p: { tool: () => ToolEntry; planVisible?: boolean }) {
         <If when={substitution(tool())}>
           {(change) => <Replacement before={change().before} after={change().after} />}
         </If>
+        <If when={plugin() && tool().output}>
+          <Detail title={failed() ? "插件错误" : "插件结果"} value={tool().output ?? ""} failed={failed()} />
+        </If>
         <If when={tool().rawInput != null}><Detail title="调用参数" value={input()} /></If>
-        <If when={tool().output}><Detail title="执行输出" value={tool().output ?? ""} failed={failed()} /></If>
+        <If when={!plugin() && tool().output}><Detail title="执行输出" value={tool().output ?? ""} failed={failed()} /></If>
         <Text style={{ fontSize: 12, color: token("muted-foreground"), userSelect: "text" }}>
           {tool().name + "  ·  调用 ID  " + tool().id}
         </Text>

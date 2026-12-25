@@ -62,7 +62,7 @@ function Markdown(p: RichTextProps) {
       styles={{
         root: { ...reading, color: token("foreground"), gap: 12 },
         paragraph: { ...reading, color: token("foreground") },
-        heading: { fontFamily: reading.fontFamily, fontWeight: 600, color: token("foreground"), marginTop: 8 },
+        heading: { fontFamily: reading.fontFamily, fontWeight: 500, color: token("foreground"), marginTop: 8 },
         heading1: { fontSize: 24, lineHeight: 36 },
         heading2: { fontSize: 21, lineHeight: 32 },
         heading3: { fontSize: 18, lineHeight: 28 },
@@ -71,7 +71,7 @@ function Markdown(p: RichTextProps) {
         listMarker: { color: token("primary") },
         tableGrid: { borderColor: token("border") },
         tableCell: { fontSize: 14, lineHeight: 23, paddingHorizontal: 10, paddingVertical: 7, borderColor: token("border") },
-        tableHeaderCell: { backgroundColor: token("muted"), color: token("foreground"), fontWeight: 550 },
+        tableHeaderCell: { backgroundColor: token("muted"), color: token("foreground"), fontWeight: 400 },
         codeBlock: { borderRadius: 11, borderColor: token("border"), borderWidth: 1, backgroundColor: token("code-surface") },
         codeBlockHeader: { color: token("muted-foreground"), fontSize: 12 },
         codeBlockCode: { fontSize: 13, lineHeight: 21, fontFamily: mono },

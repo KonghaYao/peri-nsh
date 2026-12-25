@@ -37,7 +37,7 @@ export function ProjectHeading() {
   return (
     <View style={{ ...row, gap: 24, marginBottom: phone() ? 20 : 24 }}>
       <View style={{ flex: 1, gap: 8 }}>
-        <Text role="header" style={{ color: token("foreground"), fontSize: phone() ? 25 : 32, fontWeight: 600, numberOfLines: 2 }}>
+        <Text role="header" style={{ color: token("foreground"), fontSize: phone() ? 25 : 32, fontWeight: 500, numberOfLines: 2 }}>
           {project()?.title}
         </Text>
         <Text style={{ color: token("muted-foreground"), fontSize: 15, lineHeight: 24, numberOfLines: 2 }}>

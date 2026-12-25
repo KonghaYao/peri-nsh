@@ -75,7 +75,7 @@ export function ChatBlock(p: Block) {
   return (
     <View style={{ flexDirection: "column", borderWidth: 1, borderColor: token("border"), borderRadius: 12, padding: 10, gap: 8 }}>
       <View style={{ ...row, gap: 4 }}>
-        <Text style={{ flex: 1, color: token("secondary-foreground"), fontWeight: 600, fontSize: 13 }}>{title()}</Text>
+        <Text style={{ flex: 1, color: token("secondary-foreground"), fontSize: 13 }}>{title()}</Text>
         <Button label={preview() ? "源码" : "预览"} accessibilityLabel={(preview() ? "查看源码 " : "预览 ") + title()}
           size="sm" onPress={() => { failed.set(false); preview.update((v) => !v); }} />
         <IconButton icon="copy" accessibilityLabel={"复制源码 " + title()} size={32} iconSize={15}

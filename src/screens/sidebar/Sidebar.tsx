@@ -42,7 +42,7 @@ function Link(p: { icon: Glyph; title: string; label: string; click: () => void 
       }}
     >
       <Icon name={p.icon} size={18} tone="secondary" />
-      <Text style={{ color: token("foreground"), fontSize: 15, fontWeight: 470, flex: 1 }}>
+      <Text style={{ color: token("foreground"), fontSize: 15, flex: 1 }}>
         {p.title}
       </Text>
     </View>
@@ -113,7 +113,7 @@ export function Sidebar() {
       <View style={{ ...row, height: 58, paddingHorizontal: 9, gap: 3 }}>
         <Button accessibilityLabel="更多" onPress={() => show("more")} height={compact() ? 44 : 40} style={{ paddingHorizontal: 7, gap: 8 }}>
           <Brand size={24} />
-          <Text style={{ fontSize: 19, fontWeight: 670, color: token("foreground"), letterSpacing: -0.5 }}>Peri</Text>
+          <Text style={{ fontSize: 19, fontWeight: 500, color: token("foreground"), letterSpacing: -0.5 }}>Peri</Text>
           <Icon name="chevron-down" size={14} tone="muted" />
         </Button>
         <View style={{ flex: 1 }} />
@@ -126,7 +126,7 @@ export function Sidebar() {
       </View>
       <View style={{ height: 1, backgroundColor: token("border"), marginTop: 6, marginHorizontal: 12 }} />
       <View style={{ ...row, paddingLeft: 19, paddingRight: 10, height: 44, marginTop: 6 }}>
-        <Text role="header" style={{ flex: 1, fontSize: 13, fontWeight: 550, color: token("muted-foreground") }}>项目</Text>
+        <Text role="header" style={{ flex: 1, fontSize: 13, color: token("muted-foreground") }}>项目</Text>
         <RailButton name="新建项目" icon="folder-plus" size={18} click={newProject} />
       </View>
       <SidebarTree />
@@ -143,7 +143,7 @@ export function Topbar() {
     <View style={{ height: 46, ...row, paddingHorizontal: 9, gap: 7 }}>
       <RailButton name="打开侧栏" icon="panel-left" tone="secondary" click={toggleSide} />
       <Brand size={21} />
-      <Text style={{ fontSize: 18, fontWeight: 670, letterSpacing: -0.4, color: token("foreground"), flex: 1 }}>Peri</Text>
+      <Text style={{ fontSize: 18, fontWeight: 500, letterSpacing: -0.4, color: token("foreground"), flex: 1 }}>Peri</Text>
       <RailButton name="MCP 插件" icon="plug" size={18} tone="secondary" click={() => show("mcp")} />
       <RailButton name="搜索聊天" icon="search" tone="secondary" click={() => show("search")} />
       <RailButton name="新建会话" icon="square-pen" tone="primary" click={shortcut} />

@@ -71,13 +71,13 @@ test("主按钮、输入区与选中项的解析色", async () => {
   );
 });
 
-test("危险操作与项目标签的解析色", async () => {
+test("危险操作与项目标签的解析色，切换标签保持常规字重", async () => {
   const a = await openWeb();
-  expect(a.spanStyle("text:最近聊天")).toMatchObject({ color: "#111111ff", fontWeight: 600 });
-  expect(a.spanStyle("text:项目来源")).toMatchObject({ color: "#444444ff", fontWeight: 450 });
+  expect(a.spanStyle("text:最近聊天")).toMatchObject({ color: "#111111ff", fontWeight: 400 });
+  expect(a.spanStyle("text:项目来源")).toMatchObject({ color: "#444444ff", fontWeight: 400 });
   await a.press("项目来源");
-  expect(a.spanStyle("text:最近聊天")).toMatchObject({ color: "#444444ff", fontWeight: 450 });
-  expect(a.spanStyle("text:项目来源")).toMatchObject({ color: "#111111ff", fontWeight: 600 });
+  expect(a.spanStyle("text:最近聊天")).toMatchObject({ color: "#444444ff", fontWeight: 400 });
+  expect(a.spanStyle("text:项目来源")).toMatchObject({ color: "#111111ff", fontWeight: 400 });
 
   await a.press("项目选项");
   expect(a.spanStyle("text:移除项目")).toMatchObject({

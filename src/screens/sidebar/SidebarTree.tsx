@@ -33,7 +33,7 @@ function SidebarStatus(p: { draftKey: string; session?: string }) {
       </If>
       <If when={running()}>
         <Text accessibilityLabel={running()} style={{
-          fontSize: 12, fontWeight: 500, numberOfLines: 1,
+          fontSize: 12, numberOfLines: 1,
           color: running() === "生成中" ? token("link") : token("warning"),
         }}>{running()}</Text>
       </If>
@@ -128,7 +128,7 @@ function Row(p: {
         </If>
         <Text style={{
           color: selected() || project() ? token("foreground") : token("secondary-foreground"),
-          fontSize: project() || compact() ? 15 : 14, fontWeight: project() ? 550 : selected() ? 530 : 400,
+          fontSize: project() || compact() ? 15 : 14,
           flex: 1, numberOfLines: 1,
         }}>
           {p.item.title}
