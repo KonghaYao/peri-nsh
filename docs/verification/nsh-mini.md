@@ -1,5 +1,28 @@
 # NSH 与 Mini 验证记录
 
+## 2026-12-25 · 第三方 MCP 与 Chat
+
+在打包版工作台中打开[插件市场](mcp-market.png)，切换到官方 MCP Registry。按以下关键词搜索，打开对应版本，[核对启动命令](mcp-install.png)，填写本机名并确认。三款插件均为实际 npm 包，未使用需要账号或凭据的服务。
+
+| 市场关键词 | npm 包 | 配置与调用 | 结果核对 |
+| --- | --- | --- | --- |
+| `ryudi84/base64` | `base64-forge-mcp@1.0.3` | encoder 直接提供 `encode_base64` | 将随机生成的文本编码，与 Python 标准库对比 |
+| `ryudi84/color` | `color-forge-mcp@1.0.3` | palette 直接提供 `export_palette` | CSS 变量包含本轮随机色值 |
+| `base64hub` | `base64hub-mcp@1.1.0` | decoder 停用再启用，按需搜索并调用 `base64_decode` | 还原本轮原文 |
+
+[配置](mcp-config.png)保存后新建聊天。Mini 异步启动插件，首次请求时工具可能尚未就绪。测试在限定时间内查找，收到真实结果后再生成回复。核对[执行记录](mcp-chat.png)，刷新后重新打开同一会话，逐项比对工具名、输入、完成状态与输出。[窄屏](mcp-mobile.png)逐个卸载，确认全局设置只留下空映射，其他配置不变，新聊天的工具列表和逐项搜索均无对应工具。另在托管 Mini 验证了停用和卸载后已有会话仍能找到原工具。
+
+[可选验收脚本](../../tests/e2e/mini_mcp.py)使用独立 HOME、项目、数据库和 npm 缓存。回环模型只控制调用顺序和回复格式。市场、配置文件、Mini、工具执行和历史读取均为真实链路。它没有评估在线模型自主选择工具的能力，也没有验证 OAuth、远程插件或需要密钥的安装。
+
+默认 CI 不执行第三方包。需先构建工作台，确认能访问两个市场，核对并信任列出的包及其依赖，再在隔离环境运行。下面的命令填充专用缓存，验收时 npx 只使用缓存。禁用安装脚本并不能隔离插件运行时，插件仍拥有当前用户权限。版本或启动命令变化会停止测试。
+
+```sh
+cache_dir="$(mktemp -d)"
+npm install --prefix "$cache_dir/deps" --cache "$cache_dir/npm" --ignore-scripts --no-audit --no-fund \
+  --registry=https://registry.npmjs.org base64-forge-mcp@1.0.3 color-forge-mcp@1.0.3 base64hub-mcp@1.1.0
+mise -E mini exec -- npm run test:mini-mcp -- --npm-cache "$cache_dir/npm" --screens .nsh/mcp
+```
+
 ## 2026-12-25 · 项目工作台与托管 Mini
 
 在 Linux x86_64 运行打包版 NSH 0.11.0、Node 24.24.0、Chromium 138 和仓库锁定的 Mini 0.1.0、Sandbox 0.2.2、PGBoxDB 0.2.0。使用临时 HOME 和独立数据目录。先按[开发与验收](../../README.md#开发与验收)完成构建，再逐项运行下表中的 npm 脚本。每项独占 Mini 默认端口，退出时检查 supervisor 已停止。
@@ -14,7 +37,7 @@ Mini 记录的是合并后的输入字符串。工作台用本轮输入标识标
 
 三组自动化由回环模型按场景返回 Chat Completions，浏览器与 bridge、Mini、数据库和工具之间使用实际请求。另用 llama.cpp 和本地 Qwen2.5-0.5B-Instruct 跑通连续两轮生成和刷新回读。该小模型首轮算术回答有误，第二轮沿用了该结果。此项仅验证推理和历史链路。
 
-本机禁止绑定 Unix socket，因此本地验证在仓库外用 TCP/SCRAM 控制 PGBoxDB 发行包中的 PostgreSQL 引擎。产品和仓库内的脚本仍使用官方命令。此次没有测试外部商业模型、真实第三方插件安装或原生系统窗口。
+本机禁止绑定 Unix socket，因此本地验证在仓库外用 TCP/SCRAM 控制 PGBoxDB 发行包中的 PostgreSQL 引擎。产品和仓库内的脚本仍使用官方命令。这些回归未覆盖外部商业模型或原生系统窗口。第三方插件另按上节步骤独立测试。
 
 ## 早期验证记录
 

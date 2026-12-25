@@ -107,18 +107,19 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 
 ### MCP 插件
 
-从侧栏「MCP 插件」、收起侧栏后的顶栏或 `/mcp` 打开面板，无会话时也可使用。面板包含「Installed（默认）」「Market」两个页签；默认只读取 Peri 全局持久配置，不预取 Market，也不轮询。所有 MCP 读写由 nsh 的 Node 后端直接完成：读取/原子写入 Peri 全局 settings 中 `mcpServers`（兼容嵌套/顶层/Dual 布局并在首次写入时迁移顶层布局），并直接访问本机 settings 配置的 Peri Registry（默认 `peri-market` / `https://mcp-market.netlify.app`）；Mini 只负责聊天与历史，不参与 MCP。展示、展开或查看详情只展示白名单字段，不渲染 headers、env、凭据、未知原始字段或原始 JSON。
+从侧栏「MCP 插件」、窄屏顶栏的插头图标或 `/mcp` 进入。打开「已安装」只读本机 Peri 全局配置，进入「插件市场」才请求网络。
 
-- **Peri 全局配置（Installed）**：展示名称、传输、启用/禁用状态、Registry 来源别名（`sourceAlias`，缺失时回退 `source`）、版本、本机名与可卸载项。`writable=false`（环境注入或文件不可写）时显示只读提示，隐藏安装入口并禁用卸载和更新；写请求返回 `403 mcp_config_read_only`。卸载需确认，仅限 Registry 管理的受控条目，保留空映射，不处理手工/内置项；写入只影响新的宿主装配，当前活跃会话不会热更新，不会自动重启。
-- **Market**：进入页签才加载，展示来源别名/地址、标题/名称、描述、版本与状态（`deprecated` 显示警告）。支持搜索（非空至少 3 个 Unicode 字符，过短或过长时提示修改关键词）、短游标分页和精确 `name + version` 详情；多来源配置显示选择器且切换时清空游标与详情，单来源不增加控件。已安装徽标按规范化 `(source, registry.name)` 匹配；URL 只来自本机配置，不能输入任意 Registry URL。
-- **安装计划与写入**：Market 详情展示安全安装计划（`kind`、`transport`、`targetDisplay`、`registryType`、`registryBaseUrl`、`identifier`、`version`、`runtimeHint`、`warnings`）。可安装候选为无需凭据的公网 HTTPS Streamable HTTP（或真实回环 HTTP）与严格 npm/stdio 包；拒绝明文公网 HTTP、userinfo/query/fragment、不支持的 transport、非精确版本、需要必需 env/secret/header 输入的候选。nsh 只写全局 settings，不执行命令或 npm，不接收请求中的配置/来源/命令，也不会写入 headers、env 或凭据；npm/stdio 包由 Peri 宿主在以后装配时以本机用户权限运行。本机名称规则与后端一致（非空、ASCII 字母数字/下划线/连字符、最多 4096 字符、拒绝 `peri`/`workspace` 等保留名；前后端共用上限常量，不预先截断名称/版本/标签/游标）。安装/更新先确认，文案明确仅写入 Peri 全局配置、当前活跃会话不会热更新；回执区分已保存、配置没有变化和未确认。提交中防重复，面板仍打开时才重读全局配置；结果未知（504/超时/网络）不自动重试并提示先核对配置。关闭弹窗不会中止已发送写入，也不代表撤回。
-- **检查更新与更新**：Registry 受管条目可检查更新，显示最新（含同版本安装指纹变化）、可更新版本与计划或不可用原因；`installMethodChanged:true` 时隐藏更新按钮并提示先卸载后重新安装。更新需确认并提交受审阅计划；保留本地策略、未知字段与已有 env/headers；安装方式变化返回 `409 mcp_install_method_changed`，配置被其他窗口修改返回 `409 mcp_config_conflict`，计划失效返回 `409 mcp_plan_changed`。
+1. [搜索插件](docs/verification/mcp-market.png)。默认先查 peri-market，也可切到 MCP Registry。切换后才向该市场发起请求，不会在失败时自动把关键词转发给其他市场。若已配置自己的市场列表，则沿用该列表。非空搜索词至少 3 个字符。
+2. [确认安装](docs/verification/mcp-install.png)。核对来源、版本、启动命令或服务地址，填写本机名称。安装只把审阅过的配置写入 Peri 的 `mcpServers`。本地 npm 插件启动时会以当前用户身份运行第三方代码，可能无需逐次确认。远程插件会接收调用参数。请仅安装可信服务。
+3. [配置插件](docs/verification/mcp-config.png)。在「已安装」中可停用、启用或选择加载方式。「按需查找」让模型先搜索需要的工具。「直接提供给模型」会把插件的全部工具加入模型上下文。首次连接需要等待，列表中已启用不代表已连通。
+4. [查看实际调用](docs/verification/mcp-chat.png)。使用托管 Mini 时，保存后新建聊天并提出需要该插件的任务。打开「执行记录」，选择插件与工具名，核对或复制结果和参数。历史记录也能展开核对。外接 Mini 需在服务端另行配置。
+5. [检查更新或卸载](docs/verification/mcp-installed.png)。更新前可查看安装变化。更换安装方式需先卸载。卸载仅移除对应的受管配置，手工或内置条目不会被删除。**停用或卸载不终止已打开的对话，这些对话仍可能调用原工具。**
 
-MCP 插件不包含 Registry 源编辑、OAuth/凭据管理、执行/修复、会话在线 MCP 或热应用、重启/停止 Mini 或任意扩展字段渲染。nsh 与官方 Peri 同时写 settings 时因无法共享跨进程文件锁，仍存在“比较与 rename”之间的极短竞态窗口，详见 [本机服务说明](bridge/README.md)；写入失败不自动备份或回滚已提交配置。
+环境注入或不可写时面板只读。配置只允许调整启用状态与加载方式，不读取或编辑密钥、环境变量及请求头。市场源编辑、OAuth 授权、在线状态和会话热更新暂未提供。写入遇到冲突时先重新读取，核对当前状态后再提交。并发写入限制见[本机服务说明](bridge/README.md)。另见[真实插件走查](docs/verification/nsh-mini.md)和[窄屏视图](docs/verification/mcp-mobile.png)。
 
 ### 能力边界
 
-当前以会话主流程为范围。模型接收文本，图片输入会明确报错。聊天工具卡展示已调用的工具与服务声明的 MCP；MCP 插件面板只提供上述受控的全局配置查看、安装/卸载/更新，不承担任意插件管理、凭据管理、Registry 源编辑或完整配置中心职责。没有将终端专用按键、子 Agent 管理、工作流控制和主题切换移植成完整面板。思考力度、会话内切换模型等缺少当前 Mini 契约支持的设置不提供虚假入口。每个本机服务同时读取一个前台回合，生成中可浏览已存在的会话。
+当前以会话主流程为范围。模型接收文本，图片输入会明确报错。聊天工具卡展示已调用的工具与服务声明的 MCP；MCP 插件面板只提供上述受控的全局配置查看、启停、加载方式、安装/卸载/更新，不承担任意插件管理、凭据管理、Registry 源编辑或完整配置中心职责。没有将终端专用按键、子 Agent 管理、工作流控制和主题切换移植成完整面板。思考力度、会话内切换模型等缺少当前 Mini 契约支持的设置不提供虚假入口。每个本机服务同时读取一个前台回合，生成中可浏览已存在的会话。
 
 ## 代码组织
 
