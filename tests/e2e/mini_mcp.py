@@ -185,21 +185,20 @@ def exercise(page, enter, model, file, screens):
     assert "ToolInvoke" in model.calls and all(name in model.calls for name in list(calls)[:2])
 
     def inspect_results():
-        button("执行记录").click()
-        panel = page.get_by_test_id("execution-panel")
-        for name, (_, value) in calls.items():
+        cards = page.get_by_test_id("conversation").get_by_test_id("tool-card")
+        for name in calls:
             _, server, method = name.split("__")
             label = f"插件 {server} · {method} · 完成"
-            row = panel.get_by_role("button", name=label, exact=True)
+            card = cards.filter(has=page.get_by_role("button", name=label, exact=True))
+            row = card.get_by_role("button", name=label, exact=True)
             row.click()
-            expect(panel.get_by_text(value, exact=False).first).to_be_visible()
-            expect(panel.get_by_text(outputs[name], exact=True)).to_be_visible()
-            expect(panel.get_by_role("button", name="复制插件结果", exact=True)).to_be_visible()
-            expect(panel.get_by_text("调用参数", exact=True)).to_be_visible()
+            expect(card.get_by_text(outputs[name], exact=True)).to_be_visible()
+            expect(card.get_by_role("button", name="复制插件结果", exact=True)).to_be_visible()
+            expect(card.get_by_role("button", name="复制调用参数", exact=True)).to_be_visible()
             if server == "palette":
                 capture("mcp-chat")
             row.click()
-        button("关闭执行记录").click()
+            expect(card.get_by_text("插件结果", exact=True)).to_have_count(0)
 
     inspect_results()
     page.reload()

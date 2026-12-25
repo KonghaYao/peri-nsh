@@ -83,7 +83,7 @@ function UsageNote(p: { value: Usage }) {
   );
 }
 
-export function ExecutionSteps(p: { tools?: ToolEntry[]; plan?: ToolTodo[]; live?: boolean }) {
+function MessageTools(p: { tools?: ToolEntry[]; plan?: ToolTodo[]; live?: boolean }) {
   const plan = () => p.plan ?? [];
   const completed = () => plan().filter((item) => item.status === "completed").length;
   return (
@@ -111,7 +111,7 @@ export function ExecutionSteps(p: { tools?: ToolEntry[]; plan?: ToolTodo[]; live
 
 // A virtual cell changes owners and roles many times. Keep its body and
 // common actions mounted instead of disposing a subtree on every jump.
-export function ChatMessage(p: { message: () => Message; live?: boolean; inPanel?: boolean; retry?: () => void }) {
+export function ChatMessage(p: { message: () => Message; live?: boolean; retry?: () => void }) {
   const m = () => p.message();
   const user = () => m().role === "user";
   function reuse() {
@@ -130,9 +130,7 @@ export function ChatMessage(p: { message: () => Message; live?: boolean; inPanel
       <If when={m().thought}>
         <Thought owner={p.live ? undefined : m()} text={m().thought ?? ""} live={!!p.live && !m().text && !ask()} />
       </If>
-      <If when={!p.inPanel}>
-        <ExecutionSteps live={p.live} tools={m().tools} plan={m().plan} />
-      </If>
+      <MessageTools live={p.live} tools={m().tools} plan={m().plan} />
       <View style={{
         display: user() || m().text ? "flex" : "none", flexDirection: "column",
         backgroundColor: user() ? token("user-surface") : "transparent",
@@ -169,9 +167,9 @@ export function ChatMessage(p: { message: () => Message; live?: boolean; inPanel
   );
 }
 
-export function LiveReply(p: { inPanel?: boolean }) {
+export function LiveReply() {
   return (
-    <ChatMessage live inPanel={p.inPanel} message={() => ({
+    <ChatMessage live message={() => ({
       role: "assistant", text: streaming(), thought: liveThought(),
       tools: liveTools(), plan: livePlan(), usage: liveUsage(),
     })} />

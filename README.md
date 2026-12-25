@@ -57,11 +57,9 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 - **切换任务**　各项目和聊天分别保留草稿与引用。侧栏标出草稿、待发和当前运行状态。模型偏好本身不会显示为草稿。
 - **查找与跳转**　按 Ctrl/⌘ + K 或点击侧栏搜索，查找聊天、项目、资料及常用操作。方向键选中后按 Enter 打开，Esc 退出。跨项目资料先预览，未打开聊天的正文需显式选择搜索。
 
-[项目首页](docs/verification/workspace.png) · [引用资料](docs/verification/composer.png) · [全局搜索](docs/verification/search.png) · [窄屏布局](docs/verification/workspace-mobile.png) · [MCP 插件](docs/verification/mini-mcp.png) · [Mini 历史恢复](docs/verification/mini-history.png)
+## 聊天正文与工具调用
 
-## 聊天正文与执行记录
-
-聊天默认保留项目树、会话正文和底部输入框。本轮有工具调用或任务计划时，标题栏会出现「执行记录」。回复结束后，可以在这里查看已加载消息中最近一次执行。宽屏在右侧展开，窄屏放在消息和输入框之间。关闭后工具卡回到原消息。Esc 优先关闭前景交互和面板，切换会话会收起面板。
+任务计划和工具卡直接显示在对应的助手回复中。点击工具卡可展开参数、输出或错误，再次点击即可收起。桌面和窄屏使用相同的操作。重新打开历史会话时，在原消息中查看工具结果。
 
 - 助手回复支持流式 Markdown、表格、引用和代码复制。用户输入按原文显示。复制整条回复或导出时保留原始内容。
 - `mermaid` 和 `mmd` 代码块可预览，点图放大或缩小。包含外部资源、交互指令或不支持的样式时显示源码。
@@ -69,7 +67,7 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 - OpenUI 的 `@ToAssistant` 只将简短的追问文字填入草稿。已有草稿时可选择保留，发送前仍可编辑。不会附带隐藏上下文或表单值，也不会直接打开链接、调用工具或批准操作。工具审批始终使用工作台的确认窗口。
 - Web 仅在出现相关内容时加载本地渲染器。桌面端默认显示源码，点「预览」后使用回环服务的本地页面。两端均可切换和复制源码，加载失败时可重试。若指定了 `--dist`，请确认该目录包含 `chat/desktop.html`。
 
-[查看打包版 Web 实测截图](docs/verification/chat.png) · [查看混排示例与复现测试](tests/e2e/rich_chat.py)
+[查看混排示例与复现测试](tests/e2e/rich_chat.py)
 
 ## 聊天与 TUI 的对应关系
 
@@ -109,13 +107,13 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 
 从侧栏「MCP 插件」、窄屏顶栏的插头图标或 `/mcp` 进入。打开「已安装」只读本机 Peri 全局配置，进入「插件市场」才请求网络。
 
-1. [搜索插件](docs/verification/mcp-market.png)。默认先查 peri-market，也可切到 MCP Registry。切换后才向该市场发起请求，不会在失败时自动把关键词转发给其他市场。若已配置自己的市场列表，则沿用该列表。非空搜索词至少 3 个字符。
-2. [确认安装](docs/verification/mcp-install.png)。核对来源、版本、启动命令或服务地址，填写本机名称。安装只把审阅过的配置写入 Peri 的 `mcpServers`。本地 npm 插件启动时会以当前用户身份运行第三方代码，可能无需逐次确认。远程插件会接收调用参数。请仅安装可信服务。
-3. [配置插件](docs/verification/mcp-config.png)。在「已安装」中可停用、启用或选择加载方式。「按需查找」让模型先搜索需要的工具。「直接提供给模型」会把插件的全部工具加入模型上下文。首次连接需要等待，列表中已启用不代表已连通。
-4. [查看实际调用](docs/verification/mcp-chat.png)。使用托管 Mini 时，保存后新建聊天并提出需要该插件的任务。打开「执行记录」，选择插件与工具名，核对或复制结果和参数。历史记录也能展开核对。外接 Mini 需在服务端另行配置。
-5. [检查更新或卸载](docs/verification/mcp-installed.png)。更新前可查看安装变化。更换安装方式需先卸载。卸载仅移除对应的受管配置，手工或内置条目不会被删除。**停用或卸载不终止已打开的对话，这些对话仍可能调用原工具。**
+1. 搜索插件。默认先查 peri-market，也可切到 MCP Registry。切换后才向该市场发起请求，不会在失败时自动把关键词转发给其他市场。若已配置自己的市场列表，则沿用该列表。非空搜索词至少 3 个字符。
+2. 确认安装。核对来源、版本、启动命令或服务地址，填写本机名称。安装只把审阅过的配置写入 Peri 的 `mcpServers`。本地 npm 插件启动时会以当前用户身份运行第三方代码，可能无需逐次确认。远程插件会接收调用参数。请仅安装可信服务。
+3. 配置插件。在「已安装」中可停用、启用或选择加载方式。「按需查找」让模型先搜索需要的工具。「直接提供给模型」会把插件的全部工具加入模型上下文。首次连接需要等待，列表中已启用不代表已连通。
+4. 查看实际调用。使用托管 Mini 时，保存后新建聊天并提出需要该插件的任务。在助手回复中找到对应的插件名与工具名，点开工具卡核对或复制结果和参数。外接 Mini 需在服务端另行配置。
+5. 检查更新或卸载。更新前可查看安装变化。更换安装方式需先卸载。卸载仅移除对应的受管配置，手工或内置条目不会被删除。**停用或卸载不终止已打开的对话，这些对话仍可能调用原工具。**
 
-环境注入或不可写时面板只读。配置只允许调整启用状态与加载方式，不读取或编辑密钥、环境变量及请求头。市场源编辑、OAuth 授权、在线状态和会话热更新暂未提供。写入遇到冲突时先重新读取，核对当前状态后再提交。并发写入限制见[本机服务说明](bridge/README.md)。另见[真实插件走查](docs/verification/nsh-mini.md)和[窄屏视图](docs/verification/mcp-mobile.png)。
+环境注入或不可写时面板只读。配置只允许调整启用状态与加载方式，不读取或编辑密钥、环境变量及请求头。市场源编辑、OAuth 授权、在线状态和会话热更新暂未提供。写入遇到冲突时先重新读取，核对当前状态后再提交。并发写入限制见[本机服务说明](bridge/README.md)。下文列出[第三方插件验收步骤](#第三方插件验收)。
 
 ### 能力边界
 
@@ -166,13 +164,26 @@ mise -E mini exec -- npm run test:mini-git
 
 `mise run dev` 仅启动绑定 `127.0.0.1` 的 Web 开发宿主（`npm run dev`）用于 UI 预览，不启动 bridge 也不代理 `/api`；完整工作台需先 `mise run build`，再用 `mise -E mini exec -- npm start -- --cwd /path/to/project`（外接模式 `mise exec -- npm start -- --cwd /path/to/project`）由 bridge 同源提供页面和 API。`mise run test` 依次运行 [NSH Web 界面测试](tests/ui/) 和 [Node 测试](tests/node/)，可用 `mise run test:ui` 或 `mise run test:node` 单独运行。默认 Web 测试不包含原生桌面客户端用例；这些用例位于 [tests/client/](tests/client/)，需显式运行 `mise run client:test`（`npm run client:test`）。`mise run verify` 依次执行 check、Web test 与 build。浏览器场景和模拟网关放在 [tests/e2e/](tests/e2e/)，`mise run test:e2e` 用 Python 标准库单独测试网关重试；需要 Playwright 的浏览器验收与性能测试单列，见下文与 [CI 说明](.github/workflows/ci.yml)。
 
-`npm run test:chat` 使用打包后的 NSH Web、实际 Node bridge 和本机模拟网关，无需模型密钥。覆盖 1440×960、390×844、图表缩放、源码切换、追问草稿与外链限制。可加 `-- --screenshot .nsh/chat.png` 生成示例截图。该测试还在独立浏览器环境模拟桌面 WebView 消息收发，原生窗口仍需在目标系统验证。
+`npm run test:chat` 使用打包后的 NSH Web、实际 Node bridge 和本机模拟网关，无需模型密钥。覆盖 1440×960 与 390×844 两种布局、回复内展开工具卡、图表缩放、源码切换、追问草稿与外链限制。可加 `-- --screenshot .nsh/chat.png` 生成示例截图。该测试还在独立浏览器环境模拟桌面 WebView 消息收发，原生窗口仍需在目标系统验证。
 
-`npm run test:workspace` 在打包版 Web 上使用同一套本机服务，以示例数据填充初始工作区和会话列表。它通过键盘和点击检查资料引用、搜索预览、跨项目草稿隔离和窄屏导航。追加 `-- --screens .nsh/workspace` 可复现以上四张工作台截图。
+`npm run test:workspace` 在打包版 Web 上使用同一套本机服务，以示例数据填充初始工作区和会话列表。它通过键盘和点击检查资料引用、搜索预览、跨项目草稿隔离和窄屏导航。追加 `-- --screens .nsh/workspace` 可将工作台截图保存在本机。
 
-Dogfood 用隔离的 HOME、临时模型配置和数据目录，需通过 `mise -E mini install --locked` 准备 Linux peri-mini runtime（`peri-swarm-mini`、`peri-swarm`、`peri-sandbox`、`pgboxdb`），保留 Mini 默认端口空闲。离线启动不读取个人模型密钥。测试走实际 Web 构建、Node 服务、Mini、PGBoxDB 和工具链，上游模型由确定性的回环服务扮演。默认将截图写入 `.nsh/dogfood/`。也可指定 `npm run dogfood -- --chromium /path/to/chromium --screens /path/to/output`。详见[验证步骤及环境差异](docs/verification/nsh-mini.md)。
+Dogfood 用隔离的 HOME、临时模型配置和数据目录，需通过 `mise -E mini install --locked` 准备 Linux peri-mini runtime（`peri-swarm-mini`、`peri-swarm`、`peri-sandbox`、`pgboxdb`），保留 Mini 默认端口空闲。离线启动不读取个人模型密钥。测试走实际 Web 构建、Node 服务、Mini、PGBoxDB 和工具链，上游模型由确定性的回环服务扮演。默认将截图写入 `.nsh/dogfood/`。也可指定 `npm run dogfood -- --chromium /path/to/chromium --screens /path/to/output`。[验收脚本](tests/e2e/dogfood.py)会在聊天中展开工具卡，核对 Mini 实际读取的文件内容。
 
 用同一套环境依次运行 `test:mini-workspace` 和 `test:mini-git`。前者验证两轮对话、资料引用、搜索、导出、归档恢复和重新编辑。后者从临时 Git 仓库的独立工作树回读随机写入的文件内容。两项均支持 `-- --chromium /path/to/chromium`。Git 测试使用临时 HOME 和本地文件传输。
+
+### 第三方插件验收
+
+[可选脚本](tests/e2e/mini_mcp.py)用真实市场和托管 Mini 搜索、安装并配置三个 npm 插件。在聊天中编码和解码随机文本、导出 CSS 色板，展开工具卡核对结果和参数，再刷新并重新打开同一会话复核。最后在窄屏逐个卸载，确认新聊天找不到这些工具。调用顺序由本机回环模型指定。
+
+这项测试不在默认 CI 中运行。请先完成 Web 构建并准备上述浏览器和 Mini 环境，确保能访问两个市场。插件以当前用户身份运行，执行前请核实以下包及其依赖，在隔离环境中准备专用缓存。验收时 npx 只使用该缓存。
+
+```sh
+cache_dir="$(mktemp -d)"
+npm install --prefix "$cache_dir/deps" --cache "$cache_dir/npm" --ignore-scripts --no-audit --no-fund \
+  --registry=https://registry.npmjs.org base64-forge-mcp@1.0.3 color-forge-mcp@1.0.3 base64hub-mcp@1.1.0
+mise -E mini exec -- npm run test:mini-mcp -- --npm-cache "$cache_dir/npm" --screens .nsh/mcp
+```
 
 ### 长会话性能测试
 
@@ -188,4 +199,4 @@ mise run perf:heap -- --jumps 256
 
 打开会话只取最新一页。每页按约 64 个上游条目分组，工具输入输出也占条目，单个超长回合保持完整。前端保留最多三页阅读窗口，另留尾页接收新回合。切换会话会取消旧请求。搜索只返回命中数、当前命中所在的一页和页内位置。首次查找需要本机 Node 服务扫描会话，缓存超出预算或失效后会重新扫描。完整导出仅在主动分享时读取，预览按页展示。
 
-固定数据和 1440×960 视口下，脚本检查首屏上游读取量、往返翻页边界、查找目标、可见记录连续性、挂载行数和后续发送。帧间隔与耗时供同机对照。内存测试先预热，再交替换词、循环跳转、关窗重开，比较强制回收后的 JS 堆、后备存储、DOM 和监听器数量。默认输出 `.nsh/heap-history/heap.json`。真实 Mini 与模拟网关的测量条件见[验证记录](docs/verification/nsh-mini.md)。
+固定数据和 1440×960 视口下，脚本检查首屏上游读取量、往返翻页边界、查找目标、可见记录连续性、挂载行数和后续发送。帧间隔与耗时供同机对照。内存测试先预热，再交替换词、循环跳转、关窗重开，比较强制回收后的 JS 堆、后备存储、DOM 和监听器数量。默认输出 `.nsh/heap-history/heap.json`。

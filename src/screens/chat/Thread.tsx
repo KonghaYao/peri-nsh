@@ -1,21 +1,20 @@
 import { List, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
 import { historyWindow } from "./historyWindow";
 import { activeThread, current, navigate, project } from "../../state/workspace";
-import { drawer, panel, phone, show } from "../../state/shell";
+import { compact, drawer, panel, phone, show } from "../../state/shell";
 import { thread } from "../../state/sessions";
 import { ask, recover, loadHistory } from "../../chat/turn";
 import { maxWidth, row, shadows } from "../../ui/controls";
 import { Button, Icon, IconButton, Input } from "../../ui/index";
 import { focusDraft } from "./Composer";
-import { ExecutionPanel, ExecutionToggle, executionPanel } from "./ExecutionPanel";
 import { Project } from "../workspace/Project";
 import { ChatMessage, LiveReply } from "./ChatMessage";
 
-let closeOverlay: (() => boolean) | undefined;
-export const dismissThreadOverlay = () => closeOverlay?.() ?? false;
+let closeSearch: (() => boolean) | undefined;
+export const dismissThreadSearch = () => closeSearch?.() ?? false;
 
-function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnType<typeof executionPanel> }) {
-  const { view, run } = p;
+function Conversation() {
+  const view = historyWindow();
   const { messages, following, searching, query, total, hit, marked, move, pending } = view;
   const isActive = () => !!current() && activeThread() === current();
   let findField: InputRef | undefined;
@@ -31,9 +30,8 @@ function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnTy
     focusDraft();
     return true;
   }
-  const close = () => dismiss() || run.dismiss();
-  closeOverlay = close;
-  cleanup(() => { if (closeOverlay === close) closeOverlay = undefined; });
+  closeSearch = dismiss;
+  cleanup(() => { if (closeSearch === dismiss) closeSearch = undefined; });
   keymap.bind("mod+f", find, { when: "always" });
   function retryAction(index: number) {
     if (!view.live() || index !== messages().length - 1) return;
@@ -56,7 +54,7 @@ function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnTy
           <IconButton accessibilityLabel="返回项目" icon="folder" iconSize={21} tone="default" tooltip="返回项目"
             style={{ width: 30 }} onPress={() => navigate(project()!.id)} />
         </If>
-        <If when={project() && run.docked()}>
+        <If when={project() && !compact()}>
           <Text style={{ fontSize: 14, maxWidth: 156, numberOfLines: 1, color: token("muted-foreground") }}>
             {project()?.title}
           </Text>
@@ -65,7 +63,6 @@ function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnTy
         <Text style={{ fontSize: 15, flex: 1, color: token("foreground"), numberOfLines: 1 }}>
           {thread()?.title}
         </Text>
-        <ExecutionToggle panel={run} />
         <IconButton accessibilityLabel="查找当前聊天" icon="search" iconSize={19} tone="default" tooltip="查找当前聊天"
           selected={searching()} onPress={() => searching() ? dismiss() : find()} />
         <IconButton accessibilityLabel="分享聊天" icon="upload" iconSize={19} tone="default" tooltip="分享聊天"
@@ -138,13 +135,13 @@ function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnTy
                   icon="chevron-down" disabled={!!pending()} onPress={() => view.more("newer")} />
               </View>
             </If>
-            <If when={view.live() && isActive()}><View style={maxWidth}><LiveReply inPanel={run.visible()} /></View></If>
+            <If when={view.live() && isActive()}><View style={maxWidth}><LiveReply /></View></If>
           </View>
         )}>
         {(item, index) => (
           <View ref={view.cell(item)} style={{ ...maxWidth, backgroundColor: marked() === item() ? token("marked") : token("background"), borderRadius: 10 }}>
             <If when={messages().length}>
-              <ChatMessage inPanel={run.visible() && item() === run.recent()} message={item} retry={retryAction(index())} />
+              <ChatMessage message={item} retry={retryAction(index())} />
             </If>
           </View>
         )}
@@ -158,20 +155,13 @@ function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnTy
 }
 
 export function ChatWorkspace() {
-  const view = historyWindow();
-  const run = executionPanel(view.messages);
   return (
-    <View style={{ flex: 1, flexDirection: "row" }} onLayout={(event) => run.layout(event.bounds.size.width)}>
-      {/* Keep the same composer and recycler when docking or resizing the panel. */}
-      <View style={{ flex: 1, flexDirection: "column" }}>
-        <View accessibilityElementsHidden={!current()}
-          style={{ display: current() ? "flex" : "none", flexDirection: "column", flex: 1, paddingHorizontal: phone() ? 12 : 22 }}>
-          <Conversation view={view} run={run} />
-          <If when={run.visible() && !run.docked()}><ExecutionPanel panel={run} /></If>
-        </View>
-        <Project />
+    <View style={{ flex: 1 }}>
+      <View accessibilityElementsHidden={!current()}
+        style={{ display: current() ? "flex" : "none", flex: 1, paddingHorizontal: phone() ? 12 : 22 }}>
+        <Conversation />
       </View>
-      <If when={run.visible() && run.docked()}><ExecutionPanel panel={run} /></If>
+      <Project />
     </View>
   );
 }

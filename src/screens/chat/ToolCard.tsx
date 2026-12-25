@@ -204,7 +204,7 @@ export function ToolCard(p: { tool: () => ToolEntry; planVisible?: boolean }) {
     return typeof value === "string" ? value : JSON.stringify(value, null, 2);
   };
   return (
-    <View style={{
+    <View testID="tool-card" style={{
       gap: 7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 11, borderWidth: 1,
       backgroundColor: failed() ? token("destructive-surface") : token("muted"), borderColor: failed() ? token("destructive-border") : token("border"),
     }}>

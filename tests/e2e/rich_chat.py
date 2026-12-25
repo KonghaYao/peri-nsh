@@ -65,15 +65,17 @@ def exercise(page, enter, gateway, screenshot):
     expect(card).to_have_count(0)
     button("预览 OpenUI").click()
     expect(card).to_be_visible()
-    button("执行记录").click()
-    expect(button("关闭执行记录")).to_be_visible()
-    button("工具 Read · 完成").click()
-    expect(page.get_by_text("const enter =", exact=False).first).to_be_visible()
+    read = page.get_by_role("button", name="工具 Read · 完成", exact=True)
+    tool = page.get_by_test_id("conversation").get_by_test_id("tool-card").filter(has=read)
+    toggle = tool.get_by_role("button", name="工具 Read · 完成", exact=True)
+    output = tool.get_by_text(gateway.items[-2]["output"], exact=True)
+    toggle.click()
+    expect(output).to_be_visible()
     if screenshot:
         page.mouse.move(0, 0)
         page.screenshot(path=screenshot)
-    page.keyboard.press("Escape")
-    expect(button("关闭执行记录")).to_have_count(0)
+    toggle.click()
+    expect(output).to_have_count(0)
     draft = page.get_by_role("textbox", name="消息", exact=True).first
     button("补充回归用例").click()
     expect(draft).to_have_value("请补充中文输入的回归测试。")
@@ -84,9 +86,13 @@ def exercise(page, enter, gateway, screenshot):
     page.set_viewport_size({"width": 390, "height": 844})
     expect(graph).to_be_visible()
     expect(card).to_be_visible()
-    for item in (graph, card):
+    toggle.click()
+    expect(output).to_be_visible()
+    for item in (graph, card, tool):
         bounds = item.bounding_box()
         assert 0 <= bounds["x"] <= 390 - bounds["width"] + 1, bounds
+    toggle.click()
+    expect(draft).to_have_value("保留这条草稿")
     assert not gateway.prompts
     assert not page.evaluate("violations"), page.evaluate("violations")
     assert not errors, errors
@@ -95,7 +101,7 @@ def exercise(page, enter, gateway, screenshot):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--screenshot", type=Path, help="Save the expanded execution panel with sample data")
+    parser.add_argument("--screenshot", type=Path, help="Save the expanded inline tool card with sample data")
     parser.add_argument("--chromium", help="Local Chromium executable (defaults to Playwright)")
     args = parser.parse_args()
     with workbench(ROOT, 20) as (enter, gateway), sync_playwright() as pw:

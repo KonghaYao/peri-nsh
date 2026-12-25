@@ -7,7 +7,7 @@ import { row, fill, maxWidth } from "../../ui/controls";
 import { Button, IconButton } from "../../ui/index";
 import { Sidebar, Topbar, shortcut, dismissSidebarDrag } from "../sidebar/Sidebar";
 import { dismissComposerMenu } from "../chat/Composer";
-import { ChatWorkspace, dismissThreadOverlay } from "../chat/Thread";
+import { ChatWorkspace, dismissThreadSearch } from "../chat/Thread";
 import { Welcome } from "../connection/Welcome";
 import { Dialog, dismiss } from "./Dialog";
 import { autoConnect, web } from "../../client/api";
@@ -31,7 +31,7 @@ export function Workbench() {
   keymap.bind("escape", () => {
     if (dismissSidebarDrag()) return;
     if (ask() || panel() || drawer()) return dismiss();
-    if (dismissComposerMenu() || dismissThreadOverlay()) return;
+    if (dismissComposerMenu() || dismissThreadSearch()) return;
     if (activeThread() && activeThread() === current()) stop();
   }, { when: "always" });
   return (

@@ -84,9 +84,11 @@ def exercise(page, env, head, proof):
     assert common.parent.parent.name == project
     assert git(env, common.parent, "config", "--local", "remote.origin.url") == URL
     assert f"worktree {tree.resolve()}\nHEAD {head}\ndetached" in git(env, common.parent, "worktree", "list", "--porcelain")
-    button("执行记录").click()
-    button("工具 Read · 完成").click()
-    expect(page.get_by_text(proof, exact=False).last).to_be_visible()
+    read = page.get_by_role("button", name="工具 Read · 完成", exact=True)
+    card = page.get_by_test_id("conversation").get_by_test_id("tool-card").filter(has=read)
+    card.get_by_role("button", name="工具 Read · 完成", exact=True).click()
+    expect(card.get_by_text("执行输出", exact=True)).to_be_visible()
+    expect(card.get_by_text(proof, exact=False)).to_be_visible()
     ok("Managed Mini read a unique marker from the bound project's detached worktree")
 
 

@@ -4,7 +4,6 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
-import re
 import secrets
 import socket
 import tempfile
@@ -91,7 +90,7 @@ def check(browser, screens, backend, model):
     page.on("response", response)
 
     def button(name):
-        return page.get_by_role("button", name=name, exact=isinstance(name, str)).first
+        return page.get_by_role("button", name=name, exact=True).first
 
     def field(name):
         return page.get_by_role("textbox", name=name, exact=True).first
@@ -133,24 +132,23 @@ def check(browser, screens, backend, model):
             send(WRITE)
             done("核对完成")
             assert model.read and model.calls[:2] == ["Write", "Read"], model.calls
-            expect(page.get_by_role("button", name=re.compile("^工具 "))).to_have_count(2)
+            cards = page.get_by_test_id("conversation").get_by_test_id("tool-card")
+            expect(cards).to_have_count(2)
             shot("02-chat")
             ok("Write and Read ran in Mini, model confirmed the file content")
-            details = button(re.compile("^工具 "))
-            details.click()
-            expect(button("复制调用参数")).to_be_visible()
-            shot("02b-details")
-            details.click()
-            button("执行记录").click()
-            panel = page.get_by_test_id("execution-panel")
-            expect(panel.get_by_text("2 次调用", exact=True)).to_be_visible()
-            expect(panel.get_by_role("button", name="工具 Write · 完成", exact=True)).to_be_visible()
-            panel.get_by_role("button", name="工具 Read · 完成", exact=True).click()
-            expect(panel.get_by_text("核对版本号和变更记录", exact=False)).to_be_visible()
-            button("关闭执行记录").click()
-            expect(panel).to_have_count(0)
-            expect(page.get_by_role("button", name=re.compile("^工具 "))).to_have_count(2)
-            ok("Inspected tool arguments and actual Read output in the execution panel")
+            for name, result in [("Write", "Wrote "), ("Read", "核对版本号和变更记录")]:
+                label = f"工具 {name} · 完成"
+                card = cards.filter(has=page.get_by_role("button", name=label, exact=True))
+                toggle = card.get_by_role("button", name=label, exact=True)
+                toggle.click()
+                expect(card.get_by_role("button", name="复制调用参数", exact=True)).to_be_visible()
+                expect(card.get_by_role("button", name="复制执行输出", exact=True)).to_be_visible()
+                expect(card.get_by_text(result, exact=False)).to_be_visible()
+                if name == "Read":
+                    shot("02b-details")
+                toggle.click()
+                expect(card.get_by_text("执行输出", exact=True)).to_have_count(0)
+            ok("Inspected Write and Read arguments and results inline in the conversation")
             send(ASK)
             expect(button("提交回答")).to_be_disabled()
             page.reload()
