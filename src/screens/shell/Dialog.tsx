@@ -7,7 +7,6 @@ import { Explain } from "../../ui/form";
 import { Add, Files, Note, SourceView } from "../workspace/Sources";
 import { Restore, Approval } from "../chat/Approval";
 import { Connect, Models } from "../connection/Connection";
-import { Mcp } from "../workspace/Mcp";
 import { Archive, History, ThreadPanel } from "../workspace/Sessions";
 import { Delete, ProjectForm, ProjectMenu } from "../workspace/ProjectSettings";
 import { GitHubPicker } from "../workspace/GitHubPicker";
@@ -43,7 +42,6 @@ const sheets = {
   more: ["更多", More],
   share: ["分享", Share],
   files: ["选择文件和来源", Files],
-  mcp: ["MCP 插件", Mcp],
   add: ["添加", Add],
   model: ["会话模型", Models],
   options: ["项目选项", ProjectMenu],
@@ -68,7 +66,7 @@ function Card(p: { which: Exclude<Sheet, ""> | "permission" }) {
   return (
     <DialogCard
       title={p.which === "permission" && ask()?.type === "question" ? "需要你的选择" : title}
-      width={p.which === "search" ? 610 : p.which === "mcp" ? 690 : p.which === "github" ? 560 : 476}
+      width={p.which === "search" ? 610 : p.which === "github" ? 560 : 476}
       hidden={hidden()}
       onClose={dismiss}
     >

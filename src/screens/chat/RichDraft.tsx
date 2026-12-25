@@ -2,7 +2,7 @@ import { computed, platform, signal, Text, View, type InputRef, token } from "ns
 import { addFiles } from "../../workspace/sources";
 import { browse } from "../../client/system";
 import { draft } from "../../state/drafts";
-import { fail, panel, phone, tell } from "../../state/shell";
+import { chatCovered, fail, phone, tell } from "../../state/shell";
 import { hover, row } from "../../ui/controls";
 import { Icon, Input } from "../../ui/index";
 
@@ -23,7 +23,7 @@ export function RichDraft(p: {
   // reflect that reset only once the dialog no longer covers it.
   const editorText = computed<string>((previous) => {
     const text = draft().text;
-    return platform.os === "web" && !text && panel() ? previous ?? "" : text;
+    return platform.os === "web" && !text && chatCovered() ? previous ?? "" : text;
   });
   const height = () => Math.min(p.home ? 204 : 164, Math.max(p.home && !phone() ? 52 : 36, h() + 2));
   const link = () => {

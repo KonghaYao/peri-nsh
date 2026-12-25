@@ -1,6 +1,6 @@
 import { Scroll, Text, View, batch, cleanup, computed, effect, keymap, signal, type InputRef, type ScrollRef, token } from "nsh";
 import { activeThread, busy, current, data, group, navigate, project } from "../../state/workspace";
-import { adding, drawer, fail, panel, phone, setSourceId, show, tell } from "../../state/shell";
+import { adding, chatCovered, fail, openMcp, phone, setSourceId, show, tell } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
 import { attached, draft, draftKey, edit, model, queued, toggleDraftSource } from "../../state/drafts";
 import { thread } from "../../state/sessions";
@@ -36,7 +36,7 @@ function commands(): Choice[] {
     { id: "attach", label: "/attach", detail: "添加附件", icon: "paperclip", run: () => adding(true) },
     { id: "sources", label: "/sources", detail: "选择资料", icon: "files", run: () => show("files") },
     { id: "project", label: "/project", detail: "新建项目", icon: "folder-plus", run: newProject },
-    { id: "mcp", label: "/mcp", detail: "管理 MCP 服务", icon: "plug", run: () => show("mcp") },
+    { id: "mcp", label: "/mcp", detail: "管理 MCP 服务", icon: "plug", run: openMcp },
   ];
   if (current()) {
     choices.push({ id: "export", label: "/export", detail: "导出当前聊天", icon: "download", run: () => show("share") });
@@ -132,10 +132,10 @@ export function Composer(p: { home?: boolean }) {
   let queryText = "";
   effect(() => {
     if (!manual()) queryText = "";
-    else if (panel() || drawer() || ask() || draft().text !== queryText) manual.set(null);
+    else if (chatCovered() || ask() || draft().text !== queryText) manual.set(null);
   });
   const trigger = computed(() => {
-    if (dismissed() || composing() || panel() || drawer() || ask()) return "";
+    if (dismissed() || composing() || chatCovered() || ask()) return "";
     const menu = manual();
     const text = draft().text;
     return menu ? menu.kind + text.slice(menu.prefix.length) : typedToken(text);
@@ -195,7 +195,7 @@ export function Composer(p: { home?: boolean }) {
       if (remove > 0) edit({ text: draft().text.slice(0, -remove) });
       run();
     });
-    if (!panel()) focusDraft();
+    if (!chatCovered()) focusDraft();
   }
   function change(text: string) {
     const menu = manual();
@@ -229,7 +229,7 @@ export function Composer(p: { home?: boolean }) {
     editor?.setSelection(draft().text.length);
   }
   effect(() => {
-    if (!focused() || composing() || panel() || drawer() || ask()) return;
+    if (!focused() || composing() || chatCovered() || ask()) return;
     if (!choices().length) {
       if (draft().text && (recalled < 0 || draft().text !== history()[recalled])) return;
       if (!history().length) return;
@@ -242,7 +242,7 @@ export function Composer(p: { home?: boolean }) {
   const canQueue = () => running() && !queued() && hasInput() && !menuOpen();
   const blocked = () => !!activeThread() || busy() || !hasInput();
   function submit() {
-    if (drawer() || panel() || composing() || ask()) return;
+    if (chatCovered() || composing() || ask()) return;
     if (rejectRemovedTools(draft().text)) return;
     const choice = choices()[picked()];
     if (choice) return select(choice.run);

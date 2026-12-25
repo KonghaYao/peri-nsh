@@ -15,8 +15,8 @@ export function Tab(p: { label: string; selected: boolean; disabled: boolean; co
       onPress={p.on}
       class={p.disabled ? "" : hover}
       style={{
-        ...centered, height: 44, gap: 7, paddingHorizontal: 10, opacity: p.disabled ? 0.6 : 1,
-        borderBottomWidth: 2, borderBottomColor: p.selected ? token("primary") : token("card"),
+        ...centered, height: "100%", gap: 7, paddingHorizontal: 8, opacity: p.disabled ? 0.6 : 1,
+        borderBottomWidth: 2, borderBottomColor: p.selected ? token("primary") : "transparent",
       }}
     >
       <Text style={{
@@ -76,11 +76,11 @@ export function Receipt(p: { state: WriteState }) {
 
 export function EmptyPlugins(p: { title: string; detail: string; icon: Glyph; action?: string; onPress?: () => void }) {
   return (
-    <View style={{ alignItems: "center", gap: 9, paddingVertical: 28, paddingHorizontal: 16 }}>
-      <View style={{ ...centered, width: 52, height: 52, borderRadius: 16, backgroundColor: token("muted"), marginBottom: 5 }}>
+    <View style={{ alignItems: "center", gap: 10, paddingVertical: phone() ? 72 : 124, paddingHorizontal: 16 }}>
+      <View style={{ ...centered, width: 60, height: 60, borderRadius: 19, backgroundColor: token("muted"), marginBottom: 5 }}>
         <Icon name={p.icon} size={25} tone="secondary" />
       </View>
-      <Text style={{ color: token("foreground"), fontSize: 17 }}>{p.title}</Text>
+      <Text style={{ color: token("foreground"), fontSize: 20 }}>{p.title}</Text>
       <Text style={{ color: token("secondary-foreground"), fontSize: 14, lineHeight: 21, textAlign: "center" }}>{p.detail}</Text>
       <If when={p.action && p.onPress}>
         <Button variant="primary" icon="search" iconSize={16} label={p.action} onPress={() => p.onPress?.()}
@@ -102,15 +102,15 @@ export function Badge(p: { label: string; active?: boolean }) {
   );
 }
 
-export function MarketItem(p: { item: McpMarketItem; installed: string; open: () => void }) {
+export function MarketItem(p: { item: McpMarketItem; width?: number; installed: string; open: () => void }) {
   const name = () => p.item.title || p.item.name;
   const letter = () => Array.from((p.item.title || p.item.name.split("/").at(-1) || p.item.name).trim())[0]?.toUpperCase();
   return (
     <View
       role="button" accessibilityLabel={name()} onPress={p.open} class={hover}
       style={{
-        ...row, gap: phone() ? 10 : 14, minHeight: 68, paddingHorizontal: phone() ? 8 : 14,
-        paddingVertical: 14, borderWidth: 1, borderRadius: 14, borderColor: token("border"),
+        ...row, gap: phone() ? 10 : 14, width: p.width ?? "100%", minHeight: p.width ? 134 : 96,
+        padding: phone() ? 13 : 18, borderWidth: 1, borderRadius: 14, borderColor: token("border"),
       }}
     >
       <View style={{
@@ -121,7 +121,7 @@ export function MarketItem(p: { item: McpMarketItem; installed: string; open: ()
       </View>
       <View style={{ flex: 1, gap: 4 }}>
         <View style={{ ...row, gap: 8 }}>
-          <Text style={{ flexShrink: 1, fontSize: 15, lineHeight: 21, numberOfLines: 1, color: token("foreground") }}>
+          <Text style={{ flexShrink: 1, fontSize: 16, lineHeight: 22, numberOfLines: 1, color: token("foreground") }}>
             {name()}
           </Text>
           <Text style={{ fontSize: 12, maxWidth: "30%", numberOfLines: 1, color: token("muted-foreground") }}>{"v" + p.item.version}</Text>
@@ -130,7 +130,7 @@ export function MarketItem(p: { item: McpMarketItem; installed: string; open: ()
           <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>{p.item.name}</Text>
         </If>
         <If when={p.item.description}>
-          <Text style={{ fontSize: 13, lineHeight: 20, color: token("secondary-foreground"), numberOfLines: 2 }}>
+          <Text style={{ fontSize: 14, lineHeight: 21, color: token("secondary-foreground"), numberOfLines: 2 }}>
             {p.item.description}
           </Text>
         </If>
@@ -187,7 +187,7 @@ export function Confirm(p: {
 }) {
   return (
     <View style={{ gap: 10 }}>
-      <Hint text="仅写入 Peri 全局配置，已有会话保持原配置，不会自动重启。关闭面板不会撤销已提交的操作。" />
+      <Hint text="仅写入 Peri 全局配置，已有会话保持原配置，不会自动重启。离开页面不会撤销已提交的操作。" />
       <View style={{ ...row, gap: 9, justifyContent: "flex-end" }}>
         <Button variant="outline" label={"取消" + p.action} disabled={p.pending} height={44} paddingX={14} onPress={p.onCancel} />
         <Button variant={p.action === "卸载" ? "danger" : "primary"} label={p.pending ? "提交中" : "确认" + p.action}

@@ -1,7 +1,7 @@
 import { List, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
 import { historyWindow } from "./historyWindow";
 import { activeThread, current, navigate, project } from "../../state/workspace";
-import { compact, drawer, panel, phone, show } from "../../state/shell";
+import { compact, chatCovered, mcpOpen, phone, show } from "../../state/shell";
 import { thread } from "../../state/sessions";
 import { ask, recover, loadHistory } from "../../chat/turn";
 import { maxWidth, row, shadows } from "../../ui/controls";
@@ -19,7 +19,7 @@ function Conversation() {
   const isActive = () => !!current() && activeThread() === current();
   let findField: InputRef | undefined;
   function find() {
-    if (!current() || panel() || drawer() || ask()) return;
+    if (!current() || chatCovered() || ask()) return;
     searching.set(true);
     findField?.focus();
   }
@@ -43,7 +43,7 @@ function Conversation() {
     if (!input) return;
     return () => {
       recover(input);
-      if (!panel()) focusDraft();
+      if (!chatCovered()) focusDraft();
     };
   }
 
@@ -118,7 +118,9 @@ function Conversation() {
         style={{ flex: 1 }} contentStyle={{ paddingTop: 20 + view.topSpace(), paddingBottom: 14, gap: 20 }}
         estimatedItemSize={124} initialScrollAtEnd
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 72 }}
-        onScroll={(e) => view.scroll(e.offset.y, e.size.height, e.contentSize.height)}
+        onScroll={(e) => {
+          if (!mcpOpen() && e.size.height > 0) view.scroll(e.offset.y, e.size.height, e.contentSize.height);
+        }}
         header={() => (
           <If when={view.older()}>
             <View style={{ alignItems: "center" }}>
@@ -155,8 +157,9 @@ function Conversation() {
 }
 
 export function ChatWorkspace() {
+  // Keep the history window, editor and current draft mounted behind the plugin page.
   return (
-    <View style={{ flex: 1 }}>
+    <View accessibilityElementsHidden={mcpOpen()} style={{ flex: 1, display: mcpOpen() ? "none" : "flex", flexDirection: "column" }}>
       <View accessibilityElementsHidden={!current()}
         style={{ display: current() ? "flex" : "none", flex: 1, paddingHorizontal: phone() ? 12 : 22 }}>
         <Conversation />

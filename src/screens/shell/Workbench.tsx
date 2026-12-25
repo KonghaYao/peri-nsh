@@ -1,6 +1,6 @@
 import { untracked, View, Text, keymap, token } from "nsh";
 import { observe, activeThread, collapsed, current, ready, storageError } from "../../state/workspace";
-import { compact, drawer, panel, show, close, toast, clearToast } from "../../state/shell";
+import { compact, drawer, mcpOpen, returnToWorkspace, panel, show, close, toast, clearToast } from "../../state/shell";
 import { threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { row, fill, maxWidth } from "../../ui/controls";
@@ -9,6 +9,7 @@ import { Sidebar, Topbar, shortcut, dismissSidebarDrag } from "../sidebar/Sideba
 import { dismissComposerMenu } from "../chat/Composer";
 import { ChatWorkspace, dismissThreadSearch } from "../chat/Thread";
 import { Welcome } from "../connection/Welcome";
+import { Mcp } from "../workspace/Mcp";
 import { Dialog, dismiss } from "./Dialog";
 import { autoConnect, web } from "../../client/api";
 import { ask, stop } from "../../chat/turn";
@@ -31,6 +32,7 @@ export function Workbench() {
   keymap.bind("escape", () => {
     if (dismissSidebarDrag()) return;
     if (ask() || panel() || drawer()) return dismiss();
+    if (mcpOpen()) return returnToWorkspace();
     if (dismissComposerMenu() || dismissThreadSearch()) return;
     if (activeThread() && activeThread() === current()) stop();
   }, { when: "always" });
@@ -45,7 +47,7 @@ export function Workbench() {
             <If when={collapsed() || compact()}>
               <Topbar />
             </If>
-            <If when={activeThread() && activeThread() !== current()}>
+            <If when={activeThread() && (mcpOpen() || activeThread() !== current())}>
               <View
                 style={{
                   ...row,
@@ -65,6 +67,7 @@ export function Workbench() {
               </View>
             </If>
             <ChatWorkspace />
+            <If when={mcpOpen()}><Mcp /></If>
           </View>
         </View>
         <If when={compact() && drawer()}>

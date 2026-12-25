@@ -8,7 +8,7 @@ import {
   sidebarWidth,
   toggleSide,
 } from "../../state/workspace";
-import { compact, show } from "../../state/shell";
+import { compact, mcpOpen, openMcp, show } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
 import { miniMode } from "../../state/connection";
 import {
@@ -30,18 +30,19 @@ export function shortcut() {
   else newProject();
 }
 
-function Link(p: { icon: Glyph; title: string; label: string; click: () => void }) {
+function Link(p: { icon: Glyph; title: string; label: string; selected?: boolean; click: () => void }) {
   return (
     <View
       role="button"
       accessibilityLabel={p.label}
+      accessibilityState={{ selected: p.selected }}
       onPress={p.click}
       class={hover}
       style={{
-        ...row, height: compact() ? 44 : 40, gap: 10, borderRadius: 9, paddingHorizontal: 11,
+        ...row, height: compact() ? 44 : 40, gap: 10, backgroundColor: p.selected ? token("accent") : undefined, borderRadius: 9, paddingHorizontal: 11,
       }}
     >
-      <Icon name={p.icon} size={18} tone="secondary" />
+      <Icon name={p.icon} size={18} tone={p.selected ? "primary" : "secondary"} />
       <Text style={{ color: token("foreground"), fontSize: 15, flex: 1 }}>
         {p.title}
       </Text>
@@ -67,10 +68,10 @@ function SearchLink() {
   );
 }
 
-function RailButton(p: { name: string; icon: Glyph; tone?: IconTone; size?: number; click: () => void }) {
+function RailButton(p: { name: string; icon: Glyph; tone?: IconTone; size?: number; selected?: boolean; click: () => void }) {
   const side = () => compact() ? 44 : 36;
   return <IconButton accessibilityLabel={p.name} icon={p.icon} tone={p.tone ?? "muted"} iconSize={p.size ?? 20}
-    size={side()} tooltip={p.name} onPress={p.click} />;
+    size={side()} selected={p.selected} tooltip={p.name} onPress={p.click} />;
 }
 
 function Footer() {
@@ -122,7 +123,7 @@ export function Sidebar() {
       <View style={{ paddingHorizontal: 8 }}>
         <SearchLink />
         <Link title="新聊天" label="新建会话" icon="square-pen" click={shortcut} />
-        <Link title="MCP 插件" label="MCP 插件" icon="plug" click={() => show("mcp")} />
+        <Link title="MCP 插件" label="MCP 插件" icon="plug" selected={mcpOpen()} click={openMcp} />
       </View>
       <View style={{ height: 1, backgroundColor: token("border"), marginTop: 6, marginHorizontal: 12 }} />
       <View style={{ ...row, paddingLeft: 19, paddingRight: 10, height: 44, marginTop: 6 }}>
@@ -144,7 +145,7 @@ export function Topbar() {
       <RailButton name="打开侧栏" icon="panel-left" tone="secondary" click={toggleSide} />
       <Brand size={21} />
       <Text style={{ fontSize: 18, fontWeight: 500, letterSpacing: -0.4, color: token("foreground"), flex: 1 }}>Peri</Text>
-      <RailButton name="MCP 插件" icon="plug" size={18} tone="secondary" click={() => show("mcp")} />
+      <RailButton name="MCP 插件" icon="plug" size={18} tone="secondary" selected={mcpOpen()} click={openMcp} />
       <RailButton name="搜索聊天" icon="search" tone="secondary" click={() => show("search")} />
       <RailButton name="新建会话" icon="square-pen" tone="primary" click={shortcut} />
     </View>

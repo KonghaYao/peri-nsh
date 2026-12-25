@@ -1,4 +1,4 @@
-import { signal, windowSize } from "nsh";
+import { batch, signal, windowSize } from "nsh";
 
 export type Sheet =
   | ""
@@ -12,7 +12,6 @@ export type Sheet =
   | "more"
   | "share"
   | "files"
-  | "mcp"
   | "add"
   | "model"
   | "options"
@@ -27,6 +26,7 @@ export type Sheet =
   | "storage";
 
 const drawerState = signal(false);
+const mcpState = signal(false);
 const panelState = signal<Sheet>("");
 const tabState = signal<"chats" | "sources">("chats");
 const sourceIdState = signal("");
@@ -39,6 +39,21 @@ export const phone = () => windowSize().width < 560;
 export const drawer = () => drawerState();
 /** The open sheet, or empty when no sheet is open (tracked where it is read). */
 export const panel = () => panelState();
+// The plugin page can have its own sheets without changing the active chat.
+export const mcpOpen = () => mcpState();
+export const chatCovered = () => mcpOpen() || !!panel() || drawer();
+export function openMcp() {
+  batch(() => {
+    close();
+    mcpState.set(true);
+  });
+}
+export function returnToWorkspace() {
+  batch(() => {
+    close();
+    mcpState.set(false);
+  });
+}
 /** The project workspace tab (tracked where it is read). */
 export const tab = () => tabState();
 /** The source selected for the source sheet (tracked where it is read). */

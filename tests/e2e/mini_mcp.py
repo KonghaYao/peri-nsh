@@ -82,6 +82,9 @@ def script(model, calls):
 
 
 def exercise(page, enter, model, file, screens):
+    plugins = page.get_by_test_id("mcp-workspace")
+    sidebar = page.get_by_test_id("sidebar")
+
     def button(label):
         return page.get_by_role("button", name=label, exact=True).first
 
@@ -95,8 +98,10 @@ def exercise(page, enter, model, file, screens):
                             mask=[page.locator('input[type="password"]')])
 
     def request(route, label):
+        # A registry entry can share its label with a project or a sidebar action.
+        root = page if route == "mcp" else plugins
         with page.expect_response("**/api/" + route) as response:
-            button(label).click()
+            root.get_by_role("button", name=label, exact=True).first.click()
         resp = response.value
         assert resp.ok, (route, resp.status, resp.json().get("code"))
         return resp.json()
@@ -127,18 +132,39 @@ def exercise(page, enter, model, file, screens):
     original = json.loads(file.read_text())["config"]
     assert not original.get("mcpServers")
     assert request("mcp", "MCP 插件")["servers"] == []
+    expect(plugins).to_be_visible()
+    expect(sidebar).to_be_visible()
+    expect(page.get_by_role("dialog")).to_have_count(0)
     for index, (query, name, package, version, local) in enumerate(PACKAGES):
         if not index:
             request("mcp/market/list", "插件市场")
-            request("mcp/market/list", "切换市场来源 MCP Registry")
+            listing = request("mcp/market/list", "切换市场来源 MCP Registry")
+            assert listing["source"] == REGISTRY
+            first = listing["items"][0]
+            example = plugins.get_by_role("button", name=first.get("title") or first["name"], exact=True).first
+            expect(example).to_be_visible()
             capture("mcp-market")
+            page.set_viewport_size({"width": 390, "height": 844})
+            expect(button("打开侧栏")).to_be_visible()
+            expect(sidebar).to_be_hidden()
+            expect(example).to_be_visible()
+            for item in (example, field("搜索插件"), button("搜索插件市场")):
+                box = item.bounding_box()
+                assert box and box["x"] >= 0 and box["x"] + box["width"] <= 391, box
+            capture("mcp-market-mobile")
+            page.set_viewport_size({"width": 1440, "height": 960})
+            expect(sidebar).to_be_visible()
         else:
             button("插件市场").click()
         field("搜索插件").fill(query)
-        data = request("mcp/market/list", "搜索")
+        data = request("mcp/market/list", "搜索插件市场")
         assert data["source"] == REGISTRY
         hit = next(item for item in data["items"] if item["name"] == name and item["version"] == version)
-        detail = request("mcp/market/detail", hit.get("title") or name)
+        label = hit.get("title") or name
+        if not index:
+            expect(plugins.get_by_role("button", name=label, exact=True).first).to_be_visible()
+            capture("mcp-search")
+        detail = request("mcp/market/detail", label)
         assert (detail["source"], detail["name"], detail["version"]) == (REGISTRY, name, version)
         plan = detail["install"]["plan"]
         expected = ["-y", "--registry=https://registry.npmjs.org", package + "@" + version]
@@ -149,6 +175,7 @@ def exercise(page, enter, model, file, screens):
         field("本机名称").fill(local)
         button("安装").click()
         if not index:
+            expect(button("确认安装")).to_be_visible()
             capture("mcp-install")
         with page.expect_response("**/api/mcp") as reread:
             request("mcp/install", "确认安装")
@@ -165,12 +192,8 @@ def exercise(page, enter, model, file, screens):
         ok("Found, inspected, installed and configured " + package + "@" + version)
     expect(button("卸载 decoder")).to_be_visible()
     capture("mcp-installed")
-    page.set_viewport_size({"width": 390, "height": 844})
-    expect(button("打开侧栏")).to_be_attached()
-    page.set_viewport_size({"width": 1440, "height": 960})
-    expect(page.get_by_test_id("sidebar")).to_be_attached()
-    page.keyboard.press("Escape")
-    expect(page.get_by_role("dialog")).to_have_count(0)
+    button("返回工作区").click()
+    expect(plugins).to_be_hidden()
     seed = "Peri-" + secrets.token_hex(5)
     encoded = base64.b64encode(seed.encode()).decode()
     color = "#" + secrets.token_hex(3)
@@ -212,11 +235,17 @@ def exercise(page, enter, model, file, screens):
     inspect_results()
     ok("Inspected all three live calls and reloaded the same arguments and results")
     request("mcp", "MCP 插件")
+    expect(page.get_by_test_id("conversation")).to_be_hidden()
+    expect(button("卸载 decoder")).to_be_visible()
     page.set_viewport_size({"width": 390, "height": 844})
-    expect(button("打开侧栏")).to_be_attached()
+    expect(button("打开侧栏")).to_be_visible()
+    expect(sidebar).to_be_hidden()
     capture("mcp-mobile")
     for *_, local in PACKAGES:
         button("卸载 " + local).click()
+        if local == "encoder":
+            button("确认卸载").scroll_into_view_if_needed()
+            capture("mcp-uninstall")
         with page.expect_response("**/api/mcp") as updated:
             request("mcp/uninstall", "确认卸载")
         assert all(row["name"] != local for row in updated.value.json()["servers"])
@@ -225,7 +254,10 @@ def exercise(page, enter, model, file, screens):
     final = json.loads(file.read_text())["config"]
     assert not final.pop("mcpServers", {}) and final == original
     page.keyboard.press("Escape")
+    expect(plugins).to_be_hidden()
+    expect(page.get_by_test_id("conversation")).to_be_visible()
     page.set_viewport_size({"width": 1440, "height": 960})
+    expect(sidebar).to_be_visible()
     button("新建会话").click()
     assert send("检查卸载后这些工具是否还可用。", "新聊天中已找不到这三个工具") != sid
     assert removed == list(calls) and not errors, errors

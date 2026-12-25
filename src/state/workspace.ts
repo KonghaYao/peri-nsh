@@ -2,7 +2,7 @@ import { batch, computed, effect, lifecycle, signal, untracked } from "nsh";
 import { cleanWorkspaceValue, readWorkspace, snapshot, workspaceKey } from "../storage/snapshot";
 import { clearLegacyStorage, LegacyWorkspaceError, openLegacyWorkspace } from "../storage/legacy";
 import { workspace, type Workspace, type SessionInfo, type ThreadState } from "../domain";
-import { close, compact, setTab, tell, toggleDrawer, visit } from "./shell";
+import { returnToWorkspace, compact, setTab, tell, toggleDrawer, visit } from "./shell";
 import { setCwd } from "./connection";
 import { api, ApiError } from "../client/http";
 
@@ -84,7 +84,7 @@ export function navigate(id: string, t = "") {
     if (data().project !== id) change({ project: id, lastProject: id || null });
     currentState.set(t);
     setTab("chats");
-    close();
+    returnToWorkspace();
   });
 }
 export function toggleSide() {

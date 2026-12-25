@@ -19,14 +19,14 @@ async function waitContains(a: App, text: string) {
   await a.waitUntil(() => a.texts().join(" ").includes(text), { timeout: 3000 });
 }
 
-async function openPanel(fixtures: Fixtures, options: OpenOptions = {}) {
+async function openPage(fixtures: Fixtures, options: OpenOptions = {}) {
   const a = await openWeb({ ...options, network: network(fixtures) });
   await a.press("MCP 插件");
   await a.waitFor("本机全局配置");
   return a;
 }
 
-async function openSessionPanel(
+async function openSessionPage(
   fixtures: Fixtures,
   title: string,
   marker: string,
@@ -110,7 +110,7 @@ function installFixtures(
 }
 
 async function openInstallConfirm(fixtures: Fixtures, options: OpenOptions = {}) {
-  const a = await openPanel(fixtures, options);
+  const a = await openPage(fixtures, options);
   await a.press("插件市场");
   await a.waitFor("Docs 文档");
   await a.press("Docs 文档");
@@ -120,25 +120,38 @@ async function openInstallConfirm(fixtures: Fixtures, options: OpenOptions = {})
   return a;
 }
 
-test("MCP 插件可从侧栏一级导航和窄屏顶栏直接打开", async () => {
+test("MCP 占据侧栏右侧工作区，窄屏从顶栏进入，均不打开对话框", async () => {
   const fixtures = routeMcp({}, { body: { writable: true, servers: [] } });
   const desktop = await openWeb({ network: network(fixtures) });
   expect(desktop.shows("id:sidebar >> text:MCP 插件")).toBe(true);
   await desktop.press("id:sidebar >> label:MCP 插件");
-  await desktop.waitFor("本机全局配置");
-  const phone = await openPanel(fixtures, { width: 390, height: 844 });
+  await desktop.waitFor("id:mcp-workspace >> text:本机全局配置");
+  const sidebar = desktop.layout("id:sidebar")!;
+  const page = desktop.layout("id:mcp-workspace")!;
+  expect(page.x).toBe(sidebar.x + sidebar.width);
+  expect(page.width + sidebar.width).toBe(1365);
+  expect(page.height).toBe(sidebar.height);
+  const phone = await openPage(fixtures, { width: 390, height: 844 });
   expect(phone.shows("工作台侧栏")).toBe(false);
+  expect(phone.layout("id:mcp-workspace")?.width).toBe(390);
   expect(sent(phone, "mcp")).toHaveLength(1);
+  for (const app of [desktop, phone]) {
+    expect(app.shows("role:dialog[MCP 插件]")).toBe(false);
+    expect(app.shows("label:消息")).toBe(false);
+    await app.press("id:mcp-workspace >> label:返回工作区");
+    expect(app.shows("id:mcp-workspace")).toBe(false);
+    expect(app.shows("label:消息")).toBe(true);
+  }
 });
 
-test("无会话与活动会话打开面板都只读全局配置，不发 session 请求也不预取 Market", async () => {
+test("无会话与活动会话打开插件页都只读全局配置，不发 session 请求也不预取 Market", async () => {
   const fixtures = routeMcp({}, {
     body: {
       writable: true,
       servers: [{ name: "docs", transport: "streamable-http", disabled: false, canUninstall: false }],
     },
   });
-  const a = await openPanel(fixtures);
+  const a = await openPage(fixtures);
   expect(a.shows("已安装")).toBe(true);
   expect(a.shows("本机全局配置")).toBe(true);
   expect(a.shows("当前会话")).toBe(false);
@@ -150,7 +163,9 @@ test("无会话与活动会话打开面板都只读全局配置，不发 session
   expect(a.shows("已安装")).toBe(false);
   await a.type("消息", "/mcp");
   await a.submit("消息");
-  await a.waitFor("本机全局配置");
+  await a.waitFor("id:mcp-workspace >> text:本机全局配置");
+  expect(a.shows("role:dialog[MCP 插件]")).toBe(false);
+  expect(sent(a, "send")).toHaveLength(0);
   await a.waitUntil(() => savedWorkspace(a)?.drafts["p:super"]?.text === "");
   await a.keyboard.press("escape");
   expect(a.value("消息")).toBe("");
@@ -159,7 +174,7 @@ test("无会话与活动会话打开面板都只读全局配置，不发 session
   expect(a.enabled("发送")).toBe(true);
   expect(sent(a, "mcp").every((request) => request.body === "{}")).toBe(true);
 
-  const b = await openSessionPanel(fixtures, "Peri登录对接问题", "继续任务吧");
+  const b = await openSessionPage(fixtures, "Peri登录对接问题", "继续任务吧");
   expect(b.shows("当前会话")).toBe(false);
   expect(b.texts().join(" ")).toContain("已有会话可能继续使用原配置");
   for (const request of sent(b, "mcp")) {
@@ -201,7 +216,7 @@ test("全局读取错误可重试且保留应用，只读配置禁用写入口�
       },
     };
   });
-  const a = await openPanel(fixtures);
+  const a = await openPage(fixtures);
   await waitContains(a, "无法读取全局 MCP 配置，请稍后重试。");
   expect(a.texts().join(" ")).not.toContain("SECRET_CONFIG");
   await a.press("插件市场");
@@ -336,7 +351,7 @@ test("Market 进入才加载，支持搜索重试、分页失败重试、详情�
       }],
     },
   };
-  const a = await openPanel(fixtures);
+  const a = await openPage(fixtures);
   expect(sent(a, "mcp/market/list")).toHaveLength(0);
   await a.press("插件市场");
   await a.waitFor("浏览项");
@@ -351,14 +366,14 @@ test("Market 进入才加载，支持搜索重试、分页失败重试、详情�
   for (const [query, problem] of [["中🌙", "非空搜索至少需要 3 个字符，请调整关键词"], ["x".repeat(257), "关键词过长"]]) {
     await a.clear("搜索插件");
     await a.type("搜索插件", query);
-    await a.press("搜索");
+    await a.press("搜索插件市场");
     await waitContains(a, problem);
     expect(sent(a, "mcp/market/list")).toHaveLength(1);
     expect(a.shows("重试市场列表")).toBe(false);
   }
   await a.clear("搜索插件");
   await a.type("搜索插件", "abc");
-  await a.press("搜索");
+  await a.press("搜索插件市场");
   await a.waitFor("重试市场列表");
   expect(a.texts().join(" ")).not.toContain("SECRET_SEARCH");
   await a.press("重试市场列表");
@@ -367,7 +382,7 @@ test("Market 进入才加载，支持搜索重试、分页失败重试、详情�
 
   await a.clear("搜索插件");
   await a.type("搜索插件", "docs");
-  await a.press("搜索");
+  await a.press("搜索插件市场");
   await a.waitFor("搜索结果");
   expect(sent(a, "mcp/market/list").at(-1)?.body).toBe(JSON.stringify({ q: "docs" }));
   expect(a.shows("AB 服务")).toBe(false);
@@ -407,7 +422,7 @@ test("默认市场首次请求失败也能手动换源，用回车搜索并清�
     { source: marketSource, sourceAlias: "peri-market" },
     { source, sourceAlias: "MCP Registry" },
   ];
-  const a = await openPanel(routeMcp({
+  const a = await openPage(routeMcp({
     [route + "mcp/market/list"]: (request: StubRequest) => {
       const body = JSON.parse(request.body ?? "{}");
       if (body.source !== source) return { status: 503, body: { code: "mcp_market_unavailable" } };
@@ -433,7 +448,7 @@ test("默认市场首次请求失败也能手动换源，用回车搜索并清�
 
 test("插件标识、版本或来源与用户选择不符时拒绝展示安装入口", async () => {
   for (const mismatch of [{ name: "other" }, { version: "0.0.1" }, { source: "https://other.example" }]) {
-    const a = await openPanel(installFixtures({ body: skippedReceipt("installed") }, { detail: detailedPlan(mismatch) }));
+    const a = await openPage(installFixtures({ body: skippedReceipt("installed") }, { detail: detailedPlan(mismatch) }));
     await a.press("插件市场");
     await a.waitFor("Docs 文档");
     await a.press("Docs 文档");
@@ -486,7 +501,7 @@ test("多来源显示选择器并带 source，切换清空游标与详情；单�
       },
     }),
   }, { body: { writable: true, servers: [] } });
-  const a = await openPanel(fixtures);
+  const a = await openPage(fixtures);
   await a.press("插件市场");
   await a.waitFor("来源 B");
   expect(bodies[0]).toEqual({});
@@ -511,7 +526,7 @@ test("多来源显示选择器并带 source，切换清空游标与详情；单�
       },
     },
   }, { body: { writable: true, servers: [] } });
-  const b = await openPanel(single);
+  const b = await openPage(single);
   await b.press("插件市场");
   await b.waitFor("单项");
   expect(b.shows("切换市场来源 peri-market")).toBe(false);
@@ -563,7 +578,7 @@ test("长名称、版本、标签与游标不被 UI 截断，保留名和超长�
       },
     };
   };
-  const a = await openSessionPanel(fixtures, "Peri登录对接问题", "继续任务吧");
+  const a = await openSessionPage(fixtures, "Peri登录对接问题", "继续任务吧");
   await a.press("插件市场");
   await a.waitFor("Long Version");
   expect(payload(a, "mcp/market/list")).toEqual({});
@@ -601,7 +616,7 @@ test("长名称、版本、标签与游标不被 UI 截断，保留名和超长�
       },
     }),
   });
-  const b = await openPanel(fixtures2);
+  const b = await openPage(fixtures2);
   await b.press("插件市场");
   await b.waitFor("Docs 文档");
   await b.press("Docs 文档");
@@ -624,7 +639,7 @@ test("安装确认文案、skipped 回执与写后重读全局，写请求不带
     installs++;
     return { delay: 200, body: skippedReceipt("installed") };
   });
-  const a = await openSessionPanel(fixtures, "Peri登录对接问题", "继续任务吧");
+  const a = await openSessionPage(fixtures, "Peri登录对接问题", "继续任务吧");
   await a.press("插件市场");
   await a.waitFor("Docs 文档");
   await a.press("Docs 文档");
@@ -754,7 +769,7 @@ test("卸载确认文案、写请求不含 sessionId 且重复卸载提示无需
       },
     },
   );
-  const a = await openSessionPanel(fixtures, "Peri登录对接问题", "继续任务吧");
+  const a = await openSessionPage(fixtures, "Peri登录对接问题", "继续任务吧");
   await a.waitFor("docs");
   const mcpBefore = sent(a, "mcp").length;
   await a.press("label:卸载 docs");
@@ -852,7 +867,7 @@ test("检查更新与更新确认：错误重试、installChanged、installMetho
       },
     },
   );
-  const a = await openSessionPanel(fixtures, "Peri登录对接问题", "继续任务吧", { width: 1200, height: 1800 });
+  const a = await openSessionPage(fixtures, "Peri登录对接问题", "继续任务吧", { width: 1200, height: 1800 });
   await a.waitFor("docs");
   expect(a.shows("label:检查更新 manual")).toBe(false);
   await a.press("检查更新 docs");
@@ -910,7 +925,7 @@ test("错误码展示不提示升级 Mini，限流显示 Retry-After，Market �
     },
     { body: { writable: true, servers: [] } },
   );
-  const a = await openPanel(fixtures);
+  const a = await openPage(fixtures);
   await a.press("插件市场");
   await a.waitFor("正常");
   for (const [query, expected] of [
@@ -921,7 +936,7 @@ test("错误码展示不提示升级 Mini，限流显示 Retry-After，Market �
   ] as const) {
     await a.clear("搜索插件");
     await a.type("搜索插件", query);
-    await a.press("搜索");
+    await a.press("搜索插件市场");
     await waitContains(a, expected);
     expect(a.texts().join(" ")).not.toContain("升级 Mini");
     expect(a.texts().join(" ")).toContain("重试");
@@ -951,14 +966,14 @@ test("旧搜索响应迟到不会覆盖新结果，打开详情随后切换来�
       };
     },
   }, { body: { writable: true, servers: [] } });
-  const a = await openPanel(fixtures);
+  const a = await openPage(fixtures);
   await a.press("插件市场");
   await a.waitFor("快结果");
   await a.type("搜索插件", "slow");
-  await a.press("搜索");
+  await a.press("搜索插件市场");
   await a.clear("搜索插件");
   await a.type("搜索插件", "fast");
-  await a.press("搜索");
+  await a.press("搜索插件市场");
   await a.waitFor("快结果");
   await a.wait(350);
   expect(a.shows("快结果")).toBe(true);
@@ -987,7 +1002,7 @@ test("Market 分页游标 invalid_input 使用游标提示，不误导为短搜�
     },
     { body: { writable: true, servers: [] } },
   );
-  const a = await openPanel(fixtures);
+  const a = await openPage(fixtures);
   await a.press("插件市场");
   await a.waitFor("Docs 文档");
   await a.press("加载更多");
@@ -1067,7 +1082,7 @@ test("Market 详情展示 npm/stdio 计划与安全提示，过滤未知字段�
     },
     { body: { writable: true, servers: [] } },
   );
-  const a = await openPanel(fixtures);
+  const a = await openPage(fixtures);
   await a.press("插件市场");
   await a.waitFor("NPM 文档服务");
   await a.press("NPM 文档服务");
@@ -1095,7 +1110,7 @@ test("Market 详情展示 npm/stdio 计划与安全提示，过滤未知字段�
   expect(sent(a, "mcp/install")).toHaveLength(0);
 });
 
-test("关闭弹窗后不撤回写入，也不再请求全局配置", async () => {
+test("离开插件页后不撤回写入，也不再请求全局配置", async () => {
   const fixtures = installFixtures({ delay: 400, body: skippedReceipt("installed") });
   const a = await openInstallConfirm(fixtures);
   await a.press("确认安装");
@@ -1110,7 +1125,7 @@ test("关闭弹窗后不撤回写入，也不再请求全局配置", async () =>
   expect(a.texts().some((t) => ["安装成功", "已卸载", "更新成功"].includes(t))).toBe(false);
 });
 
-test("重新打开弹窗不会收到旧 visit 写入的状态更新", async () => {
+test("重进插件页不会收到上次访问的写入状态", async () => {
   const fixtures = installFixtures({ delay: 400, body: skippedReceipt("installed") });
   const a = await openInstallConfirm(fixtures);
   await a.press("确认安装");
@@ -1203,10 +1218,10 @@ test("迟到全局读取、检查与 Market 搜索响应不会覆盖新访问结
   await a.press("插件市场");
   await a.waitFor("Browse 服务");
   await a.type("搜索插件", "first");
-  await a.press("搜索");
+  await a.press("搜索插件市场");
   await a.clear("搜索插件");
   await a.type("搜索插件", "second");
-  await a.press("搜索");
+  await a.press("搜索插件市场");
   await a.waitFor("New 服务");
   await a.wait(600);
   expect(a.shows("Old 服务")).toBe(false);
@@ -1262,7 +1277,7 @@ test("窄屏与触控尺寸、可访问标签抽查", async () => {
   expect(row!.height).toBeGreaterThanOrEqual(44);
   expect(row!.clipped).toBe(false);
   expect(a.layout("label:搜索插件")?.height).toBeGreaterThanOrEqual(44);
-  expect(a.layout("label:搜索")?.height).toBeGreaterThanOrEqual(44);
+  expect(a.layout("label:搜索插件市场")?.height).toBeGreaterThanOrEqual(44);
   expect(a.accessibility("label:已安装")?.selected).toBe(false);
   expect(a.accessibility("label:插件市场")?.selected).toBe(true);
 });

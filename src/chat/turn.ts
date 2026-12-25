@@ -22,7 +22,7 @@ import {
   setActiveThread,
   setBusy,
 } from "../state/workspace";
-import { drawer, tell, panel, fail, show, close, visit } from "../state/shell";
+import { drawer, tell, chatCovered, fail, show, close, visit } from "../state/shell";
 import { attached, attachedSources, queued, draft, draftKey, edit } from "../state/drafts";
 import {
   appendStreaming,
@@ -130,7 +130,7 @@ const automatic = signal<{ item: Draft; page: number; generation: number } | nul
 export const willAutoSend = computed(() => {
   const next = automatic();
   return !!next && next.item === queued() && next.generation === epoch() && next.page === visit()
-    && current() === activeThread() && !panel() && !drawer() && !pending() && !answering()
+    && current() === activeThread() && !chatCovered() && !pending() && !answering()
     && !storageError() && lifecycle() === "active";
 });
 export function rejectRemovedTools(text: string) {
@@ -139,7 +139,7 @@ export function rejectRemovedTools(text: string) {
   return true;
 }
 export function enqueue() {
-  if (!active || active.id !== current() || panel() || drawer() || ask()) return;
+  if (!active || active.id !== current() || chatCovered() || ask()) return;
   if (rejectRemovedTools(draft().text)) return;
   if (active.stopping) return tell("正在停止，草稿已保留");
   if (queued()) return tell("本次会话已有待发消息");
@@ -434,7 +434,7 @@ export async function send() {
 }
 async function dispatch(next?: Draft) {
   if (next && next !== queued()) return;
-  if (activeThread() || busy() || panel() || drawer()) return tell("当前操作尚未结束");
+  if (activeThread() || busy() || chatCovered()) return tell("当前操作尚未结束");
   const d = next ?? draft(), prev = thread(), key = draftKey(), group = project();
   if (rejectRemovedTools(d.text)) return;
   const selectedFiles = () => next ? attachedSources(next.sources) : attached();

@@ -3,7 +3,7 @@ import { openThread } from "../../chat/navigation";
 import { ask } from "../../chat/turn";
 import { draftStatus } from "../../state/drafts";
 import { activeThread, allProjects, busy, current, data, group, navigate } from "../../state/workspace";
-import { compact } from "../../state/shell";
+import { compact, mcpOpen } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
 import { moveSidebarProject, moveSidebarThread, sidebarThreads } from "../../state/sessions";
 import { hover, row } from "../../ui/controls";
@@ -56,7 +56,7 @@ function Row(p: {
     return sortable() || canTransfer();
   });
   const draggable = () => movable() && !compact();
-  const active = () => project() ? group() === p.item.id && !current() : current() === p.item.id;
+  const active = () => !mcpOpen() && (project() ? group() === p.item.id && !current() : current() === p.item.id);
   const menu = signal(false);
   const over = signal(false);
   const focus = signal(false);

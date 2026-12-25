@@ -1,6 +1,6 @@
 import { Text, View, signal, token } from "nsh";
 import { uid, type Source } from "../../domain";
-import { addToDraft, close, panel, show, setSourceId, setTab, fail } from "../../state/shell";
+import { addToDraft, close, returnToWorkspace, panel, show, setSourceId, setTab, fail } from "../../state/shell";
 import { data, group, project, sources } from "../../state/workspace";
 import { draft } from "../../state/drafts";
 import { addFiles, removeSource, saveSource, selected, toggleSource } from "../../workspace/sources";
@@ -173,7 +173,7 @@ export function SourceView() {
           label={used() ? "从消息中取消引用" : "在当前消息中引用"}
           onPress={() => {
             if (toggleSource(s)) {
-              close();
+              returnToWorkspace();
               setTab("chats");
             }
           }}

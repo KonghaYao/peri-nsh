@@ -1,11 +1,11 @@
-import { Scroll, Text, View, cleanup, signal, windowSize, type ScrollRef, token } from "nsh";
+import { Scroll, Text, View, cleanup, signal, type ScrollRef, token } from "nsh";
 import {
   ApiError, mcpCheck, mcpGlobal, mcpInstall, mcpMarketDetail, mcpMarketList, mcpUninstall, mcpUpdate,
   type McpCheckItem, type McpGlobalResult, type McpGlobalServer, type McpInstallPlan,
   type McpMarketDetail, type McpMarketItem, type McpReceipt, type McpSourceOption,
 } from "../../client/api";
 import { instance, miniMode } from "../../state/connection";
-import { phone, visit } from "../../state/shell";
+import { mcpOpen, phone, returnToWorkspace } from "../../state/shell";
 import { row } from "../../ui/controls";
 import { Button, Icon, IconButton, Input } from "../../ui/index";
 import { mcpLocalNameProblem } from "../../../shared/mcp-name.mjs";
@@ -29,7 +29,8 @@ type UpdateTarget = {
 };
 
 export function Mcp() {
-  const pageVisit = visit();
+  const contentWidth = signal(0);
+  const roomy = () => contentWidth() >= 752;
   const bootInstance = instance();
   let disposed = false;
 
@@ -80,7 +81,7 @@ export function Mcp() {
   const updateTarget = signal<UpdateTarget | null>(null);
   const writeState = signal<WriteState | undefined>(undefined);
 
-  const active = () => !disposed && visit() === pageVisit && instance() === bootInstance;
+  const active = () => !disposed && mcpOpen() && instance() === bootInstance;
   const isReadOnly = () => !!globalError() || globalData()?.writable !== true;
   const savingPolicy = signal(false);
   const pending = () => savingPolicy() || writeState()?.kind === "pending";
@@ -532,50 +533,57 @@ export function Mcp() {
     const s = () => p.server;
     const updating = () => updateTarget()?.localName === s().name;
     const removing = () => uninstallTarget()?.name === s().name;
+    const canManage = () => managed(s()) && !updating() && !removing();
     return (
-      <View style={{ borderRadius: 14, borderWidth: 1, borderColor: token("border"), padding: 14, gap: 10 }}>
-        <View style={{ ...row, gap: 11 }}>
-          <View style={{ ...row, justifyContent: "center", width: 38, height: 38, borderRadius: 11, backgroundColor: token("muted") }}>
-            <Icon name={s().transport === "stdio" ? "terminal" : s().transport === "streamable-http" ? "globe" : "plug"}
-              tone="secondary" size={20} />
+      <View style={{ borderRadius: 14, borderWidth: 1, borderColor: token("border"), padding: roomy() ? 18 : 14, gap: 10 }}>
+        <View style={{ flexDirection: roomy() ? "row" : "column", alignItems: roomy() ? "center" : "stretch", gap: 12 }}>
+          <View style={{ ...row, gap: 12, flex: roomy() ? 1 : undefined }}>
+            <View style={{ ...row, justifyContent: "center", width: 38, height: 38, borderRadius: 11, backgroundColor: token("muted") }}>
+              <Icon name={s().transport === "stdio" ? "terminal" : s().transport === "streamable-http" ? "globe" : "plug"}
+                tone="secondary" size={20} />
+            </View>
+            <View style={{ flex: 1, gap: 3 }}>
+              <View style={{ ...row, gap: 8 }}>
+                <Text style={{ flexShrink: 1, fontSize: 16, fontWeight: 500, color: token("foreground"), numberOfLines: 2, userSelect: "text" }}>
+                  {s().name}
+                </Text>
+                <Badge active={!s().disabled} label={s().disabled ? "已停用" : "已启用"} />
+              </View>
+              <Text style={{ fontSize: 13, numberOfLines: 2, color: token("secondary-foreground") }}>
+                {(s().transport === "stdio" ? "本地 · stdio" : s().transport === "streamable-http" ? "远程 · HTTP" : s().transport)
+                  + (s().registry ? "   /   v" + s().registry!.version : "")}
+              </Text>
+              <If when={s().registry}>
+                {(reg) => (
+                  <Text style={{ fontSize: 13, lineHeight: 20, color: token("muted-foreground"), userSelect: "text" }}>
+                    {(reg().sourceAlias || reg().source) + "   /   " + reg().name}
+                  </Text>
+                )}
+              </If>
+            </View>
           </View>
-          <View style={{ flex: 1, gap: 3 }}>
-            <Text style={{ fontSize: 16, fontWeight: 500, color: token("foreground"), numberOfLines: 2, userSelect: "text" }}>
-              {s().name}
-            </Text>
-            <Text style={{ fontSize: 13, numberOfLines: 2, color: token("secondary-foreground") }}>
-              {(s().transport === "stdio" ? "本地 · stdio" : s().transport === "streamable-http" ? "远程 · HTTP" : s().transport)
-                + (s().registry ? "   /   v" + s().registry!.version : "")}
-            </Text>
-          </View>
-          <Badge active={!s().disabled} label={s().disabled ? "已停用" : "已启用"} />
+          <If when={canManage()}>
+            <View style={{ ...row, flexWrap: "wrap", gap: 8 }}>
+              <Button accessibilityLabel={"配置 " + s().name} label="配置" variant="outline" icon="settings-2"
+                iconSize={16} height={phone() ? 44 : 36} onPress={() => editSettings(s())} disabled={pending()} />
+              <Button accessibilityLabel={"检查更新 " + s().name} label="检查更新" icon="refresh-cw"
+                iconSize={15} height={phone() ? 44 : 36} tone="secondary"
+                disabled={pending() || checkStates()[s().name]?.loading === true}
+                onPress={() => void runCheck(s().name)} />
+              <If when={!roomy()}><View style={{ flex: 1 }} /></If>
+              <Button accessibilityLabel={"卸载 " + s().name} label="卸载" tone="danger" height={phone() ? 44 : 36}
+                disabled={blocked()} onPress={() => {
+                  writeState.set(undefined);
+                  updateTarget.set(null);
+                  uninstallTarget.set(s());
+                }} />
+            </View>
+          </If>
         </View>
-        <If when={s().registry}>
-          {(reg) => (
-            <Text style={{ fontSize: 13, lineHeight: 20, color: token("muted-foreground"), userSelect: "text" }}>
-              {(reg().sourceAlias || reg().source) + "   /   " + reg().name}
-            </Text>
-          )}
-        </If>
         <If when={!managed(s())}>
           <Hint text={s().registry ? "此插件仅可查看，无法在此修改。" : "手工配置或内置服务不能在此卸载。"} />
         </If>
-        <If when={managed(s()) && !updating() && !removing()}>
-          <View style={{ ...row, flexWrap: "wrap", gap: 8 }}>
-            <Button accessibilityLabel={"配置 " + s().name} label="配置" variant="outline" icon="settings-2"
-              iconSize={16} height={phone() ? 44 : 36} onPress={() => editSettings(s())} disabled={pending()} />
-            <Button accessibilityLabel={"检查更新 " + s().name} label="检查更新" icon="refresh-cw"
-              iconSize={15} height={phone() ? 44 : 36} tone="secondary"
-              disabled={pending() || checkStates()[s().name]?.loading === true}
-              onPress={() => void runCheck(s().name)} />
-            <View style={{ flex: 1 }} />
-            <Button accessibilityLabel={"卸载 " + s().name} label="卸载" tone="danger" height={phone() ? 44 : 36}
-              disabled={blocked()} onPress={() => {
-                writeState.set(undefined);
-                updateTarget.set(null);
-                uninstallTarget.set(s());
-              }} />
-          </View>
+        <If when={canManage()}>
           <If when={checkStates()[s().name]}>
             {(entry) => (
               <View>
@@ -608,13 +616,6 @@ export function Mcp() {
   function Installed() {
     return (
       <View style={{ gap: 10 }}>
-        <View style={{ ...row, gap: 8 }}>
-          <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>本机全局配置</Text>
-          <View style={{ flex: 1, height: 1, backgroundColor: token("border") }} />
-          <Button accessibilityLabel="刷新已安装插件" label={globalLoading() ? "读取中" : "刷新"} textSize={13}
-            icon="refresh-cw" tone="secondary" height={phone() ? 44 : 36} iconSize={15} paddingX={8}
-            disabled={pending() || globalLoading()} onPress={() => void reloadGlobal()} />
-        </View>
         <If when={globalError()}>
           <Feedback text={globalError()} label="重试读取已安装插件" retry={() => void reloadGlobal()} />
         </If>
@@ -634,7 +635,7 @@ export function Mcp() {
             </View>
           )}
         </If>
-        <Hint text={scope()} />
+        <If when={globalData()?.servers.length || miniMode() === "external"}><Hint text={scope()} /></If>
       </View>
     );
   }
@@ -699,13 +700,13 @@ export function Mcp() {
 
   function MarketSearch() {
     return (
-      <View style={{ ...row, gap: 8, paddingVertical: 12 }}>
+      <View style={{ ...row, gap: 8, width: roomy() ? 392 : "100%", paddingVertical: 10 }}>
         <View style={{
           ...row, flex: 1, borderWidth: 1, borderColor: token("input"), borderRadius: 12, gap: 5,
           paddingLeft: 12, backgroundColor: token("muted"),
         }}>
           <Icon name="search" tone="secondary" size={17} />
-          <Input variant="inline" accessibilityLabel="搜索插件" placeholder="输入名称或关键词" value={marketQuery()}
+          <Input variant="inline" accessibilityLabel="搜索插件" placeholder="搜索插件名称或关键词" value={marketQuery()}
             onChange={marketQuery.set} autoCorrect={false} autoFocus={!phone()} submitBehavior="submit"
             onCompositionChange={(value) => { composing = value; }} onSubmit={submitMarketSearch}
             style={{ flex: 1, height: 44, placeholderColor: token("muted-foreground") }} />
@@ -713,7 +714,7 @@ export function Mcp() {
             <IconButton accessibilityLabel="清空搜索" size={44} icon="x" iconSize={16} onPress={browse} />
           </If>
         </View>
-        <Button label="搜索" variant="primary" height={44} paddingX={phone() ? 14 : 20} onPress={submitMarketSearch} />
+        <Button accessibilityLabel="搜索插件市场" label="搜索" variant="primary" height={44} paddingX={phone() ? 14 : 20} onPress={submitMarketSearch} />
       </View>
     );
   }
@@ -721,24 +722,27 @@ export function Mcp() {
   function Market() {
     return (
       <View style={{ gap: 10 }}>
-        <If when={sourceOptions().length > 1}>
-          <View style={{ ...row, gap: 7, flexWrap: "wrap" }}>
-            <Each of={sourceOptions()} key={(item) => item.source}>
-              {(item) => (
-                <Button accessibilityLabel={"切换市场来源 " + (item().sourceAlias ?? item().source)}
-                  label={item().sourceAlias ?? item().source}
-                  icon={selectedOption() === item().source ? "check" : "globe"} iconSize={15}
-                  height={phone() ? 44 : 36} variant="outline" style={{ maxWidth: "100%" }}
-                  selected={selectedOption() === item().source} onPress={() => selectMarketSource(item().source)} />
-              )}
-            </Each>
-          </View>
-        </If>
-        <If when={selectedSource()}>
-          <Text style={{ color: token("muted-foreground"), fontSize: 12, lineHeight: 18, userSelect: "text" }}>
-            {"市场来源 · " + selectedSource()}
-          </Text>
-        </If>
+        <View style={{ ...row, flexWrap: "wrap", gap: 10, marginBottom: phone() ? 4 : 10 }}>
+          <If when={sourceOptions().length > 1}>
+            <View style={{ ...row, gap: 7, flexWrap: "wrap", maxWidth: "100%" }}>
+              <Each of={sourceOptions()} key={(item) => item.source}>
+                {(item) => (
+                  <Button accessibilityLabel={"切换市场来源 " + (item().sourceAlias ?? item().source)}
+                    label={item().sourceAlias ?? item().source}
+                    icon={selectedOption() === item().source ? "check" : "globe"} iconSize={15}
+                    height={phone() ? 44 : 36} variant="outline" style={{ maxWidth: "100%" }}
+                    selected={selectedOption() === item().source} onPress={() => selectMarketSource(item().source)} />
+                )}
+              </Each>
+            </View>
+          </If>
+          <If when={selectedSource()}>
+            <Text style={{ color: token("muted-foreground"), fontSize: 12, lineHeight: 18, userSelect: "text",
+              flexShrink: 1, marginLeft: roomy() ? "auto" : 0, numberOfLines: 2 }}>
+              {"市场来源 · " + selectedSource()}
+            </Text>
+          </If>
+        </View>
         <If when={marketAppliedQuery() || marketError()}>
           <View style={{ ...row, gap: 8 }}>
             <Text style={{ flex: 1, color: token("secondary-foreground"), fontSize: 13, numberOfLines: 1 }}>
@@ -755,9 +759,12 @@ export function Mcp() {
           <EmptyPlugins icon="search" title="没有找到插件"
             detail={marketAppliedQuery() ? "换个关键词，或浏览全部插件。" : "这个市场暂时没有可显示的插件。"} />
         </If>
-        <Each of={marketItems()} key={(item, i) => item.name + "@" + item.version + ":" + i}>
-          {(item) => <MarketItem item={item()} installed={installed(item().name)} open={() => openMarketDetail(item())} />}
-        </Each>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14 }}>
+          <Each of={marketItems()} key={(item, i) => item.name + "@" + item.version + ":" + i}>
+            {(item) => <MarketItem item={item()} width={roomy() ? Math.floor((contentWidth() - 14) / 2) : undefined}
+              installed={installed(item().name)} open={() => openMarketDetail(item())} />}
+          </Each>
+        </View>
         <If when={marketLoading()}>
           <Hint text={marketItems().length ? "正在加载更多…" : "正在读取插件市场…"} />
         </If>
@@ -769,47 +776,71 @@ export function Mcp() {
     );
   }
 
+  const inDetail = () => !!settings() || currentDetail();
+  const backLabel = () => settings() ? "返回已安装" : currentDetail() ? "返回插件市场" : "返回工作区";
+  function goBack() {
+    if (settings()) exitSettings(false);
+    else if (currentDetail()) closeMarketDetail();
+    else returnToWorkspace();
+  }
   return (
-    <View style={{ maxHeight: Math.max(220, Math.min(700, windowSize().height - 145)), paddingHorizontal: phone() ? 4 : 12 }}>
-      <View style={{ ...row, gap: 12, borderBottomWidth: 1, borderBottomColor: token("border"), paddingBottom: 1 }}>
-        <If when={settings() || currentDetail()} else={
-          <View style={{ ...row, gap: 12 }}>
-            <Tab label="已安装" count={globalData()?.servers.length} selected={tab() === "installed"}
-              disabled={pending()} on={() => chooseTab("installed")} />
-            <Tab label="插件市场" selected={tab() === "market"} disabled={pending()} on={() => chooseTab("market")} />
-          </View>
-        }>
-          <Button label={settings() ? "返回已安装" : "返回插件市场"} icon="chevron-left" iconSize={17} paddingX={4}
-            height={44} disabled={pending()} onPress={() => settings() ? exitSettings(false) : closeMarketDetail()} />
+    <View testID="mcp-workspace" style={{ flex: 1, backgroundColor: token("background") }}>
+      <View style={{ ...row, gap: 6, height: phone() ? 48 : 58, paddingHorizontal: phone() ? 8 : 20,
+        borderBottomWidth: 1, borderColor: token("border") }}>
+        <IconButton accessibilityLabel={backLabel()} tooltip={backLabel()} icon="chevron-left" iconSize={20}
+          tone="default" size={phone() ? 44 : 36} disabled={pending() && inDetail()} onPress={goBack} />
+        <Text role="header" style={{ color: token("foreground"), fontSize: 16, flex: 1 }}>
+          {settings() ? "插件配置" : currentDetail() ? "插件详情" : "MCP 插件"}
+        </Text>
+        <If when={tab() === "installed" && !settings()}>
+          <Text style={{ fontSize: 13, color: token("muted-foreground") }}>本机全局配置</Text>
+          <IconButton accessibilityLabel="刷新已安装插件" icon="refresh-cw" tone="secondary" iconSize={16}
+            tooltip="刷新已安装插件" size={phone() ? 44 : 36} disabled={pending() || globalLoading()}
+            onPress={() => void reloadGlobal()} />
         </If>
       </View>
-      <If when={writeState()}>{(state) => <Receipt state={state()} />}</If>
-      <If when={showMarket()}><MarketSearch /></If>
-      <Scroll
-        ref={(r) => { scroller = r; }}
-        onScroll={(e) => { scrollPos = e.offset.y; }}
-        style={{ flexShrink: 1 }}
-        contentStyle={{ paddingBottom: 6, paddingTop: showMarket() ? 0 : 10 }}
-      >
-        <If when={settings()}>
-          {(server) => (
-            <McpSettings server={server()} writable={!isReadOnly()}
-              onSaving={(v: boolean) => savingPolicy.set(v)} onClose={() => exitSettings(false)} onSaved={() => exitSettings(true)} />
-          )}
-        </If>
-        <If when={tab() === "installed" && !settings()}><Installed /></If>
-        <If when={showMarket()}><Market /></If>
-        <If when={currentDetail()}>
-          <View>
-            <If when={marketDetailLoading()}><Hint text="正在读取插件详情…" /></If>
-            <If when={marketDetailError()}>
-              <Feedback text={marketDetailError()} label="重试插件详情"
-                retry={() => { const target = marketDetailTarget(); if (target) void fetchMarketDetail(target); }} />
+      <View style={{ flex: 1, paddingHorizontal: phone() ? 16 : 32, paddingTop: phone() ? 6 : 22 }}>
+        <View onLayout={(event) => contentWidth.set(event.bounds.size.width)}
+          style={{ flex: 1, alignSelf: "center", width: "100%", maxWidth: inDetail() ? 760 : 980 }}>
+          <If when={!inDetail()}>
+            <View style={{ gap: 6, flexDirection: roomy() ? "row" : "column", justifyContent: "space-between",
+              alignItems: roomy() ? "center" : "stretch", borderBottomWidth: 1, borderColor: token("border") }}>
+              <View style={{ ...row, gap: 12, height: roomy() ? 66 : 48 }}>
+                <Tab label="已安装" count={globalData()?.servers.length} selected={tab() === "installed"}
+                  disabled={pending()} on={() => chooseTab("installed")} />
+                <Tab label="插件市场" selected={tab() === "market"} disabled={pending()} on={() => chooseTab("market")} />
+              </View>
+              <If when={showMarket()}><MarketSearch /></If>
+            </View>
+          </If>
+          <If when={writeState()}>{(state) => <Receipt state={state()} />}</If>
+          <Scroll
+            ref={(r) => { scroller = r; }}
+            onScroll={(e) => { scrollPos = e.offset.y; }}
+            style={{ flex: 1 }}
+            contentStyle={{ paddingBottom: 32, paddingTop: phone() ? 14 : 22 }}
+          >
+            <If when={settings()}>
+              {(server) => (
+                <McpSettings server={server()} writable={!isReadOnly()}
+                  onSaving={(v: boolean) => savingPolicy.set(v)} onClose={() => exitSettings(false)} onSaved={() => exitSettings(true)} />
+              )}
             </If>
-            <If when={marketDetailData()}>{(d) => <Detail item={d()} />}</If>
-          </View>
-        </If>
-      </Scroll>
+            <If when={tab() === "installed" && !settings()}><Installed /></If>
+            <If when={showMarket()}><Market /></If>
+            <If when={currentDetail()}>
+              <View>
+                <If when={marketDetailLoading()}><Hint text="正在读取插件详情…" /></If>
+                <If when={marketDetailError()}>
+                  <Feedback text={marketDetailError()} label="重试插件详情"
+                    retry={() => { const target = marketDetailTarget(); if (target) void fetchMarketDetail(target); }} />
+                </If>
+                <If when={marketDetailData()}>{(d) => <Detail item={d()} />}</If>
+              </View>
+            </If>
+          </Scroll>
+        </View>
+      </View>
     </View>
   );
 }

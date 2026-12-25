@@ -51,6 +51,8 @@ def exercise(page, enter, model, screens):
             expect(transcript.get_by_text(prompt, exact=True)).to_be_visible()
         for hidden in (PROJECT_RULE, NOTE, PRIVATE):
             expect(transcript.get_by_text(hidden, exact=False)).to_have_count(0)
+        history, send_button = transcript.bounding_box(), button("发送").bounding_box()
+        assert history and send_button and send_button["y"] >= history["y"] + history["height"] - 1
 
     errors, sends = [], []
 
@@ -68,29 +70,53 @@ def exercise(page, enter, model, screens):
 
     enter(page)
     expect(page.get_by_text("本机托管")).to_be_visible()
+    sidebar = page.get_by_test_id("sidebar")
+    plugins = page.get_by_test_id("mcp-workspace")
     with page.expect_response("**/api/mcp") as settings:
-        page.get_by_test_id("sidebar").get_by_role("button", name="MCP 插件", exact=True).click()
+        sidebar.get_by_role("button", name="MCP 插件", exact=True).click()
     assert settings.value.ok and settings.value.json()["servers"] == []
-    expect(page.get_by_text("本机全局配置", exact=True)).to_be_visible()
+    expect(plugins.get_by_text("还没有安装插件", exact=True)).to_be_visible()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(field("消息")).to_be_hidden()
+    expect(sidebar).to_be_visible()
+    rail, content = sidebar.bounding_box(), plugins.bounding_box()
+    assert rail and content and content["x"] >= rail["x"] + rail["width"] - 1
     capture("mini-mcp")
+    # Sidebar actions remain available. Esc closes the search dialog before leaving this page.
+    sidebar.get_by_role("button", name="搜索会话", exact=True).click()
+    expect(field("搜索内容")).to_be_visible()
     # Chromium can lose input events if an empty editor reflows behind an inert dialog.
     page.set_viewport_size({"width": 390, "height": 844})
-    expect(button("打开侧栏")).to_be_attached()
-    page.set_viewport_size({"width": 1440, "height": 960})
-    expect(page.get_by_test_id("sidebar")).to_be_attached()
+    expect(sidebar).to_have_count(0)
     page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(button("打开侧栏")).to_be_visible()
+    expect(plugins).to_be_visible()
+    page.set_viewport_size({"width": 1440, "height": 960})
+    expect(sidebar).to_be_visible()
+    with page.expect_response("**/api/mcp") as refresh:
+        button("刷新已安装插件").click()
+    assert refresh.value.ok
+    expect(button("刷新已安装插件")).to_be_enabled()
+    page.keyboard.press("Escape")
+    expect(plugins).to_be_hidden()
     field("消息").fill("插件配置后继续输入")
     expect(field("消息")).to_have_value("插件配置后继续输入")
     expect(button("发送")).to_be_enabled()
-    field("消息").fill("")
     page.set_viewport_size({"width": 390, "height": 844})
     expect(button("打开侧栏")).to_be_visible()
-    expect(page.get_by_test_id("sidebar")).to_have_count(0)
+    expect(sidebar).to_have_count(0)
     with page.expect_response("**/api/mcp") as mobile:
         button("MCP 插件").click()
     assert mobile.value.ok
-    expect(page.get_by_text("本机全局配置", exact=True)).to_be_visible()
-    page.keyboard.press("Escape")
+    expect(plugins.get_by_text("还没有安装插件", exact=True)).to_be_visible()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    capture("mini-mcp-mobile")
+    button("返回工作区").click()
+    expect(plugins).to_be_hidden()
+    expect(field("消息")).to_have_value("插件配置后继续输入")
+    field("消息").fill("")
+    ok("Opened MCP beside the sidebar, used search and returned to the same project draft on mobile")
     page.set_viewport_size({"width": 1440, "height": 960})
     button("新建项目").click()
     field("项目名称").fill(PROJECT)
@@ -127,6 +153,17 @@ def exercise(page, enter, model, screens):
     check_bubbles()
     capture("mini-chat")
     ok("Verified the selected model ID, project instructions and explicit source selection at the provider")
+
+    field("消息").fill("保留这条会话草稿")
+    button("MCP 插件").click()
+    expect(plugins.get_by_text("还没有安装插件", exact=True)).to_be_visible()
+    expect(page.get_by_test_id("conversation")).to_be_hidden()
+    button("返回工作区").click()
+    expect(plugins).to_be_hidden()
+    expect(field("消息")).to_have_value("保留这条会话草稿")
+    check_bubbles()
+    field("消息").fill("")
+    ok("Returned from MCP with the same transcript and unsent chat draft")
 
     # Search an unopened session after clearing all in-memory transcript state.
     with page.expect_response("**/api/workspace") as restored:

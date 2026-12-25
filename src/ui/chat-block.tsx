@@ -3,7 +3,7 @@ import { origin } from "../client/http";
 import { copy } from "../client/system";
 import { ask, recover } from "../chat/turn";
 import { current } from "../state/workspace";
-import { drawer, fail, panel } from "../state/shell";
+import { chatCovered, fail } from "../state/shell";
 import { Button } from "./button";
 import { row } from "./controls";
 import { IconButton } from "./icon-button";
@@ -57,13 +57,13 @@ export function ChatBlock(p: Block) {
   // WebView2 is a native child window above the NSH surface. Keep dialogs
   // (particularly tool approval) and the navigation drawer unobstructed.
   if (platform.os === "windows") {
-    effect(() => { if (ask() || panel() || drawer()) preview.set(false); });
+    effect(() => { if (ask() || chatCovered()) preview.set(false); });
   }
   function resize(n: number) {
     if (Number.isFinite(n) && n > 0) height.set(Math.min(400, Math.max(40, Math.ceil(n))));
   }
   function suggest(text: string) {
-    if (p.kind !== "openui" || p.streaming || !preview() || !current() || ask() || panel() || drawer()) return;
+    if (p.kind !== "openui" || p.streaming || !preview() || !current() || ask() || chatCovered()) return;
     if (typeof text !== "string" || !text.trim() || text.length > 4096) return;
     // Reuse the existing overwrite confirmation. No sending, queuing or approval.
     recover({ text: text.trim(), sources: [] });
