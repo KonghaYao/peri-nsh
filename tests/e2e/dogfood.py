@@ -102,6 +102,7 @@ def check(browser, screens, backend, model):
 
     def send(text):
         field("消息").fill(text)
+        expect(field("消息")).to_have_value(text)
         expect(button("发送")).to_be_enabled()
         button("发送").click()
 
@@ -127,6 +128,7 @@ def check(browser, screens, backend, model):
             expect(page.get_by_role("dialog", name="快捷键与帮助")).to_be_visible()
             page.keyboard.press("Escape")
             expect(page.get_by_role("dialog")).to_have_count(0)
+            expect(field("消息")).to_have_value("")
             ok("Slash commands and keyboard dismissal")
             send(WRITE)
             done("核对完成")
@@ -139,10 +141,16 @@ def check(browser, screens, backend, model):
             expect(button("复制调用参数")).to_be_visible()
             shot("02b-details")
             details.click()
-            button("会话工具").click()
-            expect(page.get_by_text("已调用", exact=True).first).to_be_visible()
-            button("关闭").click()
-            ok("Inspected tool arguments and session tools")
+            button("执行记录").click()
+            panel = page.get_by_test_id("execution-panel")
+            expect(panel.get_by_text("2 次调用", exact=True)).to_be_visible()
+            expect(panel.get_by_role("button", name="工具 Write · 完成", exact=True)).to_be_visible()
+            panel.get_by_role("button", name="工具 Read · 完成", exact=True).click()
+            expect(panel.get_by_text("核对版本号和变更记录", exact=False)).to_be_visible()
+            button("关闭执行记录").click()
+            expect(panel).to_have_count(0)
+            expect(page.get_by_role("button", name=re.compile("^工具 "))).to_have_count(2)
+            ok("Inspected tool arguments and actual Read output in the execution panel")
             send(ASK)
             expect(button("提交回答")).to_be_disabled()
             page.reload()
@@ -193,7 +201,7 @@ def check(browser, screens, backend, model):
             expect(button(WRITE)).to_be_visible()
             button(WRITE).click()
             done("发布摘要")
-            assert ("load", 200) in routes
+            assert ("load", 200) in routes[stale:]
             ok("Restart rejected the old credential and restored history after pairing")
             page.set_viewport_size({"width": 390, "height": 844})
             expect(button("打开侧栏")).to_be_visible()
@@ -214,13 +222,28 @@ def check(browser, screens, backend, model):
             field("正文").fill("周三进行小范围试用，周五回访。")
             button("保存来源").click()
             button("发布节奏").click()
+            expect(button("从消息中取消引用")).to_be_visible()
+            page.keyboard.press("Escape")
+            button("移除引用 发布节奏").click()
+            expect(button("移除引用 发布节奏")).to_have_count(0)
             field("消息").fill("@发布")
             button("发布节奏").click()
-            field("消息").fill("请核对这份发布节奏。")
-            page.wait_for_timeout(400)
+            expect(field("消息")).to_have_value("")
+            expect(button("移除引用 发布节奏")).to_be_visible()
+            prompt = "请核对这份发布节奏。"
+
+            def saved_draft(response):
+                if not response.url.endswith("/api/workspace/save"):
+                    return False
+                drafts = response.request.post_data_json["workspace"]["drafts"]
+                return any(item["text"] == prompt and item["sources"] for item in drafts.values())
+
+            with page.expect_response(saved_draft) as saved:
+                field("消息").fill(prompt)
+            assert saved.value.ok
             page.reload()
-            expect(field("消息")).to_have_value("请核对这份发布节奏。")
-            expect(button("发布节奏")).to_be_visible()
+            expect(field("消息")).to_have_value(prompt)
+            expect(button("移除引用 发布节奏")).to_be_visible()
             shot("09-sources")
             button("发送").click()
             done("已核对发布节奏")
