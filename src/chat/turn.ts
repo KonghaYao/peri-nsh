@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { batch, computed, lifecycle, signal } from "nsh";
 import { post, api, ensureSession } from "../client/api";
 import { loadTail, refreshSessions } from "./history";
+import { createLineDecoder } from "./stream-lines";
 import { fitsInput } from "../../shared/input-size.mjs";
 import { chatInput, legacyChatInput } from "../../shared/chat-input.mjs";
 import { uid, type Draft, type Message, type ToolEntry, type ToolTodo, type Usage } from "../domain";
@@ -261,17 +262,20 @@ async function readTurn(turn: Turn, text?: string) {
     controller.signal,
   );
   if (!res.body) throw Error("服务没有返回消息流");
-  const reader = res.body.getReader(), decoder = new TextDecoder();
-  let buffer = "";
+  const reader = res.body.getReader(), lines = createLineDecoder();
   try {
     while (true) {
       const part = await reader.read();
       if (controller.signal.aborted || active !== turn) throw Error("连接已断开");
-      buffer += part.done ? decoder.decode() + "\n" : decoder.decode(part.value, { stream: true });
-      let pos;
-      while ((pos = buffer.indexOf("\n")) !== -1) {
-        const line = buffer.slice(0, pos).trim();
-        buffer = buffer.slice(pos + 1);
+      let ready: string[];
+      if (part.done) {
+        const completed = part.value?.byteLength ? lines.push(part.value) : [];
+        ready = [...completed, ...lines.end()];
+      } else {
+        ready = part.value?.byteLength ? lines.push(part.value) : [];
+      }
+      for (const raw of ready) {
+        const line = raw.trim();
         if (!line) continue;
         const event: Event = JSON.parse(line);
         if (event.type === "error") {
