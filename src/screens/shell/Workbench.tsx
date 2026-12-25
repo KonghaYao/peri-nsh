@@ -1,6 +1,6 @@
 import { cleanup, createAnimatedValue, effect, keymap, reduceMotion, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { observe, activeThread, collapsed, current, ready, storageError } from "../../state/workspace";
-import { compact, drawer, openPage, page, settingsOpen, returnToWorkspace, panel, show, close, toast, clearToast } from "../../state/shell";
+import { closeDrawer, compact, drawer, openPage, page, settingsOpen, returnToWorkspace, panel, show, close, toast, clearToast } from "../../state/shell";
 import { threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { row, fill, maxWidth } from "../../ui/controls";
@@ -37,7 +37,12 @@ function Drawer() {
       });
     }
   });
-  cleanup(() => { void progress.stop(); });
+  cleanup(() => {
+    // Leaving the compact layout must also release the chat keyboard guard.
+    // Closing an unrelated dialog here would cancel its outstanding request.
+    closeDrawer();
+    void progress.stop();
+  });
   return (
     <If when={mounted()}>
       <View accessibilityElementsHidden={!drawer()} style={{ ...fill, pointerEvents: drawer() ? "auto" : "none" }}>

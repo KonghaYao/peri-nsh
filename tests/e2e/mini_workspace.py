@@ -164,7 +164,20 @@ def exercise(page, enter, model, screens):
     assert prepared.value.json()["model"] == "review-model"
     sid = first["sessionId"]
     assert model.referenced and first["text"].count(NOTE) == 1 and PRIVATE not in first["text"]
+    # Cross the breakpoint with a drawer open. Desktop Chat must accept the
+    # next message and returning to compact mode must not reopen the drawer.
+    page.set_viewport_size({"width": 839, "height": 844})
+    button("打开侧栏").click()
+    expect(sidebar).to_be_visible()
+    page.set_viewport_size({"width": 840, "height": 844})
+    expect(button("打开侧栏")).to_be_hidden()
+    expect(field("消息")).to_be_visible()
     second = send(SUMMARY, SUMMARY_REPLY)
+    page.set_viewport_size({"width": 839, "height": 844})
+    expect(button("打开侧栏")).to_be_visible()
+    expect(sidebar).to_have_count(0)
+    page.set_viewport_size({"width": 1440, "height": 960})
+    expect(sidebar).to_be_visible()
     assert second["sessionId"] == sid and second["turnId"] != first["turnId"]
     for payload, prompt in ((first, PROMPT), (second, SUMMARY)):
         assert payload["text"].count(PROJECT_RULE) == payload["text"].count(prompt) == 1

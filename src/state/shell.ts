@@ -72,7 +72,7 @@ const revision = signal(0);
 export const visit = () => revision();
 export function show(s: Sheet) {
   revision.update((n) => n + 1);
-  drawerState.set(false);
+  closeDrawer();
   panelState.set(s);
 }
 export function setTab(next: "chats" | "sources") {
@@ -80,6 +80,9 @@ export function setTab(next: "chats" | "sources") {
 }
 export function setSourceId(id: string) {
   sourceIdState.set(id);
+}
+export function closeDrawer() {
+  drawerState.set(false);
 }
 export function toggleDrawer() {
   drawerState.update((v) => !v);
