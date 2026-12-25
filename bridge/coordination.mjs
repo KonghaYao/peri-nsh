@@ -42,6 +42,8 @@ function finish(row, result) {
   row.state = result.status
   if (row.state !== 'completed') return
   row.returnState = 'unread'
+  delete row.resultChecks
+  if (row.wake && !result.result?.trim()) row.reason = '成员未提供可回报的最终正文，首席未唤醒'
   if (row.wake && result.result?.trim()) {
     row.returnState = 'queued'
     row.returnId = 'turn_input_' + randomUUID()
@@ -53,12 +55,12 @@ function finish(row, result) {
 export function createCoordinator({ store, workspaces, turns, transport, prepare, interval = 650 }) {
   const controller = new AbortController()
   const { signal } = controller
-  const labels = new Map(), jobs = new Map()
+  const labels = new Map(), jobs = new Map(), errors = new Map()
   let running = false, timer, scanning
   const view = (row) => {
     const { from, to, quest, turn, created, state, returnId, returnState, parent, wake, reason } = row
     const summary = row.text ? label(userMessage(turn, row.text).text) : labels.get(turn)
-    return { from, to, quest, turn, created, state, returnId, returnState, parent, wake, reason, summary }
+    return { from, to, quest, turn, created, state, returnId, returnState, parent, wake, reason: errors.get(turn) ?? reason, summary }
   }
 
   async function create({ from, to, quest, turn, text, wake = false }) {
@@ -129,7 +131,10 @@ export function createCoordinator({ store, workspaces, turns, transport, prepare
           // Receipt loss is retried with exactly the same persisted body and key.
           await change((row) => { row[state] = 'queued' })
         } else if (before !== 'unknown') {
-          await change((row) => { row[state] = 'unknown' })
+          await change((row) => {
+            row[state] = 'unknown'
+            row.reason = '未查到已受理的回合，正在核实，不会自动重发'
+          })
         }
         return
       }
@@ -141,7 +146,18 @@ export function createCoordinator({ store, workspaces, turns, transport, prepare
         result.status === 'waiting' ? 'waiting' : 'active'
       if (!returning && result.input) labels.set(id, label(result.input))
       if (before === next) return
+      // The terminal record may be visible just before its final items.
+      if (!returning && next === 'completed' && task.wake && !result.result?.trim() &&
+          (task.resultChecks ?? 0) < 3) {
+        await change((row) => {
+          row.resultChecks = (row.resultChecks ?? 0) + 1
+          row.state = 'active'
+          delete row.text
+        })
+        return
+      }
       await change((row) => {
+        if (before === 'unknown') delete row.reason
         delete row[body]
         if (!returning && terminal.has(next)) finish(row, result)
         else row[state] = next
@@ -212,28 +228,42 @@ export function createCoordinator({ store, workspaces, turns, transport, prepare
 
   // Give each destination one owner per scan. In-flight deliveries have
   // priority over new arrivals. Only waiting entries compete by FIFO.
-  async function scan() {
+  let nextCheck = 0
+  async function scan(manual = false) {
     const tasks = await store.read(), heads = new Map()
+    const check = manual || Date.now() >= nextCheck
+    let uncertain = false
     for (const task of tasks) {
       for (const returning of [false, true]) {
-        const { sessionId, state } = delivery(task, returning)
+        const { sessionId, state, id } = delivery(task, returning)
         if (!pending.has(task[state])) continue
+        if (task[state] === 'unknown') {
+          // Receipt checks are read-only. They cannot monopolize the member
+          // or authorize a duplicate POST. Mini still guards its own session.
+          uncertain = true
+          if (check) heads.set('verify/' + id, { task, returning })
+          continue
+        }
         const at = returning ? task.returnCreated : task.created
         const rank = task[state] === 'queued' ? at : -1
         if (!heads.has(sessionId) || heads.get(sessionId).rank > rank) heads.set(sessionId, { task, returning, rank })
       }
     }
+    if (check && uncertain) nextCheck = Date.now() + 10_000
     for (const [session, { task, returning }] of heads) {
       if (signal.aborted || jobs.has(session)) continue
-      const job = advance(task, returning).finally(() => jobs.delete(session))
+      const phase = returning ? task.returnState : task.state
+      const run = () => advance(task, returning)
+      const job = (phase === 'queued' || phase === 'submitting' ? store.withOwner(session, run) : run())
+        .finally(() => jobs.delete(session))
       jobs.set(session, job)
-      // A failed read must never be interpreted as permission to resubmit.
-      job.catch(() => {})
+      job.then(() => errors.delete(task.turn),
+        () => errors.set(task.turn, '任务状态核对失败，正在重试'))
     }
-    return heads.size
+    return heads.size || uncertain
   }
   async function tick() {
-    await scan()
+    await scan(true)
     await Promise.all(jobs.values())
   }
   function schedule(delay) {

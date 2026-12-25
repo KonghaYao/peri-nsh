@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { HttpError } from './errors.mjs'
@@ -73,6 +74,19 @@ async function readRecord(file) {
 
 export function createTaskStore(file) {
   return {
+    // Unlike the short JSON writer lock, this owner spans preparation, POST
+    // and acknowledgement. A second bridge must not recover a live sender.
+    async withOwner(sessionId, task) {
+      const key = createHash('sha256').update(sessionId).digest('hex')
+      const busy = Symbol('busy')
+      try {
+        return await withDirectoryLock(file, file + '.' + key + '.owner', 30, task, {
+          label: 'task owner', onError: (error) => error.code === 'LOCK_BUSY' ? busy : unavailable(),
+        })
+      } catch (error) {
+        if (error !== busy) throw error
+      }
+    },
     // Writers publish complete versions via rename, so readers never need to
     // acquire a write lock or observe an in-progress mutation.
     async read() {
