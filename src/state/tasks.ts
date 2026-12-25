@@ -1,6 +1,7 @@
 import { computed } from "nsh";
 import type { Message, TaskLink } from "../domain";
 import { current, data, change, allProjects } from "./workspace";
+import { delivery, dispatches } from "./dispatch";
 import { threads } from "./sessions";
 
 // Retain a short label while this link is live, even after switching the
@@ -12,7 +13,12 @@ export function rememberTask(task: TaskLink, text: string) {
 export const taskPreview = (task: TaskLink) => previews.get(task);
 
 const empty: TaskLink[] = [];
-export const taskLinks = computed(() => data().tasks ?? empty);
+const localLinks = computed(() => data().tasks ?? empty);
+export const taskLinks = computed<TaskLink[]>(() => {
+  const remote = dispatches();
+  if (!remote.length) return localLinks();
+  return [...localLinks().filter((t) => !delivery(t.turn)), ...remote];
+});
 export const chain = computed(() => taskLinks().filter((t) => t.from === current() || t.to === current()).reverse());
 export const participant = (id: string) => threads().find((t) => t.id === id);
 export const person = (id: string) => participant(id)?.title || "已移除的成员";
@@ -62,10 +68,11 @@ export function proposedWork(answer: string, name: string) {
 }
 
 export function markTask(to: string, turn: string, status: TaskLink["status"]) {
-  const previous = taskLinks().find((t) => t.turn === turn && t.to === to);
+  if (delivery(turn)) return;
+  const previous = localLinks().find((t) => t.turn === turn && t.to === to);
   if (!previous || previous.status === status) return;
   const next = { ...previous, status };
   const preview = taskPreview(previous);
   if (preview) rememberTask(next, preview);
-  change({ tasks: taskLinks().map((t) => t === previous ? next : t) });
+  change({ tasks: localLinks().map((t) => t === previous ? next : t) });
 }

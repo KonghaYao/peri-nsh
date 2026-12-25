@@ -7,7 +7,8 @@ import { questId } from "../../chat/quest";
 import type { Message, TaskLink } from "../../domain";
 import { draft, edit } from "../../state/drafts";
 import { canAssign, thread } from "../../state/sessions";
-import { close, show } from "../../state/shell";
+import { delivery, dispatchError, updateDispatch } from "../../state/dispatch";
+import { close, fail, show } from "../../state/shell";
 import { assignQuest, selectedTask } from "../../state/team";
 import { chain, markTask, participant, person, taskLinks, proposedWork, recipients } from "../../state/tasks";
 import { current, data, epoch, flush, histories } from "../../state/workspace";
@@ -18,6 +19,22 @@ import { DisclosureArrow } from "../../ui/motion";
 
 function taskName(task: TaskLink) {
   return (task.from === current() ? "派给 " + person(task.to) : "来自 " + person(task.from));
+}
+function resultNotice(task: TaskLink) {
+  const row = delivery(task.turn);
+  if (row?.from !== current()) return "";
+  switch (row.returnState) {
+    case "unread": return "新结果";
+    case "submitting":
+    case "queued": return "待唤醒";
+    case "active": return "汇总中";
+    case "waiting": return "汇总待处理";
+    case "completed": return "已汇总";
+    case "failed": return "回报失败";
+    case "cancelled": return "汇总已停止";
+    case "unknown": return "回报待核实";
+    default: return "";
+  }
 }
 function showTask(task: TaskLink) {
   selectedTask.set(task);
@@ -58,6 +75,7 @@ export function TaskChain() {
   const open = signal(false);
   effect(() => { current(); epoch(); open.set(false); });
   const latest = computed(() => thread()?.messages.findLast((m) => m.role === "user" && !!m.turnId));
+  const unread = computed(() => chain().filter((t) => resultNotice(t) === "新结果").length);
   const count = computed(() => chain().filter((t) => t.status === "completed").length);
   return (
     <If when={current() && (canAssign() || chain().length)}>
@@ -73,11 +91,15 @@ export function TaskChain() {
               {chain().length ? count() + " / " + chain().length + " 已完成" : "0"}
             </Text>
           </View>
+          <If when={unread()}>
+            <Text style={{ fontSize: 12, color: token("link") }}>{unread() + " 项新结果"}</Text>
+          </If>
           <If when={canAssign() && latest()}>
             <Button label="分派任务" icon="plus" iconSize={15} textSize={13} tone="secondary"
               onPress={() => assignQuest(latest()!)} />
           </If>
         </View>
+        <If when={dispatchError()}><Explain>{dispatchError()}</Explain></If>
         <If when={open()}>
           <Scroll style={{ maxHeight: Math.min(200, windowSize().height * 0.22) }} contentStyle={{ paddingBottom: 5 }}>
             <If when={!chain().length}><Explain>发送需求后，从 Quest 选择成员并确认分派。</Explain></If>
@@ -91,6 +113,9 @@ export function TaskChain() {
                       {questId(t().quest) + "   ·   " + taskSummary(t())}
                     </Text>
                   </View>
+                  <If when={resultNotice(t())}>
+                    <Text style={{ fontSize: 12, color: token("link") }}>{resultNotice(t())}</Text>
+                  </If>
                   <Text style={{ fontSize: 13, color: t().status === "failed" ? token("destructive") : token("secondary-foreground") }}>
                     {taskStatus(t())}
                   </Text>
@@ -115,15 +140,24 @@ export function TaskDetail() {
   const error = signal("");
   const pending = signal(false);
   const running = () => activeTurn(task.to) === task.turn;
+  const receipt = () => delivery(task.turn);
+  const queued = () => receipt()?.state === "queued" || receipt()?.state === "submitting";
+  const cancel = async () => {
+    try {
+      await updateDispatch("cancel", { turn: task.turn });
+      if (selectedTask() === task) close();
+    } catch (e) { fail(e); }
+  };
   const lines = () => running() ? histories()[task.to]?.messages : messages();
-  const prompt = () => lines()?.find((m) => m.turnId === task.turn && m.role === "user")?.text;
+  const prompt = () => queued() ? receipt()?.summary : lines()?.find((m) => m.turnId === task.turn && m.role === "user")?.text;
   const reply = () => lines()?.find((m) => m.turnId === task.turn && m.role === "assistant")?.text;
   const controller = new AbortController();
   cleanup(() => controller.abort());
   async function load() {
     const generation = epoch();
     const record = row();
-    if (pending() || running() || !record || !participant(task.to)) return;
+    if (pending() || running() || queued() || !record || !participant(task.to)) return;
+    if (receipt() && (record.status === "failed" || record.status === "cancelled") && receipt()?.reason) return;
     pending.set(true);
     error.set("");
     try {
@@ -132,6 +166,8 @@ export function TaskDetail() {
       if (result.turnId !== task.turn || !["active", "completed", "cancelled", "failed"].includes(result.taskStatus) ||
         result.messages.some((m) => m.turnId !== task.turn)) throw Error("任务记录不匹配");
       messages.set(result.messages);
+      if (current() === task.from && receipt()?.returnState === "unread")
+        void updateDispatch("read", { turn: task.turn }).catch(fail);
       markTask(task.to, task.turn, result.taskStatus);
       void flush();
     } catch (e) {
@@ -140,7 +176,7 @@ export function TaskDetail() {
       pending.set(false);
     }
   }
-  const live = computed(running);
+  const live = computed(() => running() || queued() || receipt()?.state === "active" || receipt()?.state === "waiting");
   effect(() => {
     if (!live()) untracked(() => void load());
   });
@@ -154,10 +190,16 @@ export function TaskDetail() {
     <View>
       <Explain>{person(task.from) + " → " + person(task.to) + "　·　" + taskStatus(row() ?? task)}</Explain>
       <Explain>{"Quest · " + questId(task.quest) + "　/　Task · " + task.turn.slice(-8)}</Explain>
+      <If when={receipt()?.parent}><Explain>{"上级任务 · " + receipt()?.parent?.slice(-8)}</Explain></If>
+      <If when={receipt()?.reason}><Explain>{receipt()?.reason}</Explain></If>
+      <If when={resultNotice(task)}><Explain>{resultNotice(task)}</Explain></If>
       <If when={pending()}><Explain>正在读取任务…</Explain></If>
+      <If when={receipt()?.state === "queued" && task.from === current()}>
+        <ListItem label="撤销排队任务" icon="undo-2" onPress={() => void cancel()} />
+      </If>
       <If when={error()}><Explain>{error()}</Explain></If>
       <If when={prompt()}>
-        <Section title="任务内容" />
+        <Section title={queued() ? "任务摘要" : "任务内容"} />
         <Text style={{ marginHorizontal: 12, fontSize: 15, lineHeight: 24, color: token("foreground"), userSelect: "text" }}>{prompt()}</Text>
       </If>
       <If when={reply()}>

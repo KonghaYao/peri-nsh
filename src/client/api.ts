@@ -1,3 +1,4 @@
+import { connectDispatch } from "../state/dispatch";
 import { hasActivity } from "../state/live";
 import { batch, UrlScheme, signal } from "nsh";
 import {
@@ -168,6 +169,7 @@ async function attach(newPort: string, secret: string, page: number) {
     backend: string;
     desktop: boolean;
     miniMode: "managed" | "external";
+    coordination?: boolean;
   };
   if (
     info.version !== "1" || !info.cwd || !info.instanceId ||
@@ -192,6 +194,7 @@ async function attach(newPort: string, secret: string, page: number) {
     discover(history.sessions);
     setRemote(history.sessions);
     setCursor(history.nextCursor || "");
+    connectDispatch(info.coordination === true);
   });
   return true;
 }

@@ -25,6 +25,7 @@ import { attached, attachedSources, queued, draft, draftKey, edit } from "../sta
 import {
   live, running, startTurn, finishTurn, preparations, endPreparation, type Action, type Turn,
 } from "../state/live";
+import { coordinated, updateDispatch, refreshDispatches } from "../state/dispatch";
 import { instructionsFor, markTask, recipients, rememberTask, taskLinks } from "../state/tasks";
 import { mergeHistory, updateHistory, thread, isChief } from "../state/sessions";
 
@@ -367,8 +368,8 @@ async function resume(id: string, turnId: string) {
 
 // A hand-off is a new input in the recipient's existing Mini session. It
 // never passes through either editor or moves the reader to another thread.
-export async function delegate(from: string, quest: string, to: string, work: string) {
-  if (busy() || running(to)) return tell("请先结束当前操作");
+export async function delegate(from: string, quest: string, to: string, work: string, wake = false, id: string = uid()) {
+  if (busy() || (!coordinated() && running(to))) return tell("请先结束当前操作");
   const eligible = () => recipients(from).find((t) => t.id === to);
   const target = eligible();
   const group = data().projects.find((p) => p.id === target?.project);
@@ -376,10 +377,26 @@ export async function delegate(from: string, quest: string, to: string, work: st
   if (!work.trim()) return tell("请填写任务内容");
   const generation = epoch(), page = visit();
   const valid = () => generation === epoch() && page === visit() && from === current() &&
-    !running(to) && group === data().projects.find((p) => p.id === eligible()?.project);
-  const id = uid(), turn = "turn_input_" + id;
+    (coordinated() || !running(to)) && group === data().projects.find((p) => p.id === eligible()?.project);
+  const turn = "turn_input_" + id;
   const text = chatInput(id, work, [], instructionsFor(to, group.instructions, from));
   if (!fitsInput(text)) return tell("任务和项目说明超过 1 MiB，请精简任务");
+  if (coordinated()) {
+    setBusy(true);
+    try {
+      if (!(await flush())) return tell(storageError() || "工作区尚未保存");
+      if (!valid()) return;
+      await updateDispatch("create", { from, to, quest, turn, text, wake });
+      if (valid()) close();
+    } catch (error) {
+      if (valid()) fail(error);
+      void refreshDispatches();
+    } finally {
+      setBusy(false);
+    }
+    return;
+  }
+  // Compatibility with the original v1 bridge, which has no task service.
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   setBusy(true);

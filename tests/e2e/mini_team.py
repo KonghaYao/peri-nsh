@@ -53,7 +53,7 @@ def exercise(page, enter, model, screens):
     errors, sends, prepared = [], [], []
     page.on("response", lambda r: prepared.append(r) if r.url.endswith("/api/prepare") else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.on("request", lambda r: sends.append(r.post_data_json) if r.url.endswith("/api/send") else None)
+    page.on("request", lambda r: sends.append(r.post_data_json) if r.url.endswith(("/api/send", "/api/tasks/create")) else None)
     page.on("response", lambda r: errors.append((r.status, r.url.split("/")[-1])) if r.status >= 400 else None)
     sidebar = page.get_by_test_id("sidebar")
     dialog = page.get_by_role("dialog")
@@ -96,7 +96,7 @@ def exercise(page, enter, model, screens):
         expect(field("任务内容")).to_have_value(expected)
         if name == LEAD:
             shot("assign-task")
-        with page.expect_request("**/api/send") as request:
+        with page.expect_request("**/api/tasks/create") as request:
             button("确认分派", dialog).click()
         if name == ENGINEER:
             try:
@@ -165,10 +165,10 @@ def exercise(page, enter, model, screens):
         assert LEAD in received[0] and "只在试用环境" not in received[0]
         shot("proposals")
         first = assign(LEAD, PLAN, "1 / 1 已完成")
-        assert first["sessionId"] == lead and "只在试用环境" in first["text"]
+        assert first["to"] == lead and "只在试用环境" in first["text"]
         assert "由首席执行官分派" in first["text"]
         second = assign(QA, RELEASE, "2 / 2 已完成")
-        assert second["sessionId"] == qa
+        assert second["to"] == qa
         button("任务链", chain).click()
         shot("chief-quest")
         button("查看任务 · 派给 " + LEAD, chain).click()
@@ -176,7 +176,7 @@ def exercise(page, enter, model, screens):
         button("打开 " + LEAD + " 的会话", dialog).click()
         expect(page.get_by_text("Task 来自 首席执行官", exact=False)).to_be_visible()
         third = assign(ENGINEER, CHECK, "2 / 2 已完成")
-        assert third["sessionId"] == engineer and "由项目负责人分派" in third["text"]
+        assert third["to"] == engineer and "由项目负责人分派" in third["text"]
         assert "个人草稿" not in third["text"]
         assert "负责 Web 应用与接口实现" in third["text"]
         ok("Task chain and sidebar displayed the identical running task, then restored the preview")

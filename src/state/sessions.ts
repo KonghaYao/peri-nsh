@@ -1,4 +1,5 @@
 import { running } from "./live";
+import { assigned, dispatches } from "./dispatch";
 import { batch, computed } from "nsh";
 import type { SessionInfo, Thread, ThreadState, Message } from "../domain";
 import {
@@ -18,7 +19,7 @@ import { tell } from "./shell";
 
 // A keystroke replaces the workspace snapshot but not its session links.
 const sessionLinks = computed(() => data().sessions);
-const assignments = computed(() => data().tasks);
+const assignments = computed(() => [...(data().tasks ?? []), ...dispatches()]);
 
 export const chiefId = computed(() => Object.keys(sessionLinks()).find((id) => sessionLinks()[id].chief) ?? "");
 export const isChief = () => !!current() && current() === chiefId();
@@ -95,7 +96,7 @@ export function nameConflict(project: string, id: string, name = data().sessions
 export function moveSidebarThread(id: string, projectId: string, before?: string) {
   if (id === chiefId() || before === id || !allProjects().some((p) => p.id === projectId)) return;
   if (!recents().some((t) => t.id === id)) return;
-  if (running(id) || busy()) return tell("请先结束当前操作");
+  if (assigned(id) || busy()) return tell("请先结束当前操作");
   if (data().sessions[id].project !== projectId && data().queued?.["t:" + id])
     return tell("请先取回待发消息，再移动会话");
   if (nameConflict(projectId, id)) return tell("目标项目已有同名成员，请先修改名称");

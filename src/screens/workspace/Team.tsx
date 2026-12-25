@@ -1,4 +1,5 @@
-import { running } from "../../state/live";
+import { assigned, coordinated, engaged } from "../../state/dispatch";
+import { uid } from "../../domain";
 import { cleanup, computed, signal, Text, token, View } from "nsh";
 import { delegate } from "../../chat/turn";
 import { questId } from "../../chat/quest";
@@ -26,7 +27,7 @@ export function MemberForm() {
       <ListItem label="设为项目首席" detail="可以向同一项目的其他会话分派任务" icon="git-branch"
         selected={lead()} onPress={() => lead.update((v) => !v)} />
       <If when={!!name() && problem()}><Explain>{problem()}</Explain></If>
-      <Button variant="primary" label={id ? "保存成员" : "创建成员"} disabled={!!problem() || busy() || running(id)}
+      <Button variant="primary" label={id ? "保存成员" : "创建成员"} disabled={!!problem() || busy() || assigned(id)}
         onPress={save} style={{ marginHorizontal: 8, marginTop: 12 }} />
     </View>
   );
@@ -55,7 +56,15 @@ export function AssignmentForm() {
   const target = computed(() => options().find((t) => t.id === selected()));
   const results = computed(() => options().filter((t) => (t.project + " " + t.name).toLowerCase().includes(filter().trim().toLowerCase())));
   const text = () => edits()[selected()] ?? (target()?.proposal || input.text);
-  const submit = () => void delegate(from, input.turnId!, selected(), text());
+  const wake = signal(false);
+  const occupied = () => engaged(selected());
+  // Reuse the confirmation key if the HTTP acknowledgement was lost.
+  let attempt: { key: string; id: string } | undefined;
+  const submit = () => {
+    const key = JSON.stringify([selected(), text(), wake()]);
+    if (attempt?.key !== key) attempt = { key, id: uid() };
+    void delegate(from, input.turnId!, selected(), text(), wake(), attempt.id);
+  };
   return (
     <View>
       <View style={{ marginHorizontal: 10, marginBottom: 7, gap: 4 }}>
@@ -77,7 +86,13 @@ export function AssignmentForm() {
           <Field label="任务内容" multiline value={text()} onChange={(v) => !busy() && edits.update((old) => ({ ...old, [selected()]: v }))}
             description="只发送上面的文字。成员使用自己的项目说明和会话历史。" />
           <If when={target()?.existing}><Explain>这个 Quest 已派给该成员，再次确认会新建一项任务。</Explain></If>
-          <Button label="确认分派" variant="primary" onPress={submit} disabled={!text().trim() || running(selected()) || busy()}
+          <If when={coordinated()}>
+            <ListItem label="完成后唤醒首席" icon="message-square" selected={wake()} disabled={busy()}
+              detail={wake() ? "已开启 · 将最终答复发回首席，自动启动一次汇总" : "关闭 · 仅在任务链提示结果，不额外调用模型"}
+              onPress={() => wake.update((v) => !v)} />
+            <If when={occupied()}><Explain>这位成员正在工作，确认后将按顺序执行。</Explain></If>
+          </If>
+          <Button label="确认分派" variant="primary" onPress={submit} disabled={!text().trim() || (!coordinated() && occupied()) || busy()}
             style={{ marginHorizontal: 8, marginTop: 10 }} />
         </View>
       }>
@@ -99,7 +114,7 @@ export function AssignmentForm() {
           <If when={!visibleProjects().length}><ListItem label="新建项目" icon="folder-plus" onPress={newProject} /></If>
         </If>
       </If>
-      <If when={busy() || running(selected())}><Explain>{busy() ? "正在准备会话…" : "这位成员正在执行任务，请选择其他成员。"}</Explain></If>
+      <If when={busy() || (!coordinated() && occupied())}><Explain>{busy() ? "正在准备会话…" : "这位成员正在执行任务，请选择其他成员。"}</Explain></If>
     </View>
   );
 }

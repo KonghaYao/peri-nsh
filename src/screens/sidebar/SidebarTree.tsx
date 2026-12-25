@@ -1,4 +1,4 @@
-import { running, activeSessions } from "../../state/live";
+import { assigned, engaged, engagedSessions, queueSize } from "../../state/dispatch";
 import { transition } from "../../ui/motion";
 import { Scroll, Text, View, computed, effect, signal, untracked, type ViewRef, token } from "nsh";
 import { openThread } from "../../chat/navigation";
@@ -24,13 +24,18 @@ const threadInset = () => foldWidth() - 10;
 export function SidebarStatus(p: { draftKey: string; session?: string }) {
   const pending = computed(() => draftStatus(p.draftKey));
   const badge = computed(() => {
-    if (!p.session || !running(p.session)) return "";
+    if (!p.session || !engaged(p.session)) return "";
     return runningLabel(p.session);
   });
   return (
     <>
       <If when={pending()}>
         <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>{pending()}</Text>
+      </If>
+      <If when={p.session && queueSize(p.session)}>
+        <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>
+          {"排队 " + queueSize(p.session ?? "")}
+        </Text>
       </If>
       <If when={badge()}>
         <Text accessibilityLabel={badge()} style={{
@@ -54,7 +59,7 @@ function Member(p: { item: SidebarRow }) {
     if (member() && p.item.preview) return p.item.preview.slice(0, 150).replace(/\s+/g, " ").trim();
     return p.item.updated ? dateLabel(p.item.updated) : "";
   });
-  const active = () => running(p.item.id);
+  const active = () => engaged(p.item.id);
   return (
     <View style={{ flex: 1, gap: 3 }}>
       <View style={{ ...row, gap: 6 }}>
@@ -94,7 +99,7 @@ function Row(p: {
   const canTransfer = () => !project() && visibleProjects().length > 1 && !data().queued?.["t:" + p.item.id];
   const movable = computed(() => {
     if (project()) return sortable();
-    if (busy() || running(p.item.id)) return false;
+    if (busy() || assigned(p.item.id)) return false;
     return sortable() || canTransfer();
   });
   const draggable = () => movable() && !compact();
@@ -223,7 +228,7 @@ export function SidebarTree() {
   // A manual fold survives later status changes and edits.
   let revealed = new Set<string>();
   effect(() => {
-    const ids = activeSessions().filter((id) => activeTask(id));
+    const ids = engagedSessions().filter((id) => activeTask(id));
     for (const id of ids) if (!revealed.has(id)) untracked(() => {
       const project = data().sessions[id]?.project;
       if (project) reveal(project, id);

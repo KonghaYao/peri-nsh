@@ -1,4 +1,4 @@
-import { running } from "./live";
+import { assigned } from "./dispatch";
 import { batch, signal } from "nsh";
 import { type Message, type Member, type TaskLink, uid } from "../domain";
 import { MEMBER_NAME_MAX, MEMBER_ROLE_MAX } from "../../shared/workspace.mjs";
@@ -66,7 +66,7 @@ export async function saveMember(value: Member) {
   if (!id) return preparePerson(project, member);
   const link = data().sessions[id];
   if (!link || id !== current() || link.project !== project || link.chief) return tell("会话已变更");
-  if (busy() || running(id)) return tell("请先结束当前操作");
+  if (busy() || assigned(id)) return tell("请先结束当前操作");
   change({ sessions: { ...data().sessions, [id]: { ...link, member } } });
   navigate(project, id);
   await flush();

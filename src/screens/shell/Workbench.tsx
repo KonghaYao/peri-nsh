@@ -1,4 +1,5 @@
-import { activeSessions, running } from "../../state/live";
+import { running } from "../../state/live";
+import { engagedSessions, jobFor, dispatches } from "../../state/dispatch";
 import { computed, cleanup, createAnimatedValue, effect, keymap, reduceMotion, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { observe, busy, epoch, collapsed, current, ready, storageError } from "../../state/workspace";
 import { closeDrawer, compact, drawer, openPage, page, settingsOpen, returnToWorkspace, panel, show, close, toast, clearToast } from "../../state/shell";
@@ -61,8 +62,24 @@ export function Workbench() {
   // Prefer a session needing a decision. Background controls bind to the
   // displayed owner, independently of the composer in the foreground.
   const background = computed(() => {
-    const others = activeSessions().filter((id) => page() !== "chat" || id !== current());
-    return others.find((id) => waitingFor(id)) ?? others[0] ?? "";
+    const others = engagedSessions().filter((id) => page() !== "chat" || id !== current());
+    return others.find((id) => waitingFor(id) || jobFor(id)?.waiting) ?? others[0] ?? "";
+  });
+  // Re-read only the selected conversation when a background delivery
+  // starts or finishes. Recover the exact turn so controls stay session-bound.
+  const progress = computed(() => {
+    const id = current();
+    return id + ":" + dispatches().filter((t) => t.to === id || (t.from === id && t.returnId))
+      .map((t) => t.to === id ? t.turn + t.state : t.returnId! + t.returnState).join(",");
+  });
+  let last = "";
+  effect(() => {
+    const selected = current(), next = progress();
+    const changed = last.startsWith(selected + ":") && next !== last;
+    last = next;
+    if (selected && changed) untracked(() => {
+      if (!running(selected)) void loadHistory(selected, true);
+    });
   });
   const notice = entrance("popup", () => !ask() && !panel() ? storageError() || toast() : "");
   let main: ViewRef | undefined;
@@ -129,7 +146,9 @@ export function Workbench() {
                   onPress={() => openThread(background())}
                   style={{ flex: 1 }}
                 />
-                <IconButton accessibilityLabel={"停止后台生成 · " + (threads().find((t) => t.id === background())?.title || "Peri")} icon="square" iconSize={15} onPress={() => stop(background())} />
+                <If when={running(background())}>
+                  <IconButton accessibilityLabel={"停止后台生成 · " + (threads().find((t) => t.id === background())?.title || "Peri")} icon="square" iconSize={15} onPress={() => stop(background())} />
+                </If>
               </View>
             </If>
             <ChatWorkspace />
