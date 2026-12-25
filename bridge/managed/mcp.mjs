@@ -304,6 +304,16 @@ function installPlan(value, { validate = false } = {}) {
   return result
 }
 
+export function projectSettings(data) {
+  const row = object(data)
+  return {
+    name: field(row, 'name', LOCAL_NAME_MAX),
+    disabled: boolean(row.disabled),
+    direct: boolean(row.direct),
+    configTag: field(row, 'configTag', TAG_MAX),
+  }
+}
+
 export function projectInstalled(data) {
   const row = object(data)
   if (typeof row.writable !== 'boolean') fail()
@@ -311,6 +321,7 @@ export function projectInstalled(data) {
   return {
     writable: row.writable,
     servers: row.servers.map(installedServer),
+    ...(Array.isArray(row.sources) ? { sources: row.sources.slice(0, SOURCE_LIMIT).map(sourceEntry) } : {}),
   }
 }
 

@@ -5,7 +5,7 @@ import { HttpError } from '../errors.mjs'
 import { createHistory } from './history.mjs'
 import {
   McpSchemaError, mcpError, projectCheck, projectDoctor, projectInstalled, projectMarketDetail,
-  projectMarketList, projectReceipt,
+  projectMarketList, projectReceipt, projectSettings,
 } from './mcp.mjs'
 import { assistant, isActive, turnCursor, usageOf } from './projection.mjs'
 
@@ -180,6 +180,8 @@ export function createTransport(config) {
         project('config', await service.check(body, signal), projectCheck),
       doctor: async (body, signal) =>
         project('config', await service.doctor(body, signal), projectDoctor),
+      settings: async (body, signal) => project('config', await service.settings(body, signal), projectSettings),
+      configure: async (body) => project('config', await service.configure(body), projectSettings),
       install: async (body) =>
         project('config', await service.install(body), (data) => projectReceipt(data, 'install')),
       uninstall: async (body) =>

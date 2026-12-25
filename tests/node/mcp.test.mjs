@@ -747,3 +747,65 @@ test('MCP routes stay available while a chat turn is busy and MCP reads do not o
   const text = await sendResponse.text()
   assert.ok(text.includes('"type":"done"'))
 })
+
+for (const [name, version] of [['@demo/npm-docs', '1.4.0'], ['demo/remote-docs', '2.0.0']]) {
+  test('MCP settings only change enablement and loading policy for ' + name, async t => {
+    const ctx = await setupBridge(t)
+    const localName = 'docs'
+    const detail = await ctx.post('mcp/market/detail', { name, version })
+    const planTag = detail.body.install.planTag
+    const install = await ctx.post('mcp/install', { name, version, localName, planTag })
+    assert.equal(install.status, 200)
+    const doc = await ctx.readSettings()
+    const saved = doc.config.mcpServers[localName]
+    const custom = name.startsWith('@')
+      ? { env: { KEY: 'private-test-value' }, deferLoading: true }
+      : { headers: { Authorization: 'private-test-value' } }
+    Object.assign(saved, custom)
+    await ctx.writeSettings(doc)
+    const { entryTag } = (await ctx.post('mcp')).body.servers[0]
+    const read = await ctx.post('mcp/settings', { localName })
+    assert.equal(read.status, 200)
+    const { configTag } = read.body
+    assert.ok(configTag && configTag !== entryTag)
+    assert.deepEqual(read.body, { name: localName, disabled: false, direct: false, configTag })
+    const update = { localName, configTag, disabled: true, direct: true }
+    for (const patch of [{ env: {} }, { url: 'https://invalid.test' }, { disabled: 0 }, { direct: 'yes' }, { sessionId: 's' }]) {
+      assert.equal((await ctx.post('mcp/configure', { ...update, ...patch })).status, 400)
+    }
+    assert.equal((await ctx.post('mcp/configure', { ...update, configTag: entryTag })).status, 409)
+    assert.equal((await ctx.post('mcp/uninstall', { localName, entryTag: configTag })).status, 409)
+    const response = await ctx.post('mcp/configure', update)
+    assert.equal(response.status, 200)
+    assert.notEqual(response.body.configTag, configTag)
+    assert.deepEqual(response.body, { name: localName, disabled: true, direct: true, configTag: response.body.configTag })
+    const next = await ctx.readSettings()
+    const spelling = 'deferLoading' in custom ? 'deferLoading' : 'defer_loading'
+    assert.deepEqual(next.config.mcpServers[localName], { ...saved, disabled: true, [spelling]: false })
+    assert.equal((await ctx.post('mcp/configure', update)).body.code, 'mcp_config_conflict')
+    assert.equal((await ctx.post('mcp/uninstall', { localName, entryTag })).body.code, 'mcp_config_conflict')
+    const enabled = await ctx.post('mcp/configure', { ...update, disabled: false, configTag: response.body.configTag })
+    assert.equal(enabled.body.disabled, false)
+    assert.equal(enabled.body.direct, true)
+    assert.deepEqual(ctx.miniCalls, [])
+  })
+}
+
+test('MCP policy cannot re-enable manual or modified commands', async t => {
+  const ctx = await setupBridge(t)
+  const localName = 'docs'
+  const detail = await ctx.post('mcp/market/detail', { name: '@demo/npm-docs', version: '1.4.0' })
+  await ctx.post('mcp/install', { name: '@demo/npm-docs', version: '1.4.0', localName, planTag: detail.body.install.planTag })
+  const doc = await ctx.readSettings()
+  doc.config.mcpServers.both = { ...doc.config.mcpServers.docs, url: 'https://example.com' }
+  doc.config.mcpServers.policy = { ...doc.config.mcpServers.docs, disabled: 'false' }
+  doc.config.mcpServers.docs.command = 'different-command'
+  doc.config.mcpServers.manual = { url: 'https://example.com' }
+  await ctx.writeSettings(doc)
+  for (const key of [localName, 'both', 'policy']) {
+    assert.equal((await ctx.post('mcp/settings', { localName: key })).body.code, 'mcp_custom_policy')
+  }
+  assert.equal((await ctx.post('mcp/settings', { localName: 'manual' })).body.code, 'mcp_not_registry_managed')
+  assert.equal((await ctx.post('mcp/settings', { localName: 'missing' })).body.code, 'mcp_server_not_found')
+  assert.deepEqual(await ctx.readSettings(), doc)
+})

@@ -168,7 +168,7 @@ function convertNpm(server, candidate, source, warnings, status) {
     return notAllowed(warnings, '不验证 fileSha256 的候选不可安装')
   }
   if (hasRequiredInputs(candidate)) {
-    return notAllowed(warnings, '候选需要环境变量、秘密或请求头输入，首版无凭据策略不支持安装')
+    return notAllowed(warnings, '插件需要密钥、环境变量或请求头。当前面板不支持填写这些信息，请在 Peri 中手动配置。')
   }
   if (hasOwn(candidate, 'runtimeHint') && candidate.runtimeHint !== undefined &&
       candidate.runtimeHint !== null && candidate.runtimeHint !== '' && candidate.runtimeHint !== 'npx') {
@@ -215,7 +215,7 @@ function convertNpm(server, candidate, source, warnings, status) {
       },
     },
   }
-  const npmWarnings = [...warnings, 'npm/stdio 候选将在 Peri 宿主装配时以本机用户权限运行']
+  const npmWarnings = [...warnings, '本地插件拥有当前用户的权限。请核实包的发布者与版本。']
   const plan = {
     kind: 'npm',
     registryType: 'npm',
@@ -247,7 +247,7 @@ function convertHttp(server, remote, source, warnings, status) {
   const url = safeMcpUrl(remote.url)
   if (!url) return notAllowed(warnings, '远程地址必须是公网 HTTPS 或真实回环 HTTP，且不能包含凭据、查询或片段')
   if (hasRequiredInputs(remote)) {
-    return notAllowed(warnings, '候选需要环境变量、秘密或请求头输入，首版无凭据策略不支持安装')
+    return notAllowed(warnings, '插件需要密钥、环境变量或请求头。当前面板不支持填写这些信息，请在 Peri 中手动配置。')
   }
   const config = {
     url,

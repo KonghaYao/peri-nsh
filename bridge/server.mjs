@@ -25,8 +25,8 @@ const WORKSPACE_WRITE_LIMIT = WORKSPACE_LIMIT_BYTES + 64 * 1024
 
 const DEFAULT_PORT = 49168
 const DEFAULT_DIST = fileURLToPath(new URL('../.nsh/out/Peri/', import.meta.url))
-const MCP_READ = new Set(['mcp', 'mcp/market/list', 'mcp/market/detail', 'mcp/check', 'mcp/doctor'])
-const MCP_WRITE = new Set(['mcp/install', 'mcp/uninstall', 'mcp/update'])
+const MCP_READ = new Set(['mcp', 'mcp/market/list', 'mcp/market/detail', 'mcp/check', 'mcp/doctor', 'mcp/settings'])
+const MCP_WRITE = new Set(['mcp/install', 'mcp/uninstall', 'mcp/update', 'mcp/configure'])
 
 function json(res, data, status = 200) {
   const body = JSON.stringify(data)
@@ -160,6 +160,9 @@ function createApi({ cwd, desktop, transport, turns, workspaces, git, instanceId
         return whileOpen(res, (signal) => transport.mcp.check(body, signal))
       case 'mcp/doctor':
         return whileOpen(res, (signal) => transport.mcp.doctor(body, signal))
+      case 'mcp/settings':
+        return whileOpen(res, (signal) => transport.mcp.settings(body, signal))
+      case 'mcp/configure':
       case 'mcp/install':
       case 'mcp/uninstall':
       case 'mcp/update': {

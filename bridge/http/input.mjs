@@ -109,13 +109,15 @@ const schemas = new Map([
   ['mcp/check', ['localName']],
   ['mcp/doctor', ['localName', 'deep']],
   ['mcp/install', ['name', 'version', 'localName', 'planTag', 'sessionId']],
+  ['mcp/settings', ['localName']],
+  ['mcp/configure', ['localName', 'configTag', 'disabled', 'direct']],
   ['mcp/uninstall', ['localName', 'entryTag', 'sessionId']],
   ['mcp/update', ['localName', 'version', 'planTag', 'sessionId']],
 ])
 
 const mcpMethods = new Set([
   'mcp', 'mcp/market/list', 'mcp/market/detail', 'mcp/check', 'mcp/doctor',
-  'mcp/install', 'mcp/uninstall', 'mcp/update',
+  'mcp/install', 'mcp/uninstall', 'mcp/update', 'mcp/settings', 'mcp/configure',
 ])
 const MCP_CONTROL = /[\u0000-\u001f\u007f-\u009f]/
 
@@ -193,6 +195,14 @@ function validateMcp(method, body) {
       if (body.version.toLowerCase() === 'latest') invalidMcp('请提供精确版本号，不支持 latest')
       mcpLocalName(body.localName)
       mcpString(body.planTag, 'planTag', MCP_TAG_MAX)
+      break
+    case 'mcp/settings':
+      mcpLocalName(body.localName)
+      break
+    case 'mcp/configure':
+      mcpLocalName(body.localName)
+      mcpString(body.configTag, 'configTag', MCP_TAG_MAX)
+      if (typeof body.disabled !== 'boolean' || typeof body.direct !== 'boolean') invalidMcp('请检查插件开关')
       break
     case 'mcp/uninstall':
       mcpLocalName(body.localName)

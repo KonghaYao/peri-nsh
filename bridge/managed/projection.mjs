@@ -29,7 +29,11 @@ function planFrom(input) {
 // The official item log and the live raw tool rows use different field names.
 // Keep only an individual call's bounded display data, scoped to its own turn.
 function toolEntry(previous, { id, name, input, output, status }) {
-  const tool = { ...previous, id, name: previous?.name || name || '工具调用' }
+  // Mini emits a ToolInvoke placeholder, then the resolved MCP call using
+  // the same id. Trust the resolved row, never a target in model arguments.
+  const resolving = previous?.name === 'ToolInvoke' || previous?.name === 'ExecuteExtraTool'
+  const resolved = resolving && typeof name === 'string' && name.startsWith('mcp__')
+  const tool = { ...previous, id, name: resolved ? name : previous?.name || name || '工具调用' }
   tool.kind = toolKinds.get(tool.name) ?? 'other'
   tool.status = status === 'incomplete' ? 'cancelled' : status || previous?.status || 'in_progress'
   if (input != null) {
