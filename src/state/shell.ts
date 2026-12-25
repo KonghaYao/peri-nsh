@@ -19,7 +19,6 @@ export type Sheet =
   | "options"
   | "source"
   | "note"
-  | "desktop"
   | "archive"
   | "thread"
   | "help"

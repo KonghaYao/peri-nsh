@@ -99,6 +99,22 @@ test("归档和还原", async () => {
   expect(a.shows("打开 Peri登录对接问题")).toBe(true);
 });
 
+test("保存来源发生版本冲突时保留内容且不提示已保存", async () => {
+  const server = workspaceServer();
+  const a = await launch({ network: network({}, server) });
+  await a.press("项目来源");
+  await a.press("添加来源");
+  await a.press("粘贴文字");
+  await a.type("名称", "保留本地资料");
+  await a.type("正文", "尚未写入");
+  server.revision = "rev-other";
+  await a.press("保存来源");
+  await a.waitUntil(() => a.texts().join(" ").includes("尚未保存"));
+  expect(a.shows("已保存到资料空间")).toBe(false);
+  expect(a.shows("保留本地资料")).toBe(true);
+  expect(JSON.stringify(server.workspace)).not.toContain("保留本地资料");
+});
+
 test("来源增加、引用和移除", async () => {
   const a = await launch();
   await a.press("项目来源");
@@ -107,6 +123,7 @@ test("来源增加、引用和移除", async () => {
   await a.type("名称", "需求记录");
   await a.type("正文", "第三条要求");
   await a.press("保存来源");
+  await a.waitFor("已保存到资料空间");
   await a.press("需求记录");
   await a.press("在当前消息中引用");
   expect(a.shows("打开 Peri登录对接问题")).toBe(true);
@@ -441,6 +458,7 @@ test("个人显示名重启保留，项目分享只含标题和来源", async ()
   const a = await launch({ network: net });
   await a.press("个人设置");
   await a.clear("本地显示名");
+  expect(a.enabled("label:保存")).toBe(false);
   await a.type("本地显示名", "小明");
   await a.press("保存");
   await a.waitUntil(() => JSON.stringify(server.workspace).includes("小明"));
@@ -506,6 +524,19 @@ test("新建会话标题只取草稿文本，默认模型不显式指定", async
   expect(payload(a, "send").text).toContain("https://nsh.dev/");
 });
 
+test("Web 未配置桌面程序时没有无效的跨端入口", async () => {
+  const a = await launch({
+    network: network({
+      ["POST " + endpoint + "info"]: { body: { ...info, desktop: false }, headers: webHeaders },
+    }),
+  });
+  await a.press("更多");
+  expect(a.shows("MCP 管理")).toBe(true);
+  expect(a.shows("打开桌面应用")).toBe(false);
+  expect(a.shows("打开网页版")).toBe(false);
+  expect(sent(a, "desktop")).toHaveLength(0);
+});
+
 test("Web 启动已配置桌面程序时不传可执行路径", async () => {
   const a = await launch({
     platform: "web",
@@ -517,7 +548,7 @@ test("Web 启动已配置桌面程序时不传可执行路径", async () => {
   });
   await a.press("更多");
   await a.press("打开桌面应用");
-  await a.press("启动桌面应用");
+  await a.waitUntil(() => sent(a, "desktop").length > 0);
   expect(sent(a, "desktop")).toHaveLength(1);
   expect(payload(a, "desktop")).toEqual({});
 });

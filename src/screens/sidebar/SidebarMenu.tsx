@@ -13,15 +13,14 @@ export function adjacent(item: SidebarRow, direction: -1 | 1): Insertion | undef
   return { project: item.project, before: siblings[direction < 0 ? i - 1 : i + 2]?.id };
 }
 
-function MenuRow(p: { title: string; icon: Glyph; onPress: () => void; disabled?: boolean }) {
+function MenuRow(p: { title: string; icon: Glyph; onPress: () => void }) {
   return (
     <BaseButton
       role="menuitem"
       accessibilityLabel={p.title}
-      disabled={p.disabled}
       onPress={p.onPress}
-      class={p.disabled ? "" : hover}
-      style={{ ...row, borderRadius: 7, height: 38, gap: 9, paddingHorizontal: 9, opacity: p.disabled ? 0.4 : 1 }}
+      class={hover}
+      style={{ ...row, borderRadius: 7, height: 38, gap: 9, paddingHorizontal: 9 }}
     >
       <Icon name={p.icon} size={15} tone="secondary" />
       <Text style={{ fontSize: 14, flex: 1, numberOfLines: 1, color: token("foreground") }}>{p.title}</Text>
@@ -31,14 +30,11 @@ function MenuRow(p: { title: string; icon: Glyph; onPress: () => void; disabled?
 
 export function SidebarMenu(p: {
   item: SidebarRow;
+  canTransfer: boolean;
   anchor: ViewRef;
   close: () => void;
   move: (target: Insertion) => void;
 }) {
-  const shift = (direction: -1 | 1) => {
-    const target = adjacent(p.item, direction);
-    if (target) p.move(target);
-  };
   return (
     <Overlay
       anchor={p.anchor}
@@ -55,9 +51,13 @@ export function SidebarMenu(p: {
         backgroundColor: token("popover"), boxShadow: shadows.menu(),
       }}
     >
-      <MenuRow title="上移" icon="arrow-up" disabled={!adjacent(p.item, -1)} onPress={() => shift(-1)} />
-      <MenuRow title="下移" icon="arrow-down" disabled={!adjacent(p.item, 1)} onPress={() => shift(1)} />
-      <If when={p.item.kind === "thread" && allProjects().length > 1}>
+      <If when={adjacent(p.item, -1)}>
+        {(to) => <MenuRow title="上移" icon="arrow-up" onPress={() => p.move(to())} />}
+      </If>
+      <If when={adjacent(p.item, 1)}>
+        {(to) => <MenuRow title="下移" icon="arrow-down" onPress={() => p.move(to())} />}
+      </If>
+      <If when={p.canTransfer}>
         <View style={{ marginHorizontal: 8, marginTop: 5, paddingTop: 10, borderTopWidth: 1, borderColor: token("border") }}>
           <Text style={{ color: token("muted-foreground"), fontSize: 12, marginBottom: 4 }}>移到项目</Text>
         </View>

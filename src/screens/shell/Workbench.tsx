@@ -80,7 +80,7 @@ export function Workbench() {
       <If when={panel() || ask()}>
         <Dialog />
       </If>
-      <If when={!ask() && !panel() && (toast() || storageError())}>
+      <If when={!ask() && !panel() && (storageError() || toast())}>
         <View
           onPress={() => {
             if (storageError()) show("storage");
@@ -98,7 +98,7 @@ export function Workbench() {
             borderRadius: 14,
           }}
         >
-          <Text style={{ color: token("background"), fontSize: 13 }}>{toast() || storageError()}</Text>
+          <Text style={{ color: token("background"), fontSize: 13 }}>{storageError() || toast()}</Text>
         </View>
       </If>
     </View>

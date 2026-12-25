@@ -2,7 +2,7 @@ import { checkSources } from "../storage/snapshot";
 import { Picker } from "nsh";
 import { uid, type Source } from "../domain";
 import { draftKey, draft, edit, sourceGroup, toggleDraftSource } from "../state/drafts";
-import { epoch, change, data, project, sources, flush } from "../state/workspace";
+import { epoch, change, data, project, sources, flush, flushAndNotify } from "../state/workspace";
 import { visit, close, tell, fail, sourceId, setTab } from "../state/shell";
 import { validUrl } from "../client/system";
 
@@ -50,8 +50,7 @@ export function saveSource(s: Source, attach: boolean) {
   change({ sources: items, drafts: next.id === s.id ? data().drafts : reviseDrafts(s.id, next.id) });
   if (attach && !draft().sources.includes(next.id)) toggleSource(next);
   close();
-  tell(attach ? "已添加到消息" : "已保存到资料空间");
-  flush();
+  void flushAndNotify(attach ? "已添加到消息" : "已保存到资料空间");
 }
 export function collectSource(s: Source) {
   const group = project();
@@ -68,8 +67,7 @@ export function collectSource(s: Source) {
   change({ sources: items });
   setTab("sources");
   close();
-  tell("已复制到「" + group.title + "」");
-  flush();
+  void flushAndNotify("已复制到「" + group.title + "」");
 }
 export function removeSource(id: string) {
   if (queuedSource(id)) return tell("待发消息正在引用这份资料，请先取回消息");
@@ -119,6 +117,5 @@ export async function addFiles(attach: boolean, files?: File[]) {
   change({ sources: next });
   if (attach) edit({ sources: [...draft().sources, ...added.map((f) => f.id)] });
   if (!files) close();
-  tell("已添加 " + added.length + " 个文件" + (attach ? "到消息" : "到资料空间"));
-  flush();
+  void flushAndNotify("已添加 " + added.length + " 个文件" + (attach ? "到消息" : "到资料空间"));
 }

@@ -2,7 +2,7 @@ import { Scroll, Text, View, computed, signal, type ViewRef, token } from "nsh";
 import { openThread } from "../../chat/navigation";
 import { ask } from "../../chat/turn";
 import { draftStatus } from "../../state/drafts";
-import { activeThread, allProjects, current, group, navigate } from "../../state/workspace";
+import { activeThread, allProjects, busy, current, data, group, navigate } from "../../state/workspace";
 import { compact } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
 import { moveSidebarProject, moveSidebarThread, sidebarThreads } from "../../state/sessions";
@@ -48,6 +48,14 @@ function Row(p: {
   fold: () => void;
 }) {
   const project = () => p.item.kind === "project";
+  const sortable = () => project() ? allProjects().length > 1 : (sidebarThreads().get(p.item.project)?.length ?? 0) > 1;
+  const canTransfer = () => !project() && allProjects().length > 1 && !data().queued?.["t:" + p.item.id];
+  const movable = computed(() => {
+    if (project()) return sortable();
+    if (busy() || activeThread() === p.item.id) return false;
+    return sortable() || canTransfer();
+  });
+  const draggable = () => movable() && !compact();
   const active = () => project() ? group() === p.item.id && !current() : current() === p.item.id;
   const menu = signal(false);
   const over = signal(false);
@@ -71,7 +79,7 @@ function Row(p: {
     <View
       onMouseEnter={() => over.set(true)}
       onMouseLeave={() => over.set(false)}
-      onContextMenu={() => menu.set(true)}
+      onContextMenu={movable() ? () => menu.set(true) : undefined}
       style={{
         ...row, height: p.item.height, paddingLeft: project() ? 3 : threadInset(), paddingRight: 3,
         borderRadius: 9, opacity: dragging() ? 0.48 : 1,
@@ -79,32 +87,38 @@ function Row(p: {
       }}
     >
       <If when={project()}>
-        <IconButton
-          accessibilityLabel={(p.item.folded ? "展开 " : "折叠 ") + p.item.title}
-          icon={target() ? "folder-input" : controls() ? (p.item.folded ? "chevron-right" : "chevron-down")
-            : p.item.folded ? "folder" : "folder-open"}
-          iconSize={18} tone={selected() ? "default" : "secondary"}
-          style={{ width: foldWidth(), height: p.item.height }}
-          onPress={p.fold}
-        />
+        <If when={p.item.count} else={
+          <View style={{ ...row, justifyContent: "center", width: foldWidth() }}>
+            <Icon name={target() ? "folder-input" : "folder"} size={18} tone={selected() ? "default" : "secondary"} />
+          </View>
+        }>
+          <IconButton
+            accessibilityLabel={(p.item.folded ? "展开 " : "折叠 ") + p.item.title}
+            icon={target() ? "folder-input" : controls() ? (p.item.folded ? "chevron-right" : "chevron-down")
+              : p.item.folded ? "folder" : "folder-open"}
+            iconSize={18} tone={selected() ? "default" : "secondary"}
+            style={{ width: foldWidth(), height: p.item.height }}
+            onPress={p.fold}
+          />
+        </If>
       </If>
       <View
         role="button"
         accessibilityLabel={p.item.title}
         testID={project() ? "sidebar-project" : "sidebar-session"}
         accessibilityState={{ selected: active() }}
-        accessibilityHint="拖动排序，或按 Alt 加上下方向键移动"
+        accessibilityHint={draggable() ? sortable() ? "拖动排序，或按 Alt 加上下方向键移动" : "拖动到其他项目" : undefined}
         focusVisibleStyle={{ backgroundColor: token("border") }}
-        style={{ ...row, height: "100%", flex: 1, gap: 7, borderRadius: 6, cursor: dragging() ? "grabbing" : "grab" }}
+        style={{ ...row, height: "100%", flex: 1, gap: 7, borderRadius: 6, cursor: dragging() ? "grabbing" : draggable() ? "grab" : "pointer" }}
         onPress={open}
         onFocus={() => focus.set(true)}
         onBlur={() => focus.set(false)}
         onKeyDown={(e) => {
-          if (!e.modifiers.alt || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+          if (!e.modifiers.alt || (e.key !== "ArrowUp" && e.key !== "ArrowDown") || !movable()) return;
           const to = adjacent(p.item, e.key === "ArrowUp" ? -1 : 1);
           if (to) move(to);
         }}
-        pan={compact() ? undefined : p.drag.pan}
+        pan={draggable() ? p.drag.pan : undefined}
         onPanStart={(e) => p.drag.start(p.item, e)}
         onTouchMove={(e) => p.drag.track(e.pageX, e.pageY)}
         onPanEnd={p.drag.end}
@@ -121,26 +135,32 @@ function Row(p: {
         </Text>
         <SidebarStatus draftKey={(project() ? "p:" : "t:") + p.item.id} session={project() ? undefined : p.item.id} />
       </View>
-      <View
-        ref={(v) => { anchor = v; }}
-        role="button"
-        accessibilityLabel={"整理 " + p.item.title}
-        onPress={() => menu.update((v) => !v)}
-        onFocus={() => focus.set(true)}
-        onBlur={() => focus.set(false)}
-        class={hover}
-        style={{ ...row, justifyContent: "center", width: compact() ? 44 : 30, height: compact() ? 44 : 30, borderRadius: 8 }}
-      >
-        <If when={controls()} else={
-          <If when={project()}>
-            <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{p.item.count}</Text>
-          </If>
-        }>
-          <Icon name="ellipsis" size={16} tone="secondary" />
+      <If when={movable()} else={
+        <If when={project()}>
+          <Text style={{ fontSize: 12, marginHorizontal: 10, color: token("muted-foreground") }}>{p.item.count}</Text>
         </If>
-      </View>
-      <If when={menu()}>
-        <SidebarMenu item={p.item} anchor={anchor} close={() => menu.set(false)} move={move} />
+      }>
+        <View
+          ref={(v) => { anchor = v; }}
+          role="button"
+          accessibilityLabel={"整理 " + p.item.title}
+          onPress={() => menu.update((v) => !v)}
+          onFocus={() => focus.set(true)}
+          onBlur={() => focus.set(false)}
+          class={hover}
+          style={{ ...row, justifyContent: "center", width: compact() ? 44 : 30, height: compact() ? 44 : 30, borderRadius: 8 }}
+        >
+          <If when={controls()} else={
+            <If when={project()}>
+              <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{p.item.count}</Text>
+            </If>
+          }>
+            <Icon name="ellipsis" size={16} tone="secondary" />
+          </If>
+        </View>
+        <If when={menu()}>
+          <SidebarMenu item={p.item} canTransfer={canTransfer()} anchor={anchor} close={() => menu.set(false)} move={move} />
+        </If>
       </If>
     </View>
   );

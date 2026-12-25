@@ -1,5 +1,5 @@
 import { type Project, type Thread, uid } from "../domain";
-import { busy, activeThread, change, data, navigate, flush } from "../state/workspace";
+import { busy, activeThread, change, data, navigate, flush, flushAndNotify } from "../state/workspace";
 import { close, tell } from "../state/shell";
 import { requestClone } from "../state/git";
 import { thread, archiveSession, linkSession, unlinkSession } from "../state/sessions";
@@ -76,8 +76,7 @@ export function discardProject() {
     drafts,
   });
   navigate(next);
-  tell("项目已移除，项目聊天不再显示，资料保留为未分组");
-  flush();
+  void flushAndNotify("项目已移除，项目聊天不再显示，资料保留为未分组");
 }
 export function updateThread(t: Thread, fields: Partial<Pick<Thread, "project" | "archived">>) {
   if (activeThread() === t.id) {
@@ -106,7 +105,5 @@ export function forgetThread(id: string) {
   unlinkSession(id);
   change({ drafts });
   navigate(current.project);
-  void flush().then((saved) => {
-    if (saved) tell("已移除本地归属，Peri 会话仍保留");
-  });
+  void flushAndNotify("已移除本地归属，Peri 会话仍保留");
 }

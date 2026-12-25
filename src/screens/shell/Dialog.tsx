@@ -6,7 +6,7 @@ import { Dialog as UiDialog, DialogCard, Separator } from "../../ui/index";
 import { Explain } from "../../ui/form";
 import { Add, Files, Note, SourceView } from "../workspace/Sources";
 import { Restore, Approval } from "../chat/Approval";
-import { Connect, Desktop, Models } from "../connection/Connection";
+import { Connect, Models } from "../connection/Connection";
 import { Mcp } from "../workspace/Mcp";
 import { Archive, History, ThreadPanel } from "../workspace/Sessions";
 import { Delete, ProjectForm, ProjectMenu } from "../workspace/ProjectSettings";
@@ -50,7 +50,6 @@ const sheets = {
   options: ["项目选项", ProjectMenu],
   source: ["来源详情", SourceView],
   note: ["编辑来源", Note],
-  desktop: ["打开桌面应用", Desktop],
   archive: ["已归档", Archive],
   thread: ["聊天选项", ThreadPanel],
   help: ["快捷键与帮助", Help],

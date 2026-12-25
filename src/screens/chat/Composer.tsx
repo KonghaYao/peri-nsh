@@ -325,15 +325,22 @@ export function Composer(p: { home?: boolean }) {
           <View style={{ flex: 1 }} />
           <If when={!canQueue() || !narrow()}>
             <If when={preparing() || elsewhere()} else={
-              <Button accessibilityLabel={current() ? "会话模型" : "选择模型"} height={40} paddingX={9} shape="pill"
-                onPress={() => show("model")}
-                style={{ flexShrink: 1, gap: 5, marginRight: 5 }}>
-                <If when={!phone()}><Icon name="bolt" tone="default" size={16} /></If>
-                <Text style={{ color: token("foreground"), fontSize: phone() ? 14 : 15, fontWeight: 500, flexShrink: 1, numberOfLines: 1 }}>
-                  {model() || "默认模型"}
-                </Text>
-                <If when={!current()}><Icon name="chevron-down" tone="muted" size={14} /></If>
-              </Button>
+              <If when={!current()} else={
+                <If when={model()}>
+                  <Text style={{ color: token("secondary-foreground"), fontSize: 13, flexShrink: 1, numberOfLines: 1, marginRight: 10 }}>
+                    {model()}
+                  </Text>
+                </If>
+              }>
+                <Button accessibilityLabel="选择模型" height={40} paddingX={9} shape="pill"
+                  onPress={() => show("model")} style={{ flexShrink: 1, gap: 5, marginRight: 5 }}>
+                  <If when={!phone()}><Icon name="bolt" tone="default" size={16} /></If>
+                  <Text style={{ color: token("foreground"), fontSize: phone() ? 14 : 15, fontWeight: 500, flexShrink: 1, numberOfLines: 1 }}>
+                    {model() || "默认模型"}
+                  </Text>
+                  <Icon name="chevron-down" tone="muted" size={14} />
+                </Button>
+              </If>
             }>
               <Text style={{ fontSize: 12, flexShrink: 1, numberOfLines: 1, color: token("secondary-foreground"), marginRight: 6 }}>
                 {preparing() ? "正在准备会话…" : "其他会话正在运行"}

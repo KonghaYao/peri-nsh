@@ -52,7 +52,7 @@ test("关闭连接设置不改变活动请求地址与认证", async () => {
 test("桌面端可从入口打开本机网页", async () => {
   const a = await openDesktop();
   await a.press("更多");
-  await a.press("打开桌面应用");
+  expect(a.shows("打开桌面应用")).toBe(false);
   await a.press("打开网页版");
   expect(a.openedUrls()).toEqual(["http://127.0.0.1:49168/"]);
 });

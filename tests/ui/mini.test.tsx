@@ -60,7 +60,8 @@ test("恢复待答复回合，单选、多选和文本一起交回 Mini，不重
   await a.waitFor("验证结束");
   expect(a.count("开始验证")).toBe(1);
   expect(a.value("消息")).toBe("下一轮草稿");
-  await a.press("会话模型");
+  expect(a.shows("会话模型")).toBe(false);
+  expect(a.shows("选择模型")).toBe(false);
   expect(a.texts().join(" ")).toContain("actual-model");
   expect(a.shows("模型 ID")).toBe(false);
   expect(JSON.stringify(server.workspace)).not.toContain("输出覆盖率");

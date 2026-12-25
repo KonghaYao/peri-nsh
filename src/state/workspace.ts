@@ -2,7 +2,7 @@ import { batch, computed, effect, lifecycle, signal, untracked } from "nsh";
 import { cleanWorkspaceValue, readWorkspace, snapshot, workspaceKey } from "../storage/snapshot";
 import { clearLegacyStorage, LegacyWorkspaceError, openLegacyWorkspace } from "../storage/legacy";
 import { workspace, type Workspace, type SessionInfo, type ThreadState } from "../domain";
-import { close, compact, setTab, toggleDrawer, visit } from "./shell";
+import { close, compact, setTab, tell, toggleDrawer, visit } from "./shell";
 import { setCwd } from "./connection";
 import { api, ApiError } from "../client/http";
 
@@ -169,6 +169,10 @@ export function flush(): Promise<boolean> {
     }
   });
   return writing;
+}
+export async function flushAndNotify(message: string) {
+  const generation = epoch(), page = visit();
+  if (await flush() && generation === epoch() && page === visit()) tell(message);
 }
 export function observe() {
   effect(() => {
