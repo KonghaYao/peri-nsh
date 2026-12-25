@@ -1,3 +1,4 @@
+import { running, activeSessions } from "../../state/live";
 import { transition } from "../../ui/motion";
 import { Scroll, Text, View, computed, effect, signal, untracked, type ViewRef, token } from "nsh";
 import { openThread } from "../../chat/navigation";
@@ -5,7 +6,7 @@ import { activeTask, runningLabel, taskSummary } from "../../chat/taskStatus";
 import { waitingFor } from "../../chat/turn";
 import { dateLabel } from "../../domain";
 import { draftStatus } from "../../state/drafts";
-import { activeThread, visibleProjects, busy, current, data, group, navigate } from "../../state/workspace";
+import { visibleProjects, busy, current, data, group, navigate } from "../../state/workspace";
 import { compact, page } from "../../state/shell";
 import { newMember } from "../../state/team";
 import { moveSidebarProject, moveSidebarThread, sidebarThreads } from "../../state/sessions";
@@ -22,20 +23,20 @@ const threadInset = () => foldWidth() - 10;
 // Text edits only change the badge when a draft appears or disappears.
 export function SidebarStatus(p: { draftKey: string; session?: string }) {
   const pending = computed(() => draftStatus(p.draftKey));
-  const running = computed(() => {
-    if (!p.session || activeThread() !== p.session) return "";
-    return runningLabel();
+  const badge = computed(() => {
+    if (!p.session || !running(p.session)) return "";
+    return runningLabel(p.session);
   });
   return (
     <>
       <If when={pending()}>
         <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>{pending()}</Text>
       </If>
-      <If when={running()}>
-        <Text accessibilityLabel={running()} style={{
+      <If when={badge()}>
+        <Text accessibilityLabel={badge()} style={{
           fontSize: 12, numberOfLines: 1,
-          color: waitingFor() ? token("warning") : token("link"),
-        }}>{running()}</Text>
+          color: waitingFor(p.session ?? "") ? token("warning") : token("link"),
+        }}>{badge()}</Text>
       </If>
     </>
   );
@@ -44,7 +45,7 @@ export function SidebarStatus(p: { draftKey: string; session?: string }) {
 function Member(p: { item: SidebarRow }) {
   const member = computed(() => data().sessions[p.item.id]?.member);
   const task = computed(() => {
-    const live = activeTask();
+    const live = activeTask(p.item.id);
     return live?.to === p.item.id ? live : undefined;
   });
   const subtitle = computed(() => {
@@ -53,7 +54,7 @@ function Member(p: { item: SidebarRow }) {
     if (member() && p.item.preview) return p.item.preview.slice(0, 150).replace(/\s+/g, " ").trim();
     return p.item.updated ? dateLabel(p.item.updated) : "";
   });
-  const active = () => activeThread() === p.item.id;
+  const active = () => running(p.item.id);
   return (
     <View style={{ flex: 1, gap: 3 }}>
       <View style={{ ...row, gap: 6 }}>
@@ -93,7 +94,7 @@ function Row(p: {
   const canTransfer = () => !project() && visibleProjects().length > 1 && !data().queued?.["t:" + p.item.id];
   const movable = computed(() => {
     if (project()) return sortable();
-    if (busy() || activeThread() === p.item.id) return false;
+    if (busy() || running(p.item.id)) return false;
     return sortable() || canTransfer();
   });
   const draggable = () => movable() && !compact();
@@ -220,13 +221,14 @@ export function SidebarTree() {
   }
   // Reveal a recipient once on dispatch, even if the sender stays on screen.
   // A manual fold survives later status changes and edits.
-  const recipient = computed(() => activeTask()?.to);
+  let revealed = new Set<string>();
   effect(() => {
-    const id = recipient();
-    if (id) untracked(() => {
+    const ids = activeSessions().filter((id) => activeTask(id));
+    for (const id of ids) if (!revealed.has(id)) untracked(() => {
       const project = data().sessions[id]?.project;
       if (project) reveal(project, id);
     });
+    revealed = new Set(ids);
   });
   effect(() => {
     const id = current();

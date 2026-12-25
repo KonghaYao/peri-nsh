@@ -10,7 +10,7 @@ import { canAssign, thread } from "../../state/sessions";
 import { close, show } from "../../state/shell";
 import { assignQuest, selectedTask } from "../../state/team";
 import { chain, markTask, participant, person, taskLinks, proposedWork, recipients } from "../../state/tasks";
-import { current, activeThread, data, epoch, flush, histories } from "../../state/workspace";
+import { current, data, epoch, flush, histories } from "../../state/workspace";
 import { hover, row } from "../../ui/controls";
 import { Button, Icon, ListItem } from "../../ui/index";
 import { Explain, Section } from "../../ui/form";
@@ -114,7 +114,7 @@ export function TaskDetail() {
   const messages = signal<Message[]>([]);
   const error = signal("");
   const pending = signal(false);
-  const running = () => activeThread() === task.to && activeTurn() === task.turn;
+  const running = () => activeTurn(task.to) === task.turn;
   const lines = () => running() ? histories()[task.to]?.messages : messages();
   const prompt = () => lines()?.find((m) => m.turnId === task.turn && m.role === "user")?.text;
   const reply = () => lines()?.find((m) => m.turnId === task.turn && m.role === "assistant")?.text;

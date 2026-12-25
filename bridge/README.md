@@ -96,16 +96,18 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | `/api/mcp/doctor` | 传可选 `localName`、`deep`，读取 MCP 诊断报告；`deep=true` 必须同时指定 `localName`。 |
 | `/api/send` | 传 `turnId`、`sessionId` 和非空 `text`，返回 NDJSON。按 Mini 持久化的 UTF-8 JSON 计算，含文本转义、角色和输入 UUID，最多 1 MiB。 |
 | `/api/resume` | 传 `sessionId` 和历史中的活动 `turnId` 继续读取回合，不重复提交输入。若旧输入超过 Mini 的存储上限，网关仍按根消息的稳定 ID 归属回复与工具记录，无法还原已截断的正文。 |
-| `/api/cancel` | 传 `turnId` 请求取消。桥将当前读取的 Mini 回合 ID 作为 `turn_id` 交给网关核对，目标已变化时返回 409。结果以后续回合终态为准。 |
-| `/api/permission` | 传 `turnId`、`requestId` 和 `optionId`（`approve` 或 `deny`）。 |
-| `/api/answer` | 传 `turnId`、`requestId` 和 `action`。选择 `accept` 时带上按问题 ID 组织的 `content`，值为字符串或字符串数组。选择 `decline`、`cancel` 时省略 `content`。 |
+| `/api/cancel` | 传 `sessionId` 和 `turnId` 请求取消。桥将对应的 Mini 回合 ID 作为 `turn_id` 交给网关核对，目标已变化时返回 409。结果以后续回合终态为准。 |
+| `/api/permission` | 传 `sessionId`、`turnId`、`requestId` 和 `optionId`（`approve` 或 `deny`）。 |
+| `/api/answer` | 传 `sessionId`、`turnId`、`requestId` 和 `action`。选择 `accept` 时带上按问题 ID 组织的 `content`，值为字符串或字符串数组。选择 `decline`、`cancel` 时省略 `content`。 |
 | `/api/desktop` | 打开启动时指定的程序，不接受命令、路径或额外参数。 |
 
 每次读取均核对工作台归属。历史游标绑定当前服务实例、会话和方向，重启后请重新打开会话。常规页以 64 个上游条目为目标，多读一个条目判断边界。跨页的单个超长回合会读完再返回。多帧条目触发 `items_scan_limit` 时，在同一位置缩小上游页重试一次。
 
 搜索词去除首尾空白后须非空，原文长度不超过 4096。首次搜索在 Node 服务内读取官方条目和回合，索引消息正文、思考摘要、计划和工具内容。仅缓存可核对版本的空闲会话，每次命中前重查会话状态及版本。每个服务最多保留四份索引，总估算预算 16 MiB，60 秒过期。超额查询改为分批扫描，保留命中附近的回合，不缓存残缺索引。连接中断时取消上游请求。
 
-`turnId` 使用 1 至 128 个 ASCII 字母、数字、下划线或连字符。单个工作台同时只读取一个前台回合，期间仍可查看会话列表、其他会话的历史和 MCP 管理，也可提交审批、回答或取消。流按换行分帧，处理 `done` 或 `error` 后结束。网络中断只会停止本地读取，重新载入会话后可通过 `resume` 追赶。
+`turnId` 使用 1 至 128 个 ASCII 字母、数字、下划线或连字符。不同会话可同时准备、发送或恢复。每个会话同时只允许一个 `prepare`、`send` 或 `resume`，同一会话发生冲突时返回 HTTP 409。带创建标识的 `prepare` 重试与已创建会话使用同一把锁。上传中的请求体不占用会话，读取历史、查看列表和 MCP 管理可照常进行。
+
+每条流按换行分帧，处理 `done` 或 `error` 后结束。网络中断只会停止对应的本地读取，重新载入会话后可通过 `resume` 追赶。取消、审批和回答必须指向对应的回合，审批和回答还要匹配当前请求。旧客户端可省略 `sessionId`，因此同一 bridge 上同时活动的流必须使用不同的 `turnId`。指定了 `sessionId` 但与回合不符时返回 HTTP 409。
 
 创建会话时取消发送会中止上游请求，Mini 已提交的会话仍保留。在当前窗口重试同一份未修改的草稿时复用创建标识。关闭 MCP 只读请求会中止对应的上游读取；MCP 写请求进入发送阶段后不会因客户端断开而取消，桥在回写响应前检查连接状态。
 
@@ -123,7 +125,7 @@ Git 绑定是项目记录中的可选字段 `projects[].git = {url}`，由 `shar
 
 - 克隆根目录由 `--repos-dir` 指定，默认 `$XDG_DATA_HOME/peri-nsh/repos`（未设置 `XDG_DATA_HOME` 时为 `~/.local/share/peri-nsh/repos`）；实际仓库目录为 `<reposDir>/<sha256(realpath cwd)>/<projectId>/<repoName>`。`repoName` 从 URL 最后一段派生并去掉 `.git`，只允许单段安全字符，拒绝 `.`、`..`、路径分隔符和控制字符。`--cwd` 目录不会被写入。仓库根目录、workspace 目录和 `git-state.json` 不得是符号链接或指向仓库根目录之外；检测到异常时拒绝并返回 `git_target_unsafe`，不会写入外部目录。
 - 克隆状态保存在 `<reposDir>/<workspaceHash>/git-state.json`（目录 0700、文件 0600、`writeAtomic` 原子替换），结构为 `{version:1, projects:{<projectId>:{status,path?,error?,code?,url?,updatedAt}}}`。它不写入 workspace 快照，也不改变 `workspace/save` 的 `revision`；两种存储可以独立写入。写入使用 `bridge/file-store.mjs` 的跨进程目录锁，并在持锁时读取磁盘状态、按项目 `updatedAt` 合并后再原子替换，因此不同 bridge 实例克隆不同项目时不会互相覆盖状态。多个实例同时操作同一 project/workspace 时仍无法完全避免竞争，建议同一 workspace 只运行一个 bridge 实例或避免并发操作同一项目。
-- `POST /api/git/clone` 先校验参数并同步占位，再检查目标并写入 `queued` 状态后立即返回；后台任务转为 `cloning`，退出码 0 且临时目录完整后 `rename` 到最终路径并变为 `ready`，任何错误、超时或中断都落为 `failed`，不会留下悬挂的 `cloning`。同一项目同时只允许一个任务（同 URL 幂等返回当前状态，不同 URL 返回 409 `clone_in_progress`），不同项目可并行；Git 路由不占用聊天前台回合的 `busy`/读取槽位。
+- `POST /api/git/clone` 先校验参数并同步占位，再检查目标并写入 `queued` 状态后立即返回；后台任务转为 `cloning`，退出码 0 且临时目录完整后 `rename` 到最终路径并变为 `ready`，任何错误、超时或中断都落为 `failed`，不会留下悬挂的 `cloning`。同一项目同时只允许一个任务（同 URL 幂等返回当前状态，不同 URL 返回 409 `clone_in_progress`），不同项目可并行。Git 路由不占用会话的执行锁。
 - 克隆在项目目录内以 `.clone-<random>` 临时目录进行，同一文件系统内成功后 `rename` 到 `<repoName>`；失败、超时、取消或桥关闭时只清理本次创建的临时目录，绝不删除已有最终目录。目标已存在为符号链接、非目录、非 Git 仓库或 remote 不匹配时返回 `failed`/`clone_conflict` 并保留用户文件；若目标已是同一 URL 的仓库（`.git` 存在且 `remote.origin.url` 规范化后匹配，忽略 `.git` 后缀与 SSH 默认端口 22）则幂等返回 `ready`。Lstat 与 rename 之间仍存在极窄的并发窗口（POSIX rename 可替换该瞬间出现的空目录），不会主动删除最终路径。
 - bridge 重启后，原 `queued`/`cloning` 记录恢复为 `failed`/`clone_interrupted` 并可重试；`ready` 记录在目录或 `.git` 丢失时降级为 `failed`/`clone_missing`（启动和 `/api/git/status` 都会校验）。状态文件损坏时按空记录启动，不覆盖原文件，下一次状态变化时重新原子写入。
 - 清除项目 Git 绑定或移除项目不会删除中心克隆、已有工作树或状态记录。`/api/git/status` 只返回当前 workspace（按 `realpath --cwd` 哈希隔离）的状态；前端只查询当前带 Git 绑定项目的 id，并在展示前核对 `state.url` 与当前绑定，避免将旧克隆显示为已就绪。

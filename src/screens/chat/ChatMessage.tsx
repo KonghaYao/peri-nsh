@@ -4,7 +4,8 @@ import type { Message, ToolEntry, ToolTodo, Usage } from "../../domain";
 import { browse, copy } from "../../client/system";
 import { ask, recover } from "../../chat/turn";
 import { fail, panel, phone } from "../../state/shell";
-import { livePlan, liveStartedAt, liveThought, liveTools, liveUsage, status, streaming } from "../../state/live";
+import { live } from "../../state/live";
+import { current } from "../../state/workspace";
 import { hover, row } from "../../ui/controls";
 import { Button, Icon, IconButton, RichText } from "../../ui/index";
 import { reading } from "../../ui/rich-text";
@@ -38,7 +39,7 @@ function Elapsed() {
     const id = setInterval(() => now.set(Date.now()), 1000);
     return () => clearInterval(id);
   });
-  const seconds = () => Math.max(0, Math.floor((now() - liveStartedAt()) / 1000));
+  const seconds = () => Math.max(0, Math.floor((now() - (live(current())?.startedAt ?? 0)) / 1000));
   const text = () => seconds() < 60
     ? seconds() + " 秒"
     : Math.floor(seconds() / 60) + " 分 " + seconds() % 60 + " 秒";
@@ -128,13 +129,13 @@ export function ChatMessage(p: { message: () => Message; live?: boolean; retry?:
     recover({ text: m().text, sources: [] });
     if (!panel()) focusDraft();
   }
-  const state = () => ask() ? "等待你的确认" : status() || (m().text ? "正在回复" : "处理中");
+  const state = () => ask() ? "等待你的确认" : live(current())?.status() || (m().text ? "正在回复" : "处理中");
   return (
     <View style={{ gap: user() ? 3 : 7, paddingBottom: user() ? 6 : 14, alignItems: user() ? "flex-end" : "stretch" }}>
       <If when={p.live}>
         <View style={{ ...row, gap: 8 }}>
           <Text style={{ fontSize: 14, color: token("secondary-foreground"), flexShrink: 1, numberOfLines: 2 }}>{state()}</Text>
-          <If when={liveStartedAt()}><Elapsed /></If>
+          <If when={(live(current())?.startedAt ?? 0)}><Elapsed /></If>
         </View>
       </If>
       <If when={m().thought}>
@@ -181,8 +182,8 @@ export function ChatMessage(p: { message: () => Message; live?: boolean; retry?:
 export function LiveReply() {
   return (
     <ChatMessage live message={() => ({
-      role: "assistant", text: streaming(), thought: liveThought(),
-      tools: liveTools(), plan: livePlan(), usage: liveUsage(),
+      role: "assistant", text: live(current())?.text() ?? "", thought: live(current())?.thought(),
+      tools: live(current())?.tools(), plan: live(current())?.plan(), usage: live(current())?.usage(),
     })} />
   );
 }

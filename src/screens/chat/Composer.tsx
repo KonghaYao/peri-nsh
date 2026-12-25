@@ -1,6 +1,7 @@
+import { running } from "../../state/live";
 import { Reveal, transition } from "../../ui/motion";
 import { Scroll, Text, View, batch, cleanup, computed, effect, keymap, signal, type InputRef, type ScrollRef, token } from "nsh";
-import { activeThread, busy, current, data, group, navigate, project } from "../../state/workspace";
+import { busy, current, data, group, navigate, project } from "../../state/workspace";
 import { adding, chatCovered, fail, openPage, phone, setSourceId, show, tell } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
 import { attached, draft, draftKey, edit, model, queued, toggleDraftSource } from "../../state/drafts";
@@ -94,8 +95,7 @@ export function Composer(p: { home?: boolean }) {
   const narrow = signal(phone());
   const manual = signal<{ kind: "@" | "/"; prefix: string } | null>(null);
   const dismissed = signal(false);
-  const running = () => !!activeThread() && activeThread() === current();
-  const elsewhere = () => !!activeThread() && !running();
+  const generating = () => running(current());
   // Draft edits can rebuild the thread projection without changing its transcript.
   const transcript = computed(() => thread()?.messages);
   const history = computed(() => {
@@ -240,18 +240,17 @@ export function Composer(p: { home?: boolean }) {
     return () => { up(); down(); };
   });
   const hasInput = () => !!draft().text.trim() || !!attached().length;
-  const canQueue = () => running() && !queued() && hasInput() && !menuOpen();
-  const blocked = () => !!activeThread() || busy() || !hasInput();
+  const canQueue = () => generating() && !queued() && hasInput() && !menuOpen();
+  const blocked = () => generating() || busy() || !hasInput();
   function submit() {
     if (chatCovered() || composing() || ask()) return;
     if (rejectRemovedTools(draft().text)) return;
     const choice = choices()[picked()];
     if (choice) return select(choice.run);
     if (menuOpen()) return tell("未找到匹配项，按 Esc 退出选择");
-    if (running() && hasInput()) {
+    if (generating() && hasInput()) {
       return tell(queued() ? "已有待发消息，当前草稿已保留" : "当前回复尚未结束，可点击“加入队列”稍后发送");
     }
-    if (elsewhere()) return tell("另一会话仍在运行，草稿已保留");
     if (!blocked()) void send().catch(fail);
   }
   keymap.bind("mod+enter", submit, { when: "always" });
@@ -338,7 +337,7 @@ export function Composer(p: { home?: boolean }) {
               tone="secondary" iconSize={15} shape="pill" height={40} selected={menuOpen() && !mentions()} onPress={() => openMenu("/")} />
             <If when={p.home}><View style={{ flex: 1 }} /></If>
             <If when={!narrow() || (p.home && !canQueue())}>
-              <If when={preparing() || elsewhere()} else={
+              <If when={preparing()} else={
                 <If when={!current()} else={
                   <If when={model()}>
                     <Text style={{ color: token("secondary-foreground"), fontSize: 13, flexShrink: 1, maxWidth: 116, numberOfLines: 1, marginHorizontal: 8 }}>
@@ -357,7 +356,7 @@ export function Composer(p: { home?: boolean }) {
                 </If>
               }>
                 <Text style={{ fontSize: 12, flexShrink: 1, numberOfLines: 1, color: token("secondary-foreground"), marginRight: 6 }}>
-                  {preparing() ? "正在准备会话…" : "其他会话正在运行"}
+                  正在准备会话…
                 </Text>
               </If>
             </If>
@@ -366,11 +365,11 @@ export function Composer(p: { home?: boolean }) {
                 variant="accent" shape="pill" style={{ marginRight: 6 }} disabled={composing()}
                 onPress={() => { if (!composing() && canQueue()) enqueue(); }} />
             </If>
-            <IconButton accessibilityLabel={preparing() ? "取消发送" : running() ? "停止生成" : "发送"}
-              icon={running() || preparing() ? "square" : "arrow-up"} variant="primary" size={40}
-              iconSize={running() || preparing() ? 15 : 24} stroke={1.8}
-              disabled={!running() && !preparing() && blocked() && !choices().length}
-              shape="pill" onPress={() => preparing() ? cancelPreparation() : running() ? stop() : submit()} />
+            <IconButton accessibilityLabel={preparing() ? "取消发送" : generating() ? "停止生成" : "发送"}
+              icon={generating() || preparing() ? "square" : "arrow-up"} variant="primary" size={40}
+              iconSize={generating() || preparing() ? 15 : 24} stroke={1.8}
+              disabled={!generating() && !preparing() && blocked() && !choices().length}
+              shape="pill" onPress={() => preparing() ? cancelPreparation() : generating() ? stop() : submit()} />
           </View>
         </View>
       </View>

@@ -1,7 +1,8 @@
+import { running } from "../../state/live";
 import { cleanup, computed, signal, Text, token, View } from "nsh";
 import { delegate } from "../../chat/turn";
 import { questId } from "../../chat/quest";
-import { activeThread, allProjects, visibleProjects, busy, data } from "../../state/workspace";
+import { allProjects, visibleProjects, busy, data } from "../../state/workspace";
 import { assignment, memberEditor, memberProblem, newMember, saveMember } from "../../state/team";
 import { proposedWork, recipients, taskLinks } from "../../state/tasks";
 import { newProject } from "../../state/projectDraft";
@@ -25,7 +26,7 @@ export function MemberForm() {
       <ListItem label="设为项目首席" detail="可以向同一项目的其他会话分派任务" icon="git-branch"
         selected={lead()} onPress={() => lead.update((v) => !v)} />
       <If when={!!name() && problem()}><Explain>{problem()}</Explain></If>
-      <Button variant="primary" label={id ? "保存成员" : "创建成员"} disabled={!!problem() || busy() || !!activeThread()}
+      <Button variant="primary" label={id ? "保存成员" : "创建成员"} disabled={!!problem() || busy() || running(id)}
         onPress={save} style={{ marginHorizontal: 8, marginTop: 12 }} />
     </View>
   );
@@ -76,7 +77,7 @@ export function AssignmentForm() {
           <Field label="任务内容" multiline value={text()} onChange={(v) => !busy() && edits.update((old) => ({ ...old, [selected()]: v }))}
             description="只发送上面的文字。成员使用自己的项目说明和会话历史。" />
           <If when={target()?.existing}><Explain>这个 Quest 已派给该成员，再次确认会新建一项任务。</Explain></If>
-          <Button label="确认分派" variant="primary" onPress={submit} disabled={!text().trim() || !!activeThread() || busy()}
+          <Button label="确认分派" variant="primary" onPress={submit} disabled={!text().trim() || running(selected()) || busy()}
             style={{ marginHorizontal: 8, marginTop: 10 }} />
         </View>
       }>
@@ -98,7 +99,7 @@ export function AssignmentForm() {
           <If when={!visibleProjects().length}><ListItem label="新建项目" icon="folder-plus" onPress={newProject} /></If>
         </If>
       </If>
-      <If when={busy() || activeThread()}><Explain>{busy() ? "正在准备会话…" : "请等待当前回合结束后再分派。"}</Explain></If>
+      <If when={busy() || running(selected())}><Explain>{busy() ? "正在准备会话…" : "这位成员正在执行任务，请选择其他成员。"}</Explain></If>
     </View>
   );
 }

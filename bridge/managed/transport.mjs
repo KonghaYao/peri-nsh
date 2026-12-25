@@ -164,6 +164,7 @@ export function createTransport(config) {
   const history = createHistory(client)
   return {
     prepare: client.prepare,
+    sessionForCreation: client.sessionForCreation,
     list: client.list,
     load: history.load,
     search: history.search,

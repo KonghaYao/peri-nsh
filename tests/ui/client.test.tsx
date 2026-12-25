@@ -160,7 +160,7 @@ test("停止请求等待终态，确认后可继续发送", async () => {
   await a.press("发送");
   await a.waitFor("停止生成");
   await a.press("停止生成");
-  expect(payload(a, "cancel")).toEqual({ turnId: payload(a, "send").turnId });
+  expect(payload(a, "cancel")).toEqual({ sessionId: payload(a, "send").sessionId, turnId: payload(a, "send").turnId });
   expect(a.shows("已停止")).toBe(false);
   await a.waitFor("已停止");
   await a.type("消息", "第二轮");

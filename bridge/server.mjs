@@ -82,9 +82,6 @@ function launcher(desktop, env, onExit) {
 }
 
 function createApi({ cwd, desktop, transport, turns, workspaces, git, instanceId, webSession, launch, mini, consumeLaunch }) {
-  let busy = false
-  let reading = false
-
   async function prepareProjectWorktree(projectId, { sessionId, sessionCwd }, signal) {
     const workspace = await workspaces.read().then((record) => record.workspace, () => null)
     const url = workspace?.projects.find((project) => project.id === projectId)?.git?.url
@@ -100,9 +97,6 @@ function createApi({ cwd, desktop, transport, turns, workspaces, git, instanceId
 
   return async (req, res, auth = {}) => {
     const method = req.url.slice('/api/'.length)
-    const reserve = method === 'send' || method === 'resume'
-    if (reserve && (busy || reading)) throw new HttpError(409, '已有请求执行中，请稍后重试')
-    if (reserve) reading = true
     let body
     try {
       const limit = method === 'send'
@@ -117,8 +111,6 @@ function createApi({ cwd, desktop, transport, turns, workspaces, git, instanceId
         throw new HttpError(400, error.message, 'invalid_input', { cause: error })
       }
       throw error
-    } finally {
-      if (reserve) reading = false
     }
     if (res.destroyed && !MCP_WRITE.has(method)) return
     validate(method, body)
@@ -185,25 +177,16 @@ function createApi({ cwd, desktop, transport, turns, workspaces, git, instanceId
       case 'permission':
       case 'answer':
         return json(res, await turns.control(method, body))
-    }
-    // Reads are independent. Only session creation and foreground turns share this slot.
-    if (busy || reading) throw new HttpError(409, 'Peri 正在处理其他请求，请稍后重试')
-    busy = true
-    try {
-      switch (method) {
-        case 'send':
-        case 'resume':
-          return await turns[method](body, res)
-        case 'prepare':
-          return await whileOpen(res, (signal) => transport.prepare(body.sessionId, body.title, body.model, {
-            signal, creationId: req.headers['idempotency-key'],
-            ...(body.projectId && mini?.mode === 'managed' && mini.workspaceRoot && {
-              prepareWorktree: (session) => prepareProjectWorktree(body.projectId, session, signal),
-            }),
-          }))
-      }
-    } finally {
-      busy = false
+      case 'send':
+      case 'resume':
+        return turns[method](body, res)
+      case 'prepare':
+        return whileOpen(res, (signal) => turns.prepare(body, {
+          signal, creationId: req.headers['idempotency-key'],
+          ...(body.projectId && mini?.mode === 'managed' && mini.workspaceRoot && {
+            prepareWorktree: (session) => prepareProjectWorktree(body.projectId, session, signal),
+          }),
+        }))
     }
   }
 }

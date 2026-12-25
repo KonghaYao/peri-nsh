@@ -1,5 +1,5 @@
 import { Text, View, signal, token } from "nsh";
-import { activeThread } from "../../state/workspace";
+import { current } from "../../state/workspace";
 import { close } from "../../state/shell";
 import { threads } from "../../state/sessions";
 import { ask, answer, answering, reply, confirmRecovery, type Question } from "../../chat/turn";
@@ -88,7 +88,7 @@ export function Approval() {
   const request = ask();
   if (!request) return <View />;
   if (request.type === "question") return <Choices request={request} />;
-  const title = () => threads().find((t) => t.id === activeThread())?.title || "Peri";
+  const title = () => threads().find((t) => t.id === current())?.title || "Peri";
   return (
     <View>
       <Explain>{"发起会话 · " + title()}</Explain>

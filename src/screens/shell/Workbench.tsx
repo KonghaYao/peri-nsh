@@ -1,5 +1,6 @@
-import { cleanup, createAnimatedValue, effect, keymap, reduceMotion, signal, Text, token, untracked, View, type ViewRef } from "nsh";
-import { observe, busy, epoch, activeThread, collapsed, current, ready, storageError } from "../../state/workspace";
+import { activeSessions, running } from "../../state/live";
+import { computed, cleanup, createAnimatedValue, effect, keymap, reduceMotion, signal, Text, token, untracked, View, type ViewRef } from "nsh";
+import { observe, busy, epoch, collapsed, current, ready, storageError } from "../../state/workspace";
 import { closeDrawer, compact, drawer, openPage, page, settingsOpen, returnToWorkspace, panel, show, close, toast, clearToast } from "../../state/shell";
 import { isChief, threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
@@ -17,7 +18,7 @@ import { Mcp } from "../workspace/Mcp";
 import { Dialog, dismiss } from "./Dialog";
 import { autoConnect, connecting, web } from "../../client/api";
 import { runningLabel } from "../../chat/taskStatus";
-import { ask, loadHistory, stop } from "../../chat/turn";
+import { ask, loadHistory, stop, waitingFor } from "../../chat/turn";
 
 function Drawer() {
   const mounted = signal(false);
@@ -57,6 +58,12 @@ function Drawer() {
 }
 
 export function Workbench() {
+  // Prefer a session needing a decision. Background controls bind to the
+  // displayed owner, independently of the composer in the foreground.
+  const background = computed(() => {
+    const others = activeSessions().filter((id) => page() !== "chat" || id !== current());
+    return others.find((id) => waitingFor(id)) ?? others[0] ?? "";
+  });
   const notice = entrance("popup", () => !ask() && !panel() ? storageError() || toast() : "");
   let main: ViewRef | undefined;
   effect(() => {
@@ -93,7 +100,7 @@ export function Workbench() {
     if (ask() || panel() || drawer()) return dismiss();
     if (page() !== "chat") return returnToWorkspace();
     if (dismissComposerMenu() || dismissThreadSearch()) return;
-    if (activeThread() && activeThread() === current()) stop();
+    if (running(current())) stop();
   }, { when: "always" });
   return (
     <View style={{ flex: 1, backgroundColor: token("background") }}>
@@ -106,7 +113,7 @@ export function Workbench() {
             <If when={collapsed() || compact()}>
               <Topbar />
             </If>
-            <If when={activeThread() && (page() !== "chat" || activeThread() !== current())}>
+            <If when={background()}>
               <View
                 style={{
                   ...row,
@@ -118,11 +125,11 @@ export function Workbench() {
               >
                 <Button
                   accessibilityLabel="返回运行中的聊天"
-                  label={runningLabel() + " · " + (threads().find((t) => t.id === activeThread())?.title || "Peri")}
-                  onPress={() => openThread(activeThread())}
+                  label={runningLabel(background()) + " · " + (threads().find((t) => t.id === background())?.title || "Peri")}
+                  onPress={() => openThread(background())}
                   style={{ flex: 1 }}
                 />
-                <IconButton accessibilityLabel="停止生成" icon="square" iconSize={15} onPress={stop} />
+                <IconButton accessibilityLabel={"停止后台生成 · " + (threads().find((t) => t.id === background())?.title || "Peri")} icon="square" iconSize={15} onPress={() => stop(background())} />
               </View>
             </If>
             <ChatWorkspace />

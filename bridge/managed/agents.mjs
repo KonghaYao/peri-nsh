@@ -121,6 +121,13 @@ export function createAgentClient({ cwd, baseUrl, apiKey, fetch: request = globa
     return scoped(await call(path(id), { signal }), id)
   }
 
+  function sessionForCreation(creationId) {
+    if (typeof creationId !== 'string' || !creationPattern.test(creationId)) {
+      throw new HttpError(400, '请检查会话创建标识')
+    }
+    return prefix + creationId
+  }
+
   async function prepare(sessionId, title, model, { signal, creationId, prepareWorktree } = {}) {
     let row
     if (sessionId) {
@@ -129,11 +136,9 @@ export function createAgentClient({ cwd, baseUrl, apiKey, fetch: request = globa
       await prepareWorktree?.({ sessionId: row.id, sessionCwd: row.cwd ?? null })
     } else {
       // Mini 按逻辑标识排序；时间前缀让最近创建的会话出现在首页。
-      if (creationId !== undefined && (typeof creationId !== 'string' || !creationPattern.test(creationId))) {
-        throw new HttpError(400, '请检查会话创建标识')
-      }
-      const logicalId = prefix + (creationId ?? (String(Date.now()).padStart(13, '0') + '-' + randomUUID()))
-      path(logicalId)
+      const logicalId = sessionForCreation(creationId === undefined
+        ? String(Date.now()).padStart(13, '0') + '-' + randomUUID()
+        : creationId)
       const name = Array.from(title?.trim().replace(/\s+/g, ' ') ?? '').slice(0, 48).join('')
       const body = {
         logicalId,
@@ -193,7 +198,7 @@ export function createAgentClient({ cwd, baseUrl, apiKey, fetch: request = globa
   }
 
   return {
-    list, get, prepare, pages, turn,
+    list, get, prepare, sessionForCreation, pages, turn,
     post(id, event, key, signal) {
       return call(path(id) + '/events', { body: { events: [event] }, expected: 202, signal, key })
     },

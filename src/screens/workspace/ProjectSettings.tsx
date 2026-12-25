@@ -1,6 +1,6 @@
 import { membersProblem, newMember } from "../../state/team";
 import { signal, View, Text, token, windowSize } from "nsh";
-import { activeThread, busy, collapsed, data, navigate, project } from "../../state/workspace";
+import { busy, collapsed, data, navigate, project } from "../../state/workspace";
 import { compact, phone, show } from "../../state/shell";
 import { agentDrafts, editProjectDraft, editProjectSettings, projectDraft } from "../../state/projectDraft";
 import { cloneState } from "../../state/git";
@@ -23,7 +23,7 @@ export function ProjectForm() {
   const gitExpanded = signal(false);
   const gitOptional = () => isNew() && !!agentDrafts().length && !projectDraft().gitUrl;
   const submitted = () => isNew() && !!projectDraft().projectId;
-  const waiting = () => !!agentDrafts().length && (busy() || !!activeThread());
+  const waiting = () => !!agentDrafts().length && busy();
   const urlError = () => {
     if (!tried()) return "";
     const value = projectDraft().gitUrl.trim();

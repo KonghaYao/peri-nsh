@@ -1,14 +1,13 @@
 import { transition } from "../../ui/motion";
 import { computed, signal, Text, View, token, windowSize } from "nsh";
 import type { Thread } from "../../domain";
-import { openPage, page, phone } from "../../state/shell";
-import { visibleProjects, activeThread, allProjects, busy, navigate, cursor } from "../../state/workspace";
+import { fail, openPage, page, phone } from "../../state/shell";
+import { visibleProjects, allProjects, busy, navigate, cursor } from "../../state/workspace";
 import { editMember } from "../../state/team";
 import { recents, thread, threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { refreshSessions } from "../../chat/history";
 import { forgetThread, updateThread } from "../../workspace/projects";
-import { guarded } from "../../client/api";
 import { Explain, Section } from "../../ui/form";
 import { hover, row } from "../../ui/controls";
 import { Button, Empty, Icon, IconButton, ListItem, Separator } from "../../ui/index";
@@ -112,8 +111,8 @@ export function SessionsWorkspace() {
   const archived = computed(() => threads().filter((t) => t.archived).sort((a, b) => b.updated - a.updated));
   const archive = () => page() === "archive";
   const items = () => archive() ? archived() : recents();
-  const locked = () => busy() || !!activeThread();
-  const sync = (more = false) => void guarded(() => refreshSessions(more));
+  const locked = () => busy();
+  const sync = (more = false) => void refreshSessions(more).catch(fail);
   return (
     <WorkspacePage testID="sessions-workspace" title="会话管理" width={840}
       action={<IconButton accessibilityLabel="刷新 Peri 会话" tooltip="刷新 Peri 会话"

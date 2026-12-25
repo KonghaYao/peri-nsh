@@ -1,7 +1,8 @@
+import { running } from "../../state/live";
 import { Text, View, computed, effect, signal, token } from "nsh";
 import { dateLabel, type Source, type Thread } from "../../domain";
 import { adding, phone, show, tab, setSourceId, setTab } from "../../state/shell";
-import { activeThread, group, sources } from "../../state/workspace";
+import { group, sources } from "../../state/workspace";
 import { chats } from "../../state/sessions";
 import { draft, draftStatus } from "../../state/drafts";
 import { openThread } from "../../chat/navigation";
@@ -35,7 +36,7 @@ function ProjectSource(p: { item: () => Source }) {
 
 function RecentChat(p: { item: () => Thread }) {
   const item = p.item;
-  const status = computed(() => activeThread() === item().id ? "生成中" : draftStatus("t:" + item().id));
+  const status = computed(() => running(item().id) ? "生成中" : draftStatus("t:" + item().id));
   return (
     <View style={{ paddingVertical: 3, borderBottomWidth: 1, borderColor: token("border") }}>
       <View role="button" accessibilityLabel={"打开 " + item().title} class={hover}

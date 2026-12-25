@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startBridge } from '../../bridge/server.mjs'
+import { createTurns } from '../../bridge/http/turn.mjs'
 import { gitStateFile, gitWorkspaceDir } from '../../bridge/git.mjs'
 import { miniKey, miniServer } from './mini-fixture.mjs'
 
@@ -635,10 +636,84 @@ async function checkDuringStream(post) {
   assert.deepEqual(list.sessions, [{ sessionId: 'other' }])
   assert.deepEqual(history, { sessionId: 'other', messages: [{ text: 'saved' }] })
   assert.deepEqual(mcp, { logicalId: 'other', initPhase: 'ready', servers: [], truncated: false })
-  await status(post('prepare'), 409)
-  await status(post('send', { sessionId: 'other', turnId: 'turn_input_b', text: 'test' }), 409)
-  await status(post('resume', { sessionId: 'other', turnId: 'turn_input_c' }), 409)
+  await status(post('prepare', { sessionId: 's' }), 409)
+  await status(post('send', { sessionId: 's', turnId: 'turn_input_b', text: 'test' }), 409)
+  await status(post('resume', { sessionId: 's', turnId: 'turn_input_c' }), 409)
 }
+
+test('a background submission shares foreground admission and releases it on failure', async () => {
+  const turns = createTurns({})
+  const done = Promise.withResolvers()
+  const pending = turns.withSession('a', () => done.promise)
+  assert.equal(turns.busy('a'), true)
+  assert.equal(turns.busy('b'), false)
+  assert.equal(await turns.withSession('b', () => 'independent'), 'independent')
+  await assert.rejects(turns.send({ sessionId: 'a' }), { code: 'PERI_BUSY' })
+  await assert.rejects(turns.resume({ sessionId: 'a' }), { code: 'PERI_BUSY' })
+  await assert.rejects(turns.prepare({ sessionId: 'a' }, {}), { code: 'PERI_BUSY' })
+  done.reject(new Error('stopped'))
+  await assert.rejects(pending, /stopped/)
+  assert.equal(turns.busy('a'), false)
+})
+
+test('independent sessions stream concurrently and route controls to the matching reader',
+  { timeout: 5000 }, async (t) => {
+    const received = []
+    async function run({ sessionId, turnId, signal, onControl, onEvent }) {
+      const stop = Promise.withResolvers()
+      signal.addEventListener('abort', stop.resolve, { once: true })
+      onControl(async (method) => {
+        received.push([sessionId, turnId, method])
+        if (method === 'cancel') stop.resolve()
+        else onEvent({ type: 'delta', text: sessionId + '-' + method })
+      })
+      onEvent({ type: 'session', sessionId })
+      await stop.promise
+      signal.throwIfAborted()
+      return { sessionId, stopReason: 'cancelled', text: sessionId }
+    }
+    const { post } = await setup(t, {
+      send: run, resume: run,
+      async prepare(sessionId) { return { sessionId: sessionId ?? 'new' } },
+    })
+    const a = { sessionId: 'a', turnId: 'alpha' }
+    const b = { sessionId: 'b', turnId: 'beta' }
+    const first = frames(await post('send', { ...a, text: 'one' }))
+    assert.deepEqual((await first.next()).value, { type: 'session', sessionId: 'a' })
+    assert.equal((await status(post('prepare'), 200)).sessionId, 'new')
+    assert.equal((await status(post('prepare', { sessionId: 'b' }), 200)).sessionId, 'b')
+    const second = frames(await post('send', { ...b, text: 'two' }))
+    assert.deepEqual((await second.next()).value, { type: 'session', sessionId: 'b' })
+    await status(post('resume', { sessionId: 'c', turnId: a.turnId }), 409)
+    const permit = { requestId: 'shared', optionId: 'approve' }
+    const answer = { requestId: 'shared', action: 'decline' }
+    for (const [method, fields] of [['permission', permit], ['answer', answer], ['cancel', {}]]) {
+      await status(post(method, { ...fields, ...a, sessionId: 'b' }), 409)
+      await status(post(method, { ...fields, ...a, sessionId: null }), 400)
+    }
+    assert.deepEqual(received, [])
+    await status(post('permission', { ...b, ...permit }), 200)
+    assert.equal((await second.next()).value.text, 'b-permission')
+    await status(post('answer', { ...a, ...answer }), 200)
+    assert.equal((await first.next()).value.text, 'a-answer')
+    await status(post('cancel', b), 200)
+    assert.equal((await second.next()).value.stopReason, 'cancelled')
+    assert.ok((await second.next()).done)
+    await status(post('cancel', b), 409)
+    const again = frames(await post('resume', { sessionId: 'b', turnId: 'gamma' }))
+    assert.equal((await again.next()).value.sessionId, 'b')
+    // Legacy requests still address one unique reader, even with two live streams.
+    await status(post('cancel', { turnId: a.turnId }), 200)
+    assert.equal((await first.next()).value.stopReason, 'cancelled')
+    assert.ok((await first.next()).done)
+    await status(post('cancel', { sessionId: 'b', turnId: 'gamma' }), 200)
+    assert.equal((await again.next()).value.stopReason, 'cancelled')
+    assert.ok((await again.next()).done)
+    assert.deepEqual(received, [
+      ['b', 'beta', 'permission'], ['a', 'alpha', 'answer'], ['b', 'beta', 'cancel'],
+      ['a', 'alpha', 'cancel'], ['b', 'gamma', 'cancel'],
+    ])
+  })
 
 test('streaming allows cross-session reads while permission and answer controls wait for the gateway', async (t) => {
   const calls = []
@@ -711,7 +786,7 @@ test('resume follows an existing turn and cancellation waits for the gateway res
   await status(post('cancel', { turnId: body.turnId }), 409)
 })
 
-test('disconnect aborts a pending turn and releases the exclusive slot', { timeout: 5000 }, async (t) => {
+test('disconnect aborts only the local reader and releases its session', { timeout: 5000 }, async (t) => {
   const stop = Promise.withResolvers()
   const { post } = await setup(t, {
     async send({ signal, onEvent }) {
@@ -723,12 +798,16 @@ test('disconnect aborts a pending turn and releases the exclusive slot', { timeo
     async list() {
       return { sessions: [] }
     },
+    async prepare(sessionId) {
+      return { sessionId }
+    },
   })
   const res = await post('send', { sessionId: 's', turnId: 'disconnect', text: 'first' })
   const reader = res.body.getReader()
   assert.ok((await reader.read()).value.byteLength)
   await reader.cancel()
   await stop.promise
+  await status(post('prepare', { sessionId: 's' }), 200)
   await status(post('list'), 200)
 })
 
@@ -790,21 +869,23 @@ test('a stalled reader has a bounded write queue and does not block the next tur
   await status(post('list'), 200)
 })
 
-test('shutdown aborts the stream and closes the HTTP listener', { timeout: 5000 }, async (t) => {
-  const decision = Promise.withResolvers()
+test('shutdown aborts every stream and closes the HTTP listener', { timeout: 5000 }, async (t) => {
+  const stopped = new Set()
   const { post, close, origin } = await setup(t, {
-    async send({ signal, onEvent }) {
+    async send({ signal, onEvent, sessionId }) {
       onEvent({ type: 'delta', text: 'active' })
-      signal.addEventListener('abort', decision.resolve, { once: true })
-      await decision.promise
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+      stopped.add(sessionId)
       signal.throwIfAborted()
     },
   })
-  const response = await post('send', { sessionId: 's', turnId: 'shutdown', text: 'go' })
-  const reader = response.body.getReader()
-  await reader.read()
+  for (const sessionId of ['a', 'b']) {
+    const response = await post('send', { sessionId, turnId: 'shutdown-' + sessionId, text: 'go' })
+    const reader = response.body.getReader()
+    await reader.read()
+  }
   await close()
-  await decision.promise
+  assert.deepEqual(stopped, new Set(['a', 'b']))
   await assert.rejects(fetch(origin))
 })
 
@@ -890,7 +971,7 @@ test('desktop clients need both the pairing code and the bound instance', async 
   await status(post('list', {}, { headers: { ...paired, 'X-Peri-Instance': instanceId } }), 200)
 })
 
-test('a prompt upload reserves the bridge until its body is read', { timeout: 5000 }, async (t) => {
+test('a slow upload does not reserve a session before validation', { timeout: 5000 }, async (t) => {
   const { origin, headers, post } = await setup(t, {
     async prepare() {
       return { sessionId: 's' }
@@ -914,7 +995,7 @@ test('a prompt upload reserves the bridge until its body is read', { timeout: 50
   pending.flushHeaders()
   await ready.promise
   try {
-    await status(post('prepare'), 409)
+    await status(post('prepare'), 200)
     await status(post('info'), 200)
   } finally {
     pending.end(JSON.stringify({ sessionId: 's', turnId: 'upload', text: 'hello' }))

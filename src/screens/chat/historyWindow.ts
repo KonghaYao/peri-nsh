@@ -1,7 +1,8 @@
+import { running } from "../../state/live";
 import { batch, cleanup, computed, effect, signal, untracked, type ListRef, type ViewRef } from "nsh";
 import { leaveHistory, readPage, type History } from "../../chat/history";
 import { searchIntent, setSearchIntent } from "../../chat/navigation";
-import { activeThread, current, epoch, histories } from "../../state/workspace";
+import { current, epoch, histories } from "../../state/workspace";
 import type { Message } from "../../domain";
 
 type Match = History & { index: number; total: number; focus: number; excerpt?: string };
@@ -221,7 +222,7 @@ export function historyWindow() {
     const next = current(), version = epoch();
     const intent = searchIntent();
     const switched = next !== id || version !== generation;
-    const first = tail()[0], active = !!next && activeThread() === next;
+    const first = tail()[0], active = !!next && running(next);
     const starting = active && !wasActive;
     wasActive = active;
     if (!switched && first === head && !starting && intent?.id !== next) return;

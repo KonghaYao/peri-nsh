@@ -1,6 +1,7 @@
+import { running } from "../../state/live";
 import { List, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
 import { historyWindow } from "./historyWindow";
-import { activeThread, current, group, histories, navigate, project } from "../../state/workspace";
+import { current, group, histories, navigate, project } from "../../state/workspace";
 import { compact, chatCovered, page, phone, show } from "../../state/shell";
 import { thread } from "../../state/sessions";
 import { taskSource, isChief } from "../../state/team";
@@ -23,7 +24,7 @@ function Conversation() {
   const { messages, following, searching, query, total, hit, marked, move, pending } = view;
   const quests = questWindow(messages, marked);
   const last = () => messages().at(-1);
-  const isActive = () => !!current() && activeThread() === current();
+  const isActive = () => !!current() && running(current());
   // An empty viewport while fetching history or restoring a turn is transient.
   const empty = () => !!current() && !messages().length && histories()[current()]?.loaded &&
     !isActive() && !searching() && !pending() && view.live() && !view.error() && !view.older() && !view.newer();

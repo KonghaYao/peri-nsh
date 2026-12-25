@@ -1,9 +1,10 @@
+import { running } from "./live";
 import { batch, signal } from "nsh";
 import { type Message, type Member, type TaskLink, uid } from "../domain";
 import { MEMBER_NAME_MAX, MEMBER_ROLE_MAX } from "../../shared/workspace.mjs";
 import { ensureSession } from "../client/api";
 import { openThread } from "../chat/navigation";
-import { busy, activeThread, setBusy, current, data, change, epoch, flush, navigate, storageError } from "./workspace";
+import { busy, setBusy, current, data, change, epoch, flush, navigate, storageError } from "./workspace";
 import { show, tell, visit } from "./shell";
 import { canAssign, chiefId, mergeHistory, nameConflict, thread } from "./sessions";
 export { canAssign, chiefId, isChief } from "./sessions";
@@ -65,7 +66,7 @@ export async function saveMember(value: Member) {
   if (!id) return preparePerson(project, member);
   const link = data().sessions[id];
   if (!link || id !== current() || link.project !== project || link.chief) return tell("会话已变更");
-  if (busy() || activeThread() === id) return tell("请先结束当前操作");
+  if (busy() || running(id)) return tell("请先结束当前操作");
   change({ sessions: { ...data().sessions, [id]: { ...link, member } } });
   navigate(project, id);
   await flush();
@@ -101,7 +102,7 @@ const retryKeys = new Map<string, string>();
 type Creation = { kind: "single"; member?: Member } | { kind: "template"; members: Member[] };
 
 async function prepareSessions(projectId: string, creation: Creation) {
-  if (busy() || activeThread()) {
+  if (busy()) {
     tell("请先结束当前操作");
     return false;
   }

@@ -95,9 +95,9 @@ const schemas = new Map([
   ['prepare', ['sessionId', 'title', 'model', 'projectId']],
   ['send', ['turnId', 'sessionId', 'text']],
   ['resume', ['turnId', 'sessionId']],
-  ['cancel', ['turnId']],
-  ['permission', ['turnId', 'requestId', 'optionId']],
-  ['answer', ['turnId', 'requestId', 'action', 'content']],
+  ['cancel', ['sessionId', 'turnId']],
+  ['permission', ['sessionId', 'turnId', 'requestId', 'optionId']],
+  ['answer', ['sessionId', 'turnId', 'requestId', 'action', 'content']],
   ['workspace', []],
   ['templates', []],
   ['workspace/save', ['baseRevision', 'workspace']],
@@ -116,6 +116,7 @@ const schemas = new Map([
   ['mcp/update', ['localName', 'version', 'planTag', 'sessionId']],
 ])
 
+const optionalSession = new Set(['prepare', 'cancel', 'permission', 'answer'])
 const mcpMethods = new Set([
   'mcp', 'mcp/market/list', 'mcp/market/detail', 'mcp/check', 'mcp/doctor',
   'mcp/install', 'mcp/uninstall', 'mcp/update', 'mcp/settings', 'mcp/configure',
@@ -243,7 +244,7 @@ export function validate(method, body) {
     if (!/^[a-zA-Z0-9_-]+$/.test(body.turnId)) throw new HttpError(400, '请检查 turnId')
   }
   if (allowed.includes('requestId')) id(body.requestId, 'requestId')
-  if (allowed.includes('sessionId') && (method !== 'prepare' || 'sessionId' in body)) id(body.sessionId, 'sessionId')
+  if (allowed.includes('sessionId') && (!optionalSession.has(method) || 'sessionId' in body)) id(body.sessionId, 'sessionId')
   switch (method) {
     case 'workspace/save': {
       if (

@@ -1,7 +1,8 @@
+import { hasActivity } from "../../state/live";
 import { View, signal, Text, token } from "nsh";
 import { exportText } from "../../storage/export";
 import { connect, web, pending, setPending } from "../../client/api";
-import { unreadable, activeThread, busy, current, ready } from "../../state/workspace";
+import { unreadable, busy, current, ready } from "../../state/workspace";
 import { close, fail, openPage, phone, tell } from "../../state/shell";
 import { cwd, miniMode, pairing, port } from "../../state/connection";
 import { model, setModel } from "../../state/drafts";
@@ -44,12 +45,12 @@ export function Connect() {
           miniMode() === "external" ? "已连接外部 Mini。退出客户端不会关闭该服务。" :
           "桌面配对码仅用于连接本机启动器。"}
       </Explain>
-      <If when={activeThread()}><Explain>当前会话正在生成，结束后即可重新连接。</Explain></If>
+      <If when={hasActivity()}><Explain>当前会话正在生成，结束后即可重新连接。</Explain></If>
       <Button
         variant="primary"
         label={busy() ? "正在连接…" : ready() ? "重新连接" : "连接本机 Peri"}
         onPress={() => void connect(address(), web && !secret().trim() ? pairing() : secret())}
-        disabled={busy() || !!activeThread()}
+        disabled={busy() || !!hasActivity()}
         style={{ marginHorizontal: 8, marginTop: 10, alignSelf: ready() && !phone() ? "flex-end" : "stretch" }}
         paddingX={20}
       />

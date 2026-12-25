@@ -53,7 +53,7 @@ test("恢复待答复回合，单选、多选和文本一起交回 Mini，不重
   await a.press("提交回答");
   await a.waitUntil(() => sent(a, "answer").length > 0);
   expect(payload(a, "answer")).toEqual({
-    turnId, action: "accept", requestId: "ask-now",
+    sessionId, turnId, action: "accept", requestId: "ask-now",
     content: { ask_user_question_0: "local", ask_user_question_1: ["test", "type"], ask_user_question_2: "输出覆盖率" },
   });
   expect(sent(a, "permission")).toHaveLength(0);
@@ -82,7 +82,7 @@ for (const action of ["decline", "cancel"]) {
     if (action === "decline") await a.press("跳过问题");
     else await a.keyboard.press("escape");
     await a.waitUntil(() => sent(a, "answer").length > 0);
-    expect(payload(a, "answer")).toEqual({ turnId: payload(a, "send").turnId, requestId: "ask-now", action });
+    expect(payload(a, "answer")).toEqual({ sessionId: payload(a, "send").sessionId, turnId: payload(a, "send").turnId, requestId: "ask-now", action });
     expect(sent(a, "permission")).toHaveLength(0);
   });
 }
@@ -167,7 +167,7 @@ test("确认帧之前请求停止会等待对应回合可控", async () => {
   expect(sent(a, "cancel")).toHaveLength(0);
   await a.waitFor("已停止");
   expect(sent(a, "cancel")).toHaveLength(1);
-  expect(payload(a, "cancel")).toEqual({ turnId: payload(a, "send").turnId });
+  expect(payload(a, "cancel")).toEqual({ sessionId: payload(a, "send").sessionId, turnId: payload(a, "send").turnId });
 });
 
 test("思考、计划和上下文用量从流送到回复，重连后忽略重复思考片段", async () => {

@@ -1,6 +1,7 @@
+import { running } from "../state/live";
 import { batch } from "nsh";
 import { api, post, type HistoryPage } from "../client/api";
-import { activeThread, current, cursor, epoch, histories, remote, setCursor, setRemote } from "../state/workspace";
+import { current, cursor, epoch, histories, remote, setCursor, setRemote } from "../state/workspace";
 import { discover, mergeHistory, threads } from "../state/sessions";
 import type { Message } from "../domain";
 
@@ -44,15 +45,15 @@ export function leaveHistory(id: string, generation: number) {
 export async function loadTail(
   id: string, force: boolean, resume: (id: string, turnId: string) => Promise<void>,
 ): Promise<boolean> {
-  if (activeThread() === id) return false;
+  if (running(id)) return false;
   const generation = epoch(), key = generation + ":" + id;
-  const running = loads.get(key);
-  if (running) return running.task;
+  const existing = loads.get(key);
+  if (existing) return existing.task;
   const cached = histories()[id];
   // Periodically fold locally appended turns into a fresh server page.
   if (!force && cached?.loaded && cached.messages.length < 128) return true;
   const controller = new AbortController();
-  const valid = () => generation === epoch() && activeThread() !== id && threads().some((t) => t.id === id);
+  const valid = () => generation === epoch() && !running(id) && threads().some((t) => t.id === id);
   if (!valid()) return false;
   mergeHistory(id, { loading: true, loaded: false, error: "" });
   const owns = () => loads.get(key)?.controller === controller;
@@ -62,16 +63,15 @@ export async function loadTail(
       if (!owns() || !valid()) return false;
       const pending = result.status === "in_progress" || result.status === "requires_action";
       if (pending && !result.turnId) throw Error("缺少活动回合标识，请重新读取历史");
-      const blocked = pending && !!activeThread();
       mergeHistory(id, {
         messages: result.messages,
         older: result.older,
         model: result.model,
         loaded: !pending,
         loading: false,
-        error: blocked ? "请先结束当前回合，再重试恢复此会话" : "",
+        error: "",
       });
-      if (pending && !blocked && current() === id) void resume(id, result.turnId!);
+      if (pending && current() === id) void resume(id, result.turnId!);
       return !pending;
     } catch (e) {
       if (owns() && valid()) mergeHistory(id, { loading: false, loaded: false, error: e instanceof Error ? e.message : String(e) });

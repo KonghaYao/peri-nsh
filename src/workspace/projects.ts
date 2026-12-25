@@ -1,5 +1,6 @@
+import { running } from "../state/live";
 import { type Project, type Thread, uid } from "../domain";
-import { busy, epoch, activeThread, change, data, navigate, flush, flushAndNotify } from "../state/workspace";
+import { busy, epoch, change, data, navigate, flush, flushAndNotify } from "../state/workspace";
 import { close, tell, visit } from "../state/shell";
 import { requestClone } from "../state/git";
 import { thread, nameConflict, archiveSession, linkSession, unlinkSession } from "../state/sessions";
@@ -14,7 +15,7 @@ export async function saveProject(): Promise<boolean> {
   const generation = epoch(), page = visit();
   if (members.length) {
     const problem = membersProblem(members);
-    if (problem || busy() || activeThread()) {
+    if (problem || busy()) {
       tell(problem || "请先结束当前操作");
       return false;
     }
@@ -80,7 +81,7 @@ export async function saveProject(): Promise<boolean> {
   return true;
 }
 export function discardProject() {
-  if (activeThread() || busy()) return tell("请先结束当前任务");
+  if (busy() || Object.entries(data().sessions).some(([id, link]) => link.project === data().project && running(id))) return tell("请先结束当前任务");
   const id = data().project;
   if (Object.entries(data().sessions).some(([key, s]) => s.project === id && data().queued?.["t:" + key]))
     return tell("请先取回项目中的待发消息");
@@ -104,7 +105,7 @@ export function discardProject() {
   void flushAndNotify("项目已移除，项目聊天不再显示，资料保留为未分组");
 }
 export function updateThread(t: Thread, fields: Partial<Pick<Thread, "project" | "archived">>) {
-  if (activeThread() === t.id) {
+  if (running(t.id)) {
     tell("请先停止生成");
     return false;
   }
@@ -127,7 +128,7 @@ export function updateThread(t: Thread, fields: Partial<Pick<Thread, "project" |
 export function forgetThread(id: string) {
   const current = thread();
   if (!current || current.id !== id) return;
-  if (activeThread() === id || busy()) return tell("请先结束当前操作");
+  if (running(id) || busy()) return tell("请先结束当前操作");
   if (data().queued?.["t:" + id]) return tell("请先取回待发消息");
   const drafts = { ...data().drafts };
   delete drafts["t:" + id];

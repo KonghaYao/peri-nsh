@@ -1,3 +1,4 @@
+import { hasActivity } from "../state/live";
 import { batch, UrlScheme, signal } from "nsh";
 import {
   desktopAvailable,
@@ -15,7 +16,6 @@ export { ApiError, origin, post, api, web } from "./http";
 import {
   switchWorkspace,
   busy,
-  activeThread,
   ready,
   setBusy,
   setCursor,
@@ -140,7 +140,7 @@ export async function launchDesktop() {
   return api("desktop");
 }
 export async function guarded(f: () => Promise<void>) {
-  if (activeThread() || busy()) {
+  if (hasActivity() || busy()) {
     tell("请先等待当前操作完成，或停止生成");
     return;
   }

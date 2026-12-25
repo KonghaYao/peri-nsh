@@ -4,6 +4,7 @@ import { clearLegacyStorage, LegacyWorkspaceError, openLegacyWorkspace } from ".
 import { workspace, type Workspace, type SessionInfo, type ThreadState } from "../domain";
 import { returnToWorkspace, compact, setTab, tell, toggleDrawer, visit } from "./shell";
 import { setCwd } from "./connection";
+import { hasActivity } from "./live";
 import { api, ApiError } from "../client/http";
 
 const currentState = signal("");
@@ -11,7 +12,7 @@ const dataState = signal(workspace());
 const historiesState = signal<Record<string, ThreadState>>({});
 const readyState = signal(false);
 const unreadableState = signal<string | null>(null);
-const activeThreadState = signal("");
+
 const epochState = signal(0);
 const storageErrorState = signal("");
 
@@ -63,17 +64,11 @@ export const unreadable = () => unreadableState();
 const busyState = signal(false);
 /** Whether a request is in flight (tracked where it is read). */
 export const busy = () => busyState();
-/** The conversation currently running a turn (tracked where it is read). */
-export const activeThread = () => activeThreadState();
 /** The workspace load generation (tracked where it is read). */
 export const epoch = () => epochState();
 /** The latest workspace save error (tracked where it is read). */
 export const storageError = () => storageErrorState();
 
-/** Selects the conversation currently running a turn. */
-export function setActiveThread(next: string) {
-  activeThreadState.set(next);
-}
 /** Applies a transform to the loaded thread histories. */
 export function updateHistories(fn: (all: Record<string, ThreadState>) => Record<string, ThreadState>) {
   historiesState.update(fn);
@@ -172,7 +167,7 @@ export function change(delta: Partial<Workspace>) {
 }
 
 export async function switchWorkspace(path = "", expected = visit(), target?: Target) {
-  if (activeThread()) throw Error("请先结束当前任务");
+  if (hasActivity()) throw Error("请先结束当前任务");
   const pending = flush();
   if (!(await pending)) throw Error("当前工作区未保存，无法切换");
   const key = workspaceKey(path);
@@ -243,7 +238,7 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
     }
     loadedRevision = response.revision;
   }
-  if (expected !== visit() || activeThread()) return false;
+  if (expected !== visit() || hasActivity()) return false;
   if (dirty || writing !== pending) throw Error("当前工作区已更改，请保存后重试");
   batch(() => {
     storeKey = key;

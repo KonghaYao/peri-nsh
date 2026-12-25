@@ -81,7 +81,7 @@ test('same input recovers a lost receipt and the completed turn, never executing
   assert.equal(rejected.code, 'INPUT_REJECTED')
 })
 
-test('closing prepare releases the foreground slot and reattaches the same committed session',
+test('keyed prepare reserves only its own session and can reattach after disconnect',
   { timeout: 5000 }, async (t) => {
     const entered = Promise.withResolvers(), aborted = Promise.withResolvers()
     const ids = new Set()
@@ -100,6 +100,11 @@ test('closing prepare releases the foreground slot and reattaches the same commi
     const controller = new AbortController()
     const first = post('prepare', { title: 'test' }, controller.signal, key)
     await entered.promise
+    const [sessionId] = ids
+    assert.equal((await post('prepare', { title: 'test' }, undefined, key)).status, 409)
+    assert.equal((await post('prepare', { sessionId })).status, 409)
+    assert.equal((await post('send', { sessionId, turnId: randomUUID(), text: 'busy' })).status, 409)
+    assert.equal((await post('resume', { sessionId, turnId: 'turn_input_' + randomUUID() })).status, 409)
     controller.abort()
     await assert.rejects(first, { name: 'AbortError' })
     await aborted.promise
