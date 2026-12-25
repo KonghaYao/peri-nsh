@@ -1,5 +1,5 @@
 import { transition } from "../../ui/motion";
-import { computed, signal, Text, View, token } from "nsh";
+import { computed, signal, Text, View, token, windowSize } from "nsh";
 import type { Thread } from "../../domain";
 import { openPage, page, phone } from "../../state/shell";
 import { activeThread, allProjects, busy, data, navigate, cursor } from "../../state/workspace";
@@ -126,9 +126,11 @@ export function SessionsWorkspace() {
         {(t) => <SessionRow item={t} project={projects().get(t().project) ?? ""} />}
       </Each>
       <If when={!busy() && !items().length}>
-        <Empty icon={archive() ? "archive" : "message-square"}
-          title={archive() ? "暂无已归档的聊天" : "没有可显示的会话"}
-          detail={archive() ? "在聊天右上角菜单中可以归档。" : "从项目中新建聊天开始使用 Peri。"} />
+        <View style={{ marginTop: Math.max(0, Math.min(108, (windowSize().height - 520) / 4)) }}>
+          <Empty scene={archive() ? "letters" : "birds"}
+            title={archive() ? "暂无已归档的聊天" : "没有可显示的会话"}
+            detail={archive() ? "在聊天右上角菜单中可以归档。" : "从项目中新建聊天开始使用 Peri。"} />
+        </View>
       </If>
       <If when={cursor()}>
         <Button label="加载下一页" icon="chevron-down" iconSize={16} height={44} style={{ marginTop: 10 }}

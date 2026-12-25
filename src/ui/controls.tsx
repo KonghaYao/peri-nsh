@@ -1,4 +1,5 @@
-import { Canvas, Path2D, View, token, type ViewStyle } from "nsh";
+import { Image, View, token, type ViewStyle } from "nsh";
+import mark from "./peri.png";
 
 export const hover = "cursor-pointer hover:bg-accent-hover active:bg-accent-active focus-visible:bg-accent-focus";
 // Shadows share the scrim token's black base so their exact alpha values stay in one place.
@@ -14,24 +15,12 @@ export const row: ViewStyle = { flexDirection: "row", alignItems: "center" };
 export const centered: ViewStyle = { ...row, justifyContent: "center" };
 export const fill: ViewStyle = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 };
 export const maxWidth: ViewStyle = { width: "100%", maxWidth: 784, alignSelf: "center" };
-// The two leaves share a stem; the mark works without a downloaded asset.
-export function Brand(p: { size?: number }) {
-  const badge = token("primary");
-  const stem = token("background");
-  const leaf = token("input");
+
+export function Brand(p: { size: number }) {
   return (
-    <View style={{ ...centered, width: p.size ?? 32, height: p.size ?? 32,
-      borderRadius: (p.size ?? 32) * 0.32, backgroundColor: badge }}>
-      <Canvas
-        style={{width: p.size ?? 32, height: p.size ?? 32, pointerEvents: "none"}}
-        draw={(c, { width }) => {
-          c.scale(width / 32, width / 32);
-          c.fillStyle = stem;
-          c.fill(new Path2D("M9 24V14C9 9.6 12.4 7 16.4 7H24C24 12 21.6 16.5 16.1 16.5H12.6V21C12.6 22.7 11.4 24 9 24Z"));
-          c.fillStyle = leaf;
-          c.fill(new Path2D("M14.5 23.8C14.5 20.3 16.1 18.5 19 18.5H22.8C22.6 21.8 20.9 23.8 17.6 23.8Z"));
-        }}
-      />
+    <View accessibilityElementsHidden style={{ width: p.size, height: p.size, flexShrink: 0,
+      borderRadius: p.size * 0.26, overflow: "hidden", pointerEvents: "none" }}>
+      <Image src={mark} fadeDuration={0} style={{ width: p.size, height: p.size }} />
     </View>
   );
 }

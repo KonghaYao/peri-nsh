@@ -1,7 +1,9 @@
 import { Canvas, Text, View, token, windowSize } from "nsh";
 import { phone } from "../../state/shell";
 import { project } from "../../state/workspace";
+import { chats } from "../../state/sessions";
 import { row } from "../../ui/controls";
+import { Illustration } from "../../ui/illustration";
 
 // Keep the project identity clear without reserving space on a phone or
 // loading a remote image. The contour is drawn once per mounted heading.
@@ -35,7 +37,7 @@ function Landscape() {
 export function ProjectHeading() {
   const description = () => project()?.instructions.trim().replace(/\s+/g, " ");
   return (
-    <View style={{ ...row, gap: 24, marginBottom: phone() ? 20 : 24 }}>
+    <View style={{ ...row, gap: phone() ? 12 : 24, marginBottom: phone() ? 20 : 24 }}>
       <View style={{ flex: 1, gap: 8 }}>
         <Text role="header" style={{ color: token("foreground"), fontSize: phone() ? 25 : 32, fontWeight: 500, numberOfLines: 2 }}>
           {project()?.title}
@@ -44,8 +46,14 @@ export function ProjectHeading() {
           {description() || "今天想一起完成什么？"}
         </Text>
       </View>
-      <If when={windowSize().width >= 1024 && windowSize().height >= 700}>
-        <Landscape />
+      <If when={!chats().length} else={
+        <If when={windowSize().width >= 1024 && windowSize().height >= 700}>
+          <Landscape />
+        </If>
+      }>
+        <If when={windowSize().height >= 560}>
+          <Illustration scene="birds" width={phone() ? 88 : windowSize().width < 1024 ? 124 : 176} />
+        </If>
       </If>
     </View>
   );

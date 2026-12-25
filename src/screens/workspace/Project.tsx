@@ -9,11 +9,8 @@ import { chats } from "../../state/sessions";
 import { draft, edit } from "../../state/drafts";
 import { ProjectActivity } from "./ProjectActivity";
 import { ProjectHeading } from "./ProjectHeading";
-import {
-  Brand,
-  maxWidth,
-  row,
-} from "../../ui/controls";
+import { maxWidth, row } from "../../ui/controls";
+import { Illustration } from "../../ui/illustration";
 import { Button, Icon, IconButton, type Glyph } from "../../ui/index";
 import { Composer, focusDraft } from "../chat/Composer";
 import { GitCloneStatus } from "./GitCloneStatus";
@@ -101,7 +98,9 @@ function ProjectBody() {
                     iconSize={16} tone="secondary" onPress={editProjectSettings} />
                 </View>
                 <Text style={{ color: token("muted-foreground"), fontSize: 13, lineHeight: 21 }}>
-                  仅发送你选中的资料。托管 Mini 在克隆就绪后可在会话原工作目录中使用 Git worktree。
+                  {project()?.git
+                    ? "仅发送你选中的资料。托管 Mini 在克隆就绪后可在会话原工作目录中使用 Git worktree。"
+                    : "只有选中的资料会随消息发送。"}
                 </Text>
               </View>
             }>
@@ -118,7 +117,9 @@ export function Project() {
   return (
     <If when={project() || current()} else={
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 16 }}>
-        <Brand size={48} />
+        <If when={windowSize().height >= 420}>
+          <Illustration scene="sail" width={phone() ? 148 : 192} />
+        </If>
         <Text style={{ color: token("foreground"), fontSize: 25 }}>创建你的第一个项目</Text>
         <Text style={{ fontSize: 15, color: token("secondary-foreground") }}>用项目整理聊天、资料和工作说明。</Text>
         <Button accessibilityLabel="新建项目" label="新建项目" icon="plus" tone="primary" variant="accent" size="lg" paddingX={18} onPress={newProject} />

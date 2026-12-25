@@ -1,18 +1,21 @@
-import { signal, View, Text, token } from "nsh";
-import { data, navigate, project } from "../../state/workspace";
-import { phone, show } from "../../state/shell";
+import { signal, View, Text, token, windowSize } from "nsh";
+import { collapsed, data, navigate, project } from "../../state/workspace";
+import { compact, phone, show } from "../../state/shell";
 import { editProjectDraft, editProjectSettings, projectDraft } from "../../state/projectDraft";
 import { cloneState } from "../../state/git";
 import { discardProject, saveProject } from "../../workspace/projects";
 import { gitUrlProblem } from "../../../shared/git-url.mjs";
 import { Explain } from "../../ui/form";
 import { row } from "../../ui/controls";
+import { Illustration } from "../../ui/illustration";
 import { WorkspacePage } from "../shell/WorkspacePage";
 import { Button, Field, ListItem, Separator } from "../../ui/index";
 import { GitCloneStatus } from "./GitCloneStatus";
 
 export function ProjectForm() {
   const isNew = () => projectDraft().mode === "new";
+  // Allow for the extra top bar when the sidebar is a drawer or collapsed.
+  const roomForIntro = () => windowSize().height >= (compact() || collapsed() ? 800 : 768);
   const tried = signal(false);
   const urlError = () => {
     if (!tried()) return "";
@@ -30,6 +33,14 @@ export function ProjectForm() {
   return (
     <WorkspacePage testID="project-workspace-form" title={isNew() ? "新建项目" : "项目设置"}>
       <View style={{ gap: 10 }}>
+        <If when={isNew() && roomForIntro()}>
+          <View style={{ ...row, gap: phone() ? 12 : 18, marginHorizontal: 8, marginBottom: 6 }}>
+            <Illustration scene="notebook" width={phone() ? 100 : 144} />
+            <Text style={{ flex: 1, fontSize: 14, lineHeight: 22, color: token("secondary-foreground") }}>
+              填好项目名称就能开始。
+            </Text>
+          </View>
+        </If>
         <Field
           label="项目名称"
           value={projectDraft().title}

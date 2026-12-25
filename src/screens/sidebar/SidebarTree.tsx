@@ -220,9 +220,8 @@ export function SidebarTree() {
             </If>
           )}
         </Each>
-        <If when={!allProjects().length}>
-          <View style={{ padding: 14, borderColor: token("border"), borderWidth: 1, borderRadius: 10, gap: 8 }}>
-            <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>创建项目来整理会话和资料</Text>
+        <If when={compact() && !allProjects().length}>
+          <View style={{ paddingHorizontal: 8 }}>
             <Button accessibilityLabel="创建第一个项目" label="新建项目" icon="folder-plus" tone="primary" onPress={newProject} />
           </View>
         </If>

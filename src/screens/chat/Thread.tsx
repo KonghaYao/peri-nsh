@@ -1,11 +1,12 @@
 import { List, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
 import { historyWindow } from "./historyWindow";
-import { activeThread, current, group, navigate, project } from "../../state/workspace";
+import { activeThread, current, group, histories, navigate, project } from "../../state/workspace";
 import { compact, chatCovered, page, phone, show } from "../../state/shell";
 import { thread } from "../../state/sessions";
 import { ask, recover, loadHistory } from "../../chat/turn";
 import { entrance } from "../../ui/motion";
-import { maxWidth, row, shadows } from "../../ui/controls";
+import { fill, maxWidth, row, shadows } from "../../ui/controls";
+import { Illustration } from "../../ui/illustration";
 import { Button, Icon, IconButton, Input } from "../../ui/index";
 import { focusDraft } from "./Composer";
 import { Project } from "../workspace/Project";
@@ -18,6 +19,9 @@ function Conversation() {
   const view = historyWindow();
   const { messages, following, searching, query, total, hit, marked, move, pending } = view;
   const isActive = () => !!current() && activeThread() === current();
+  // An empty viewport while fetching history or restoring a turn is transient.
+  const empty = () => !!current() && !messages().length && histories()[current()]?.loaded &&
+    !isActive() && !searching() && !pending() && view.live() && !view.error() && !view.older() && !view.newer();
   let findField: InputRef | undefined;
   function find() {
     if (!current() || chatCovered() || ask()) return;
@@ -113,6 +117,13 @@ function Conversation() {
           <If when={view.error()?.retry}>
             {(retry) => <Button accessibilityLabel="重试本次读取" label="重试" icon="refresh-cw" onPress={retry()} />}
           </If>
+        </View>
+      </If>
+      <If when={empty()}>
+        <View style={{ ...fill, top: phone() ? 46 : 58, alignItems: "center", justifyContent: "center",
+          gap: 12, overflow: "hidden", pointerEvents: "none" }}>
+          <Illustration scene="birds" width={phone() ? 136 : 176} />
+          <Text style={{ fontSize: 14, lineHeight: 22, color: token("muted-foreground") }}>发送第一条消息，开始对话。</Text>
         </View>
       </If>
       <List testID="conversation" each={messages()} ref={view.attach}

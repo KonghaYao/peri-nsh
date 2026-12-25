@@ -87,6 +87,11 @@ def exercise(page, enter, model, screens):
     settings = page.get_by_test_id("settings-workspace")
     sessions = page.get_by_test_id("sessions-workspace")
     form = page.get_by_test_id("project-workspace-form")
+    sidebar.get_by_role("button", name="更多", exact=True).locator("img").evaluate("img => img.decode()")
+    birds = page.get_by_test_id("spot-birds")
+    expect(birds).to_be_visible()
+    birds.locator("img").evaluate("img => img.decode()")
+    capture("mini-empty-project")
     with page.expect_response("**/api/mcp") as config:
         sidebar.get_by_role("button", name="MCP 插件", exact=True).click()
     assert config.value.ok and config.value.json()["servers"] == []
@@ -131,6 +136,10 @@ def exercise(page, enter, model, screens):
     page.set_viewport_size({"width": 1440, "height": 960})
     button("新建项目").click()
     check_page(form)
+    notebook = form.get_by_test_id("spot-notebook")
+    expect(notebook).to_be_visible()
+    notebook.locator("img").evaluate("img => img.decode()")
+    capture("mini-new-project")
     field("项目名称").fill(PROJECT)
     field("项目说明").fill(PROJECT_RULE)
     button("创建项目").click()
@@ -138,6 +147,7 @@ def exercise(page, enter, model, screens):
     expect(button(PROJECT)).to_be_visible()
     button("编辑项目说明与 Git 绑定").click()
     check_page(form)
+    expect(notebook).to_have_count(0)
     expect(field("项目名称")).to_have_value(PROJECT)
     expect(field("项目说明")).to_have_value(PROJECT_RULE)
     capture("mini-project-settings")
@@ -184,6 +194,7 @@ def exercise(page, enter, model, screens):
     assert all(value not in second["text"] for value in (NOTE, SOURCE, PRIVATE))
     assert model.user_inputs == [("review-model", first["text"]), ("review-model", second["text"])]
     check_bubbles()
+    expect(birds).to_be_hidden()
     capture("mini-chat")
     ok("Verified the selected model ID, project instructions and explicit source selection at the provider")
 

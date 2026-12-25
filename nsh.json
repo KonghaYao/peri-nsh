@@ -1,5 +1,6 @@
 {
   "name": "Peri",
+  "icon": "./src/ui/peri.png",
   "id": "dev.peri-code.workspace",
   "version": "0.1.0",
   "build": 1,
