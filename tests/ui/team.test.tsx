@@ -256,11 +256,15 @@ test("服务接管派单，取消尚未投递的任务不会停止成员正在�
   await choose(a);
   await a.clear("任务内容");
   await a.type("任务内容", "第二项检查");
+  expect(a.shows("逐级自动验收")).toBe(false);
   await a.press("完成后唤醒首席");
   await a.press("确认分派");
   await a.waitFor("排队 1");
   const body = payload(a, "tasks/create");
   expect(body).toMatchObject({ from: "boss", to: "worker", quest, wake: true });
+  expect(body.askBack).toBe(undefined);
+  expect(body.review).toBe(undefined);
+  expect(body.text).not.toContain("ask_back");
   expect(body.text).toContain("第二项检查");
   expect(a.shows("id:sidebar-task >> text:第一项核对")).toBe(true);
   await a.press("查看分派结果 工程师 · 排队中 · 第二项检查");
@@ -311,4 +315,211 @@ test("首席查看未读结果只确认当前任务，自动回报关联原 Ques
   expect(payload(a, "tasks/read")).toEqual({ turn: done.turn });
   expect(sent(a, "send")).toHaveLength(0);
   expect(sent(a, "tasks/create")).toHaveLength(0);
+});
+
+const reviewServer = { headers: webHeaders, body: { ...info, coordination: true, taskReview: true } };
+const sentTask = { from: "boss", to: "worker", quest, turn: "turn_input_work", created: 1,
+  state: "waiting", summary: "核对约定", wake: false };
+const reviewParent = {
+  ...sentTask, quest: "turn_input_parent", turn: quest, to: "lead", review: true, state: "children",
+  children: { total: 0, passed: 0, missing: 1, blocked: 0 },
+};
+
+test("逐级验收默认关闭，与唤醒互斥；只有派单附带主动追问指令", async () => {
+  const a = await openWeb({ network: routes(setup(), {
+    [api + "info"]: reviewServer,
+    [api + "tasks/list"]: { body: { tasks: [] } },
+    [api + "tasks/create"]: r => ({ body: { ...sentTask, turn: JSON.parse(r.body!).turn, state: "queued" } }),
+  }) });
+  await choose(a);
+  expect(a.accessibility("逐级自动验收")?.selected).toBe(false);
+  await a.press("逐级自动验收");
+  expect(a.accessibility("逐级自动验收")?.selected).toBe(true);
+  await a.press("完成后唤醒首席");
+  expect(a.accessibility("逐级自动验收")?.selected).toBe(false);
+  await a.press("逐级自动验收");
+  expect(a.accessibility("完成后唤醒首席")?.selected).toBe(false);
+  await a.press("确认分派");
+  await a.waitUntil(() => sent(a, "tasks/create").length === 1);
+  const body = payload(a, "tasks/create");
+  expect(body).toMatchObject({ review: true, askBack: true, wake: false, quest });
+  expect(body.text).toContain("ask_back");
+  expect(body.text).toContain("交由用户确认");
+  expect(sent(a, "send")).toHaveLength(0);
+});
+
+test("待确认的父任务默认沿用逐级验收，残余建议只能在用户确认后放弃", async () => {
+  const server = setup();
+  const a = await openWeb({ network: routes(server, {
+    [api + "info"]: reviewServer,
+    [api + "tasks/list"]: { body: { tasks: [reviewParent] } },
+    [api + "tasks/create"]: r => ({ body: { ...sentTask, turn: JSON.parse(r.body!).turn, from: "lead", review: true } }),
+    [api + "tasks/resume"]: { body: { ...reviewParent, state: "reviewing" } },
+  }) });
+  await a.press("label:技术负责人");
+  await a.waitFor("分派给 工程师");
+  await a.press("分派给 工程师");
+  expect(a.accessibility("逐级自动验收")?.selected).toBe(true);
+  await a.press("确认分派");
+  await a.waitUntil(() => sent(a, "tasks/create").length === 1);
+  expect(payload(a, "tasks/create")).toMatchObject({ review: true, wake: false, from: "lead", to: "worker", quest });
+  await a.press("任务链");
+  await a.press("查看任务 · 来自 首席执行官");
+  await a.waitFor("1 项建议尚未确认分派");
+  expect(sent(a, "tasks/resume")).toHaveLength(0);
+  await a.press("放弃未确认的分派建议");
+  await a.waitUntil(() => sent(a, "tasks/resume").length === 1);
+  expect(payload(a, "tasks/resume")).toEqual({ turn: quest, waive: quest });
+  expect(sent(a, "tasks/cancel")).toHaveLength(0);
+});
+
+test("追问绑定原回合和请求，自动回答期间不弹窗，上级交回用户后恢复输入", async () => {
+  const task = { ...sentTask, ask: { id: "turn_input_answer", phase: "active", question: "应该核对哪个站点？", requestId: "elicit_0" } };
+  const a = await openWeb({ network: routes(setup(), {
+    [api + "info"]: reviewServer,
+    [api + "tasks/list"]: () => ({ body: { tasks: [task] } }),
+    [api + "load"]: { body: { sessionId: "worker", status: "requires_action", turnId: task.turn,
+      messages: [{ turnId: task.turn, role: "user", text: task.summary }] } },
+    [api + "resume"]: { body: start + frame({ type: "question", requestId: "elicit_0", title: "追问", questions: [
+      { id: "ask_user_question_0", title: "ask_back", description: task.ask.question, multiple: false, options: [] },
+    ] }), parts: [{ body: end, delay: 5500 }] },
+    [api + "answer"]: { body: {} },
+  }) });
+  await a.waitFor("id:sidebar-chief >> text:回答追问");
+  await a.press("label:工程师");
+  await a.waitUntil(() => sent(a, "resume").length === 1);
+  await a.wait(100);
+  expect(a.shows("role:alertdialog")).toBe(false);
+  expect(a.shows("id:sidebar >> label:工程师 >> text:等待上级回答")).toBe(true);
+  task.ask.phase = "manual";
+  await a.waitFor("回答成员追问");
+  expect(a.shows(task.ask.question)).toBe(true);
+  expect(sent(a, "answer")).toHaveLength(0);
+  await a.type("回答成员追问", "预发布站点");
+  await a.press("提交回答");
+  await a.waitUntil(() => sent(a, "answer").length === 1);
+  expect(payload(a, "answer")).toMatchObject({ sessionId: "worker", turnId: task.turn, requestId: "elicit_0",
+    action: "accept", content: { ask_user_question_0: "预发布站点" } });
+});
+
+test("返工只计一项，辅助回合不再派单，详情使用原指令和最新执行结果", async () => {
+  const done = {
+    ...sentTask, review: true, workId: "turn_input_new", state: "completed", reworks: 1, verdict: "passed",
+    evidence: "两个站点均已核对", conclusion: "交付通过", audit: { id: "turn_input_audit", phase: "completed" },
+    exchanges: ["turn_input_old", "turn_input_rework"], ask: { id: "turn_input_ask", phase: "answered", question: "核对哪些站点？" },
+  };
+  const a = await openWeb({ network: routes(setup(), {
+    [api + "info"]: reviewServer,
+    [api + "tasks/list"]: { body: { tasks: [done] } },
+    [api + "load"]: r => {
+      const { sessionId, taskTurn } = JSON.parse(r.body!);
+      if (taskTurn) return { body: { sessionId, turnId: taskTurn, taskStatus: "completed", messages: [
+        { turnId: taskTurn, role: "user", text: taskTurn === done.turn ? "最初的任务" : "内部返工指令" },
+        { turnId: taskTurn, role: "assistant", text: taskTurn === done.turn ? "失效的结论" : "修订后的交付" },
+      ] } };
+      return { body: { sessionId, status: "idle", messages: [
+        { turnId: quest, role: "user", text: "核对服务" },
+        { turnId: quest, role: "assistant", text: "已安排" },
+        { turnId: done.exchanges[0], role: "user", text: "早期验收载荷" },
+        { turnId: done.exchanges[0], role: "assistant", text: "分派给【技术负责人】：禁止派送" },
+        { turnId: done.exchanges[1], role: "user", text: "早期验收载荷" },
+        { turnId: done.exchanges[1], role: "assistant", text: '{"decision":"rework","reason":"**请补充第二个站点的证据**"}' },
+        { turnId: done.ask.id, role: "user", text: "原始载荷" },
+        { turnId: done.ask.id, role: "assistant", text: '{"answer":"预发布和生产站点"}' },
+        { turnId: done.audit.id, role: "user", text: "验收载荷" },
+        { turnId: done.audit.id, role: "assistant", text: '{"decision":"pass"}' },
+      ] } };
+    },
+  }) });
+  await a.press("id:sidebar-chief");
+  await a.waitFor("1 / 1 已完成");
+  await a.waitFor("◇  工程师的任务验收");
+  expect(a.count("分派此 Quest")).toBe(1);
+  expect(a.shows("分派给 技术负责人")).toBe(false);
+  expect(a.shows("需人工核实")).toBe(true);
+  expect(a.shows("退回返工 · **请补充第二个站点的证据**")).toBe(true);
+  expect(a.shows("预发布和生产站点")).toBe(true);
+  expect(a.shows('{"decision":"pass"}')).toBe(false);
+  expect(a.shows("验收载荷")).toBe(false);
+  await a.clear("消息");
+  await a.keyboard.press("ArrowUp");
+  expect(a.value("消息")).toBe("核对服务");
+  await a.press("任务链");
+  await a.press("查看任务 · 派给 工程师");
+  await a.waitFor("最初的任务");
+  for (const label of [done.evidence, done.conclusion, "修订后的交付"]) expect(a.shows("role:dialog >> text:" + label)).toBe(true);
+  expect(a.shows("失效的结论")).toBe(false);
+  await a.press("引用结果到输入框");
+  expect(a.value("消息")).toContain("修订后的交付");
+  expect(a.value("消息")).not.toContain("内部返工指令");
+  expect(sent(a, "tasks/create")).toHaveLength(0);
+});
+
+test("验收暂停不计为完成，重验与取消都使用原任务标识，不重发成员任务", async () => {
+  const task = { ...sentTask, state: "paused", review: true, workId: "turn_input_revision",
+    reason: "缺少交付证据", ask: { id: "turn_input_handoff", phase: "manual", question: "站点是哪个？" } };
+  const a = await openWeb({ network: routes(setup(), {
+    [api + "info"]: reviewServer,
+    [api + "tasks/list"]: () => ({ body: { tasks: [task] } }),
+    [api + "tasks/resume"]: () => ({ body: { ...task, state: "reviewing" } }),
+    [api + "tasks/cancel"]: () => {
+      task.state = "cancelled";
+      return { body: task };
+    },
+  }) });
+  await a.press("id:sidebar-chief");
+  await a.waitFor("0 / 1 已完成");
+  await a.press("查看分派结果 工程师");
+  await a.waitFor("缺少交付证据");
+  expect(a.shows("成员追问 · 已转人工处理")).toBe(true);
+  await a.press("重新验收");
+  await a.waitUntil(() => sent(a, "tasks/resume").length === 1);
+  expect(payload(a, "tasks/resume")).toEqual({ turn: task.turn });
+  await a.wait(700);
+  await a.press("查看分派结果 工程师");
+  await a.press("取消验收");
+  await a.waitUntil(() => sent(a, "tasks/cancel").length === 1);
+  expect(payload(a, "tasks/cancel")).toEqual({ turn: task.turn });
+  expect(sent(a, "send")).toHaveLength(0);
+  expect(sent(a, "tasks/create")).toHaveLength(0);
+});
+
+test("同一成员多项受阻时须指定替换哪一项，普通再派单不替换任何子任务", async () => {
+  const child = { ...sentTask, from: "lead", parent: reviewParent.turn, review: true, state: "failed" };
+  const first = { ...child, turn: "turn_input_11111111", summary: "检查登录" };
+  const second = { ...child, turn: "turn_input_22222222", summary: "检查退出", state: "cancelled" };
+  const tasks = [
+    { ...reviewParent, children: { total: 2, blocked: 2, missing: 0, passed: 0 } }, first, second,
+    { ...child, turn: "turn_input_33333333", supersededBy: first.turn },
+    { ...child, turn: "turn_input_44444444", parent: "another" },
+    { ...child, turn: "turn_input_55555555", to: "math" },
+  ];
+  const a = await openWeb({ network: routes(setup(), {
+    [api + "info"]: reviewServer,
+    [api + "tasks/list"]: { body: { tasks } },
+    [api + "tasks/create"]: r => ({ body: { ...child, turn: JSON.parse(r.body!).turn, state: "queued" } }),
+  }) });
+  await a.press("label:技术负责人");
+  await a.waitFor("分派此 Quest");
+  for (let n = 0; n < 2; ++n) {
+    await a.press("分派此 Quest");
+    await a.press("role:dialog >> label:工程师");
+    await a.waitFor("替换受阻任务 · 11111111");
+    expect(a.shows("失败 · 检查登录")).toBe(true);
+    expect(a.shows("已停止 · 检查退出")).toBe(true);
+    for (const id of ["33333333", "44444444", "55555555"]) expect(a.shows("替换受阻任务 · " + id)).toBe(false);
+    expect(a.accessibility("替换受阻任务 · 11111111")?.selected).toBe(false);
+    expect(a.accessibility("替换受阻任务 · 22222222")?.selected).toBe(false);
+    if (n === 1) {
+      await a.press("替换受阻任务 · 11111111");
+      await a.press("替换受阻任务 · 22222222");
+      expect(a.accessibility("替换受阻任务 · 11111111")?.selected).toBe(false);
+      expect(a.accessibility("替换受阻任务 · 22222222")?.selected).toBe(true);
+    }
+    await a.press("确认分派");
+    await a.waitUntil(() => sent(a, "tasks/create").length === n + 1);
+    const body = payload(a, "tasks/create");
+    if (n === 0) expect("replaces" in body).toBe(false);
+    else expect(body.replaces).toBe(second.turn);
+  }
 });

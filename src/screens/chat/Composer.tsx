@@ -1,4 +1,5 @@
 import { running } from "../../state/live";
+import { exchangeFor } from "../../state/dispatch";
 import { Reveal, transition } from "../../ui/motion";
 import { Scroll, Text, View, batch, cleanup, computed, effect, keymap, signal, type InputRef, type ScrollRef, token } from "nsh";
 import { busy, current, data, group, navigate, project } from "../../state/workspace";
@@ -103,7 +104,8 @@ export function Composer(p: { home?: boolean }) {
     const messages = transcript() ?? [];
     for (let i = messages.length - 1; i >= 0 && entries.length < 1000; i--) {
       const m = messages[i];
-      if (m.role === "user" && m.text.trim() && entries[entries.length - 1] !== m.text) entries.push(m.text);
+      if (m.role === "user" && !exchangeFor(m.turnId) && m.text.trim() && entries[entries.length - 1] !== m.text)
+        entries.push(m.text);
     }
     return entries;
   });

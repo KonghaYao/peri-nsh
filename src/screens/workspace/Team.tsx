@@ -1,4 +1,4 @@
-import { assigned, coordinated, engaged } from "../../state/dispatch";
+import { assigned, coordinated, delivery, dispatches, engaged, taskReview, workFor } from "../../state/dispatch";
 import { uid } from "../../domain";
 import { cleanup, computed, signal, Text, token, View } from "nsh";
 import { delegate } from "../../chat/turn";
@@ -45,25 +45,38 @@ export function AssignmentForm() {
     const names = new Map<string, number>(), sent = new Map<string, number>();
     for (const t of choices()) names.set(t.title, (names.get(t.title) ?? 0) + 1);
     for (const task of taskLinks()) {
-      if (task.from === from && task.quest === input.turnId) sent.set(task.to, (sent.get(task.to) ?? 0) + 1);
+      if (task.from === from && task.quest === input.turnId && !delivery(task.turn)?.supersededBy) sent.set(task.to, (sent.get(task.to) ?? 0) + 1);
     }
     return choices().map((t) => ({
       id: t.id, name: t.title, project: title(t.project),
-      proposal: names.get(t.title) === 1 ? proposedWork(answer, t.title) : "",
+      proposal: names.get(t.title) === 1 ? (proposedWork(answer, t.title, sent.get(t.id)) || proposedWork(answer, t.title)) : "",
       existing: sent.get(t.id) ?? 0,
     }));
   });
   const target = computed(() => options().find((t) => t.id === selected()));
   const results = computed(() => options().filter((t) => (t.project + " " + t.name).toLowerCase().includes(filter().trim().toLowerCase())));
   const text = () => edits()[selected()] ?? (target()?.proposal || input.text);
-  const wake = signal(false);
+  const parent = workFor(input.turnId);
+  const inherited = parent?.to === from && parent.review === true;
+  const replaces = signal("");
+  const blocked = computed(() => {
+    if (!inherited || workFor(input.turnId)?.state !== "children") return [];
+    return dispatches().filter((r) => r.parent === parent.turn && r.from === from && r.to === selected() &&
+      !r.supersededBy && (r.state === "failed" || r.state === "cancelled"));
+  });
+  const stale = () => !!replaces() && !blocked().some((r) => r.turn === replaces());
+  const mode = signal<"wake" | "review" | "none">(inherited ? "review" : "none");
+  const toggle = (value: "wake" | "review") => mode.update((old) => old === value ? "none" : value);
   const occupied = () => engaged(selected());
   // Reuse the confirmation key if the HTTP acknowledgement was lost.
   let attempt: { key: string; id: string } | undefined;
   const submit = () => {
-    const key = JSON.stringify([selected(), text(), wake()]);
+    if (stale()) return;
+    const key = JSON.stringify([selected(), text(), mode(), replaces()]);
     if (attempt?.key !== key) attempt = { key, id: uid() };
-    void delegate(from, input.turnId!, selected(), text(), wake(), attempt.id);
+    void delegate(from, input.turnId!, selected(), text(), {
+      id: attempt.id, wake: mode() === "wake", review: mode() === "review", replaces: replaces() || undefined,
+    });
   };
   return (
     <View>
@@ -81,18 +94,38 @@ export function AssignmentForm() {
               <Text style={{ color: token("foreground"), fontSize: 15, numberOfLines: 1 }}>{target()?.name}</Text>
               <Text style={{ color: token("muted-foreground"), fontSize: 13, numberOfLines: 1 }}>{target()?.project}</Text>
             </View>
-            <Button label="更换成员" disabled={busy()} icon="undo-2" iconSize={14} onPress={() => selected.set("")} />
+            <Button label="更换成员" disabled={busy()} icon="undo-2" iconSize={14}
+              onPress={() => { replaces.set(""); selected.set(""); }} />
           </View>
           <Field label="任务内容" multiline value={text()} onChange={(v) => !busy() && edits.update((old) => ({ ...old, [selected()]: v }))}
             description="只发送上面的文字。成员使用自己的项目说明和会话历史。" />
-          <If when={target()?.existing}><Explain>这个 Quest 已派给该成员，再次确认会新建一项任务。</Explain></If>
+          <If when={target()?.existing && !blocked().length}><Explain>这个 Quest 已派给该成员，再次确认会新建一项任务。</Explain></If>
+          <If when={blocked().length}>
+            <Explain>默认新建独立任务。如需替换一项受阻的子任务，请选中对应记录。原记录仍可查看。</Explain>
+            <Each of={blocked()} key={(r) => r.turn}>
+              {(r) => <ListItem label={"替换受阻任务" + (blocked().length > 1 ? " · " + r().turn.slice(-8) : "")}
+                detail={(r().state === "failed" ? "失败" : "已停止") + " · " + (r().summary || r().turn.slice(-8))}
+                selected={replaces() === r().turn} disabled={busy()} icon="rotate-ccw"
+                onPress={() => replaces.set(replaces() === r().turn ? "" : r().turn)} />}
+            </Each>
+          </If>
+          <If when={stale()}>
+            <ListItem label="清除已失效的替换选择" detail="受阻任务已更新，请重新核对" onPress={() => replaces.set("")} />
+          </If>
           <If when={coordinated()}>
-            <ListItem label="完成后唤醒首席" icon="message-square" selected={wake()} disabled={busy()}
-              detail={wake() ? "已开启 · 将最终答复发回首席，自动启动一次汇总" : "关闭 · 仅在任务链提示结果，不额外调用模型"}
-              onPress={() => wake.update((v) => !v)} />
+            <ListItem label="完成后唤醒首席" icon="message-square" selected={mode() === "wake"} disabled={busy() || inherited}
+              detail={mode() === "wake" ? "已开启 · 首席收到结果后自动汇总一次" : "关闭 · 不自动汇总"}
+              onPress={() => toggle("wake")} />
+            <If when={taskReview()}>
+              <ListItem label="逐级自动验收" icon="circle-check" selected={mode() === "review"} disabled={busy() || inherited}
+                detail={mode() === "review" ? (inherited ? "沿用上级设置" : "已开启") + " · 等子任务完成后由上级验收，可能额外调用模型返工"
+                  : "关闭 · 开启后由上级逐级验收，可要求返工，会额外调用模型"}
+                onPress={() => toggle("review")} />
+              <Explain>成员遇到阻碍可向直接上级追问，会额外调用模型。权限和普通问题仍由你确认。</Explain>
+            </If>
             <If when={occupied()}><Explain>这位成员正在工作，确认后将按顺序执行。</Explain></If>
           </If>
-          <Button label="确认分派" variant="primary" onPress={submit} disabled={!text().trim() || (!coordinated() && occupied()) || busy()}
+          <Button label="确认分派" variant="primary" onPress={submit} disabled={stale() || !text().trim() || (!coordinated() && occupied()) || busy()}
             style={{ marginHorizontal: 8, marginTop: 10 }} />
         </View>
       }>

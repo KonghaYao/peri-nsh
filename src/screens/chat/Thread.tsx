@@ -1,4 +1,5 @@
 import { running } from "../../state/live";
+import { exchangeFor } from "../../state/dispatch";
 import { List, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
 import { historyWindow } from "./historyWindow";
 import { current, group, histories, navigate, project } from "../../state/workspace";
@@ -47,7 +48,7 @@ function Conversation() {
   function retryAction(index: number) {
     if (!view.live() || index !== messages().length - 1) return;
     const message = messages()[index];
-    if (!message?.failed || taskSource(message)) return;
+    if (!message?.failed || taskSource(message) || exchangeFor(message.turnId)) return;
     const previous = messages()[index - 1];
     const input = message.retry ?? (previous?.role === "user" && previous.text &&
       (!message.turnId || previous.turnId === message.turnId) ? { text: previous.text, sources: [] } : undefined);

@@ -5,6 +5,7 @@ import { browse, copy } from "../../client/system";
 import { ask, recover } from "../../chat/turn";
 import { fail, panel, phone } from "../../state/shell";
 import { live } from "../../state/live";
+import { conversationText, exchangeFor } from "../../state/dispatch";
 import { current } from "../../state/workspace";
 import { hover, row } from "../../ui/controls";
 import { Button, Icon, IconButton, RichText } from "../../ui/index";
@@ -15,8 +16,8 @@ import { focusDraft } from "./Composer";
 const rich = (text: string) => /[\x60*_[\]#>|$~]|^(?:- |root\s*=\s*Stack\s*\(|\d+[.)] )|https?:\/\//m.test(text);
 const body = { fontSize: 16, lineHeight: 27 };
 
-function MessageBody(p: { text: string; live?: boolean; literal?: boolean }) {
-  const markdown = computed(() => !p.literal && rich(p.text));
+function MessageBody(p: { text: string; live?: boolean; literal?: boolean; plain?: boolean }) {
+  const markdown = computed(() => !p.literal && !p.plain && rich(p.text));
   return (
     <View>
       <Text style={{ ...(p.literal ? body : reading), color: p.literal ? token("primary-foreground") : token("foreground"), userSelect: "text", display: markdown() ? "none" : "flex" }}>
@@ -121,10 +122,18 @@ function MessageTools(p: { tools?: ToolEntry[]; plan?: ToolTodo[]; live?: boolea
 // A virtual cell changes owners and roles many times. Keep its body and
 // common actions mounted instead of disposing a subtree on every jump.
 export function ChatMessage(p: { message: () => Message; live?: boolean; retry?: () => void }) {
-  const m = () => p.message();
+  const m = computed(() => {
+    const message = p.message();
+    if (!exchangeFor(message.turnId)) return message;
+    return { ...message, text: conversationText(message), thought: undefined };
+  });
   const user = () => m().role === "user";
+  const plain = () => {
+    const kind = exchangeFor(m().turnId)?.kind;
+    return !!kind && kind !== "return";
+  };
   // Keep rich surfaces wide enough to measure embedded diagrams and tables.
-  const block = computed(() => !user() && rich(m().text));
+  const block = computed(() => !user() && !plain() && rich(m().text));
   function reuse() {
     recover({ text: m().text, sources: [] });
     if (!panel()) focusDraft();
@@ -158,7 +167,7 @@ export function ChatMessage(p: { message: () => Message; live?: boolean; retry?:
             </View>
           )}
         </Each>
-        <If when={m().failed} else={<MessageBody text={m().text} live={p.live} literal={user()} />}>
+        <If when={m().failed} else={<MessageBody text={m().text} live={p.live} literal={user()} plain={plain()} />}>
           <Text style={{ ...body, color: token("destructive"), userSelect: "text" }}>{m().text}</Text>
         </If>
       </View>
@@ -167,7 +176,7 @@ export function ChatMessage(p: { message: () => Message; live?: boolean; retry?:
           <IconButton accessibilityLabel={user() ? "复制消息" : "复制回复"} icon="copy" size={29} iconSize={15.5}
             style={{ display: !p.live && m().text ? "flex" : "none" }} tone="muted" onPress={() => void copy(m().text).catch(fail)} />
           <IconButton accessibilityLabel="重新编辑文字" icon="pencil" size={28} iconSize={15}
-            style={{ display: user() ? "flex" : "none" }} tone="muted" onPress={reuse} />
+            style={{ display: user() && !exchangeFor(m().turnId) ? "flex" : "none" }} tone="muted" onPress={reuse} />
           <If when={m().failed && p.retry}>
             <Button accessibilityLabel="恢复输入" label="恢复输入" icon="rotate-ccw" tone="secondary"
               iconSize={15} textSize={13} size="sm" height={29} onPress={() => p.retry?.()} />
@@ -182,7 +191,7 @@ export function ChatMessage(p: { message: () => Message; live?: boolean; retry?:
 export function LiveReply() {
   return (
     <ChatMessage live message={() => ({
-      role: "assistant", text: live(current())?.text() ?? "", thought: live(current())?.thought(),
+      role: "assistant", turnId: live(current())?.durableId, text: live(current())?.text() ?? "", thought: live(current())?.thought(),
       tools: live(current())?.tools(), plan: live(current())?.plan(), usage: live(current())?.usage(),
     })} />
   );

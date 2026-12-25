@@ -170,6 +170,7 @@ async function attach(newPort: string, secret: string, page: number) {
     desktop: boolean;
     miniMode: "managed" | "external";
     coordination?: boolean;
+    taskReview?: boolean;
   };
   if (
     info.version !== "1" || !info.cwd || !info.instanceId ||
@@ -194,7 +195,7 @@ async function attach(newPort: string, secret: string, page: number) {
     discover(history.sessions);
     setRemote(history.sessions);
     setCursor(history.nextCursor || "");
-    connectDispatch(info.coordination === true);
+    connectDispatch(info.coordination === true, info.taskReview === true);
   });
   return true;
 }

@@ -1,8 +1,9 @@
 import { Text, View, signal, token } from "nsh";
 import { current } from "../../state/workspace";
+import { workFor } from "../../state/dispatch";
 import { close } from "../../state/shell";
 import { threads } from "../../state/sessions";
-import { ask, answer, answering, reply, confirmRecovery, type Question } from "../../chat/turn";
+import { activeTurn, ask, answer, answering, reply, confirmRecovery, type Question } from "../../chat/turn";
 import { Explain, Section } from "../../ui/form";
 import { Button, Field, ListItem } from "../../ui/index";
 
@@ -87,7 +88,23 @@ function Choices(p: { request: Question }) {
 export function Approval() {
   const request = ask();
   if (!request) return <View />;
-  if (request.type === "question") return <Choices request={request} />;
+  if (request.type === "question") {
+    const pending = workFor(activeTurn(current()))?.ask;
+    if (pending?.phase !== "manual" || pending.requestId !== request.requestId || request.questions.length !== 1)
+      return <Choices request={request} />;
+    const value = signal("");
+    const submit = () => void answer("accept", { [request.questions[0].id]: value().trim() }, request.requestId);
+    return (
+      <View>
+        <Section title="成员追问" />
+        <Explain>{request.questions[0].description || pending.question}</Explain>
+        <Field label="回答成员追问" multiline value={value()} onChange={value.set} />
+        <Button variant="primary" label="提交回答" disabled={!value().trim() || answering()} onPress={submit}
+          style={{ marginHorizontal: 8, marginTop: 10 }} />
+        <ListItem label="跳过问题" disabled={answering()} onPress={() => void answer("decline", undefined, request.requestId)} />
+      </View>
+    );
+  }
   const title = () => threads().find((t) => t.id === current())?.title || "Peri";
   return (
     <View>

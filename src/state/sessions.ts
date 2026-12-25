@@ -1,5 +1,5 @@
 import { running } from "./live";
-import { assigned, dispatches } from "./dispatch";
+import { assigned, conversationText, dispatches } from "./dispatch";
 import { batch, computed } from "nsh";
 import type { SessionInfo, Thread, ThreadState, Message } from "../domain";
 import {
@@ -27,7 +27,7 @@ export const canAssign = () => isChief() || !!sessionLinks()[current()]?.member?
 
 function snippet(messages: Message[]) {
   const last = messages.at(-1);
-  return (last?.text || last?.files?.join("、") || "").slice(0, 150).replace(/\s+/g, " ").trim();
+  return (last && conversationText(last) || last?.files?.join("、") || "").slice(0, 150).replace(/\s+/g, " ").trim();
 }
 
 export const threads = computed(() => {

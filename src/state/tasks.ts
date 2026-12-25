@@ -1,7 +1,7 @@
 import { computed } from "nsh";
 import type { Message, TaskLink } from "../domain";
 import { current, data, change, allProjects } from "./workspace";
-import { delivery, dispatches } from "./dispatch";
+import { delivery, dispatches, taskReview, workFor } from "./dispatch";
 import { threads } from "./sessions";
 
 // Retain a short label while this link is live, even after switching the
@@ -31,7 +31,7 @@ export function recipients(from: string) {
 }
 
 export function taskSource(message: Message) {
-  const parent = chain().find((t) => t.to === current() && t.turn === message.turnId);
+  const parent = workFor(message.turnId) ?? chain().find((t) => t.to === current() && t.turn === message.turnId);
   return parent ? person(parent.from) : "";
 }
 
@@ -43,6 +43,10 @@ export function instructionsFor(id: string, instructions: string, sender?: strin
   if (link?.chief) parts.push("你是首席执行官，负责协调各项目的工作。");
   if (link?.member) parts.push("你的身份是" + link.member.name + "。", link.member.role);
   if (sender) parts.push("本次任务由" + person(sender) + "分派。请按职责完成，并给出可核验的结果，说明仍需处理的事项。");
+  if (sender && taskReview()) parts.push(
+    "仅在本次分派因缺少工作信息而无法继续时，使用 AskUserQuestion 向直接上级追问。每次只问一个具体问题，使用以下单选格式：",
+    '{"questions":[{"header":"ask_back","question":"具体问题","multiSelect":false,"options":[{"label":"提供补充信息","description":"由上级补充任务所需信息"},{"label":"交由用户确认","description":"上级无法判断时请用户回答"}]}]}',
+    "禁止通过追问索取权限、密码或密钥。普通用户问题不要标记为 ask_back。");
   if (link?.chief || link?.member?.lead) {
     const projects = new Map(allProjects().map((p) => [p.id, p.title]));
     const roster = recipients(id).filter((t) => data().sessions[t.id].member).map((t) =>
@@ -56,13 +60,16 @@ export function instructionsFor(id: string, instructions: string, sender?: strin
 }
 
 // Recommendations are editable text only. Never execute model output.
-export function proposedWork(answer: string, name: string) {
+export function proposedWork(answer: string, name: string, skip = 0) {
   const prefix = "分派给【" + name + "】";
   for (const line of answer.split("\n")) {
     const plain = line.replace(/^\s*(?:[-*]|\d+\.)?\s*/, "");
     if (!plain.startsWith(prefix)) continue;
     const match = plain.slice(prefix.length).match(/^\s*[：:]\s*(.+)$/);
-    if (match?.[1].trim()) return match[1].trim();
+    if (match?.[1].trim()) {
+      if (!skip) return match[1].trim();
+      skip--;
+    }
   }
   return "";
 }

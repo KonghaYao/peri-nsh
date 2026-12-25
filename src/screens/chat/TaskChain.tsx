@@ -7,7 +7,7 @@ import { questId } from "../../chat/quest";
 import type { Message, TaskLink } from "../../domain";
 import { draft, edit } from "../../state/drafts";
 import { canAssign, thread } from "../../state/sessions";
-import { delivery, dispatchError, returnFor, updateDispatch } from "../../state/dispatch";
+import { canDelegateFrom, delivery, dispatchError, questionStatusText, updateDispatch } from "../../state/dispatch";
 import { close, fail, show } from "../../state/shell";
 import { assignQuest, selectedTask } from "../../state/team";
 import { chain, markTask, participant, person, taskLinks, proposedWork, recipients } from "../../state/tasks";
@@ -51,12 +51,12 @@ export function QuestTasks(p: { input: Message; reply: Message }) {
     return "查看分派结果 " + person(task.to) + (repeated ? " · " + taskStatus(task) + " · " + taskSummary(task) : "");
   }
   const proposed = computed(() => {
-    if (!canAssign() || returnFor(p.input?.turnId) || !p.reply || p.reply.failed || !p.reply.text.includes("分派给【")) return [];
+    if (!canAssign() || !canDelegateFrom(p.input?.turnId) || !p.reply || p.reply.failed || !p.reply.text.includes("分派给【")) return [];
     const names = recipients(current()).filter((t) => data().sessions[t.id].member);
     const counts = new Map<string, number>();
     for (const t of names) counts.set(t.title, (counts.get(t.title) ?? 0) + 1);
-    return names.filter((t) => counts.get(t.title) === 1 && !sent().some((task) => task.to === t.id) &&
-      proposedWork(p.reply.text, t.title));
+    return names.filter((t) => counts.get(t.title) === 1 && proposedWork(p.reply.text, t.title,
+      sent().filter((task) => task.to === t.id && !delivery(task.turn)?.supersededBy).length));
   });
   return (
     <If when={sent().length || proposed().length}>
@@ -78,7 +78,7 @@ export function QuestTasks(p: { input: Message; reply: Message }) {
 export function TaskChain() {
   const open = signal(false);
   effect(() => { current(); epoch(); open.set(false); });
-  const latest = computed(() => thread()?.messages.findLast((m) => m.role === "user" && !!m.turnId && !returnFor(m.turnId)));
+  const latest = computed(() => thread()?.messages.findLast((m) => m.role === "user" && canDelegateFrom(m.turnId)));
   const unread = computed(() => chain().filter((t) => resultNotice(t) === "新结果").length);
   const count = computed(() => chain().filter((t) => t.status === "completed").length);
   return (
@@ -143,47 +143,81 @@ export function TaskDetail() {
   const messages = signal<Message[]>([]);
   const error = signal("");
   const pending = signal(false);
-  const running = () => activeTurn(task.to) === task.turn;
   const receipt = () => delivery(task.turn);
-  const queued = () => receipt()?.state === "queued" || receipt()?.state === "submitting";
-  const cancel = async () => {
+  const work = () => receipt()?.workId ?? task.turn;
+  const running = () => activeTurn(task.to) === work();
+  const children = () => receipt()?.children;
+  const dependents = computed(() => taskLinks().filter((t) => {
+    const child = delivery(t.turn);
+    return child?.parent === task.turn && !child.supersededBy;
+  }));
+  const stopping = () => receipt()?.state === "children" || receipt()?.state === "paused" ||
+    (receipt()?.state === "reviewing" && ["queued", "unknown"].includes(receipt()?.audit?.phase ?? ""));
+  const changing = signal(false);
+  const act = async (method: "cancel" | "resume", waive?: string) => {
+    if (changing()) return;
+    changing.set(true);
     try {
-      await updateDispatch("cancel", { turn: task.turn });
+      await updateDispatch(method, { turn: task.turn, ...(waive && { waive }) });
       if (selectedTask() === task) close();
     } catch (e) { fail(e); }
+    finally { changing.set(false); }
   };
   const lines = () => running() ? histories()[task.to]?.messages : messages();
   const fullPrompt = () => lines()?.find((m) => m.turnId === task.turn && m.role === "user")?.text;
   const prompt = () => fullPrompt() ?? receipt()?.summary;
-  const reply = () => lines()?.find((m) => m.turnId === task.turn && m.role === "assistant")?.text;
-  const controller = new AbortController();
-  cleanup(() => controller.abort());
-  async function load() {
+  const reply = () => lines()?.find((m) => m.turnId === work() && m.role === "assistant")?.text;
+  let controller: AbortController | undefined;
+  cleanup(() => controller?.abort());
+  async function read(turn: string, request: AbortController) {
+    const result = await readPage<TaskPage>("load", task.to, { taskTurn: turn }, request);
+    if (result.turnId !== turn || !["active", "completed", "cancelled", "failed"].includes(result.taskStatus) ||
+      result.messages.some((m) => m.turnId !== turn)) throw Error("任务记录不匹配");
+    return result;
+  }
+  async function load(id: string, request: AbortController) {
     const generation = epoch();
-    const record = row();
-    if (pending() || running() || queued() || !record || !participant(task.to)) return;
-    if (receipt() && (record.status === "failed" || record.status === "cancelled") && receipt()?.reason) return;
+    if (!row() || !participant(task.to)) return;
+    if (receipt() && (row()?.status === "failed" || row()?.status === "cancelled") && receipt()?.reason) return;
     pending.set(true);
-    error.set("");
     try {
-      const result = await readPage<TaskPage>("load", task.to, { taskTurn: task.turn }, controller);
-      if (controller.signal.aborted || generation !== epoch() || row() !== record || running()) return;
-      if (result.turnId !== task.turn || !["active", "completed", "cancelled", "failed"].includes(result.taskStatus) ||
-        result.messages.some((m) => m.turnId !== task.turn)) throw Error("任务记录不匹配");
+      const result = await read(id, request);
+      if (request.signal.aborted || generation !== epoch() || !row() || work() !== id || running()) return;
       messages.set(result.messages);
-      if (current() === task.from && receipt()?.returnState === "unread")
-        void updateDispatch("read", { turn: task.turn }).catch(fail);
       markTask(task.to, task.turn, result.taskStatus);
       void flush();
+      // A revision's input is an internal instruction. Keep the first task as
+      // the user's prompt; only the exact latest revision supplies the reply.
+      if (id !== task.turn) {
+        const initial = await read(task.turn, request);
+        if (!request.signal.aborted && generation === epoch() && work() === id)
+          messages.set([...initial.messages.filter((m) => m.role === "user"), ...result.messages]);
+      }
     } catch (e) {
-      error.set(controller.signal.aborted ? "读取超时，请重新打开任务" : String(e));
+      if (controller === request) error.set(request.signal.aborted ? "读取超时，请重新打开任务" : String(e));
     } finally {
-      pending.set(false);
+      if (controller === request) pending.set(false);
     }
   }
-  const live = computed(() => running() || queued() || receipt()?.state === "active" || receipt()?.state === "waiting");
+  const readable = computed(() => running() || ["queued", "submitting", "active", "waiting"].includes(receipt()?.state ?? "") ? "" : work());
   effect(() => {
-    if (!live()) untracked(() => void load());
+    const id = readable();
+    untracked(() => {
+      controller?.abort();
+      controller = undefined;
+      messages.set([]);
+      pending.set(false);
+      error.set("");
+      if (id) {
+        controller = new AbortController();
+        void load(id, controller);
+      }
+    });
+  });
+  const unread = computed(() => current() === task.from && receipt()?.returnState === "unread" &&
+    messages().some((m) => m.turnId === work()));
+  effect(() => {
+    if (unread()) untracked(() => void updateDispatch("read", { turn: task.turn }).catch(fail));
   });
   function quote() {
     const source = person(task.to) + " · " + questId(task.quest);
@@ -196,11 +230,47 @@ export function TaskDetail() {
       <Explain>{person(task.from) + " → " + person(task.to) + "　·　" + taskStatus(row() ?? task)}</Explain>
       <Explain>{"Quest · " + questId(task.quest) + "　/　Task · " + task.turn.slice(-8)}</Explain>
       <If when={receipt()?.parent}><Explain>{"上级任务 · " + receipt()?.parent?.slice(-8)}</Explain></If>
+      <If when={receipt()?.review}>
+        <Explain>{"逐级自动验收" + (receipt()?.reworks ? " · 已返工 " + receipt()?.reworks + " 次" : "")}</Explain>
+      </If>
+      <If when={receipt()?.ask}>
+        <Section title={"成员追问 · " + questionStatusText(receipt())} />
+        <Explain>{receipt()?.ask?.question}</Explain>
+      </If>
+      <If when={children()?.total || children()?.missing}>
+        <Section title={"子任务 · " + children()?.passed + " / " + children()?.total + " 已通过"} />
+        <If when={children()?.missing}><Explain>{children()?.missing + " 项建议尚未确认分派"}</Explain></If>
+        <If when={children()?.blocked}><Explain>{children()?.blocked + " 项受阻，请先处理子任务"}</Explain></If>
+        <Each of={dependents()} key={(t) => t.turn}>
+          {(t) => <ListItem label={person(t().to) + " · " + taskStatus(t())} icon="git-branch"
+            detail={taskSummary(t())} onPress={() => openThread(t().to)} />}
+        </Each>
+      </If>
+      <If when={receipt()?.conclusion}>
+        <Section title="验收意见" />
+        <Explain>{receipt()?.conclusion}</Explain>
+      </If>
+      <If when={receipt()?.evidence}>
+        <Section title="验收依据" />
+        <Explain>{receipt()?.evidence}</Explain>
+      </If>
       <If when={receipt()?.reason}><Explain>{receipt()?.reason}</Explain></If>
       <If when={resultNotice(task)}><Explain>{resultNotice(task)}</Explain></If>
       <If when={pending()}><Explain>正在读取任务…</Explain></If>
       <If when={receipt()?.state === "queued" && task.from === current()}>
-        <ListItem label="撤销排队任务" icon="undo-2" onPress={() => void cancel()} />
+        <ListItem label="撤销排队任务" icon="undo-2" disabled={changing()} onPress={() => void act("cancel")} />
+      </If>
+      <If when={receipt()?.state === "paused"}>
+        <ListItem label="重新验收" icon="refresh-cw" disabled={changing()}
+          detail="使用最新交付结果再验收一次，可能额外调用模型" onPress={() => void act("resume")} />
+      </If>
+      <If when={receipt()?.state === "children" && children()?.missing}>
+        <ListItem label="放弃未确认的分派建议" icon="undo-2" disabled={changing()}
+          detail="仍等待已分派的子任务，全部通过后再验收" onPress={() => void act("resume", work())} />
+      </If>
+      <If when={stopping()}>
+        <ListItem label="取消验收" icon="undo-2" disabled={changing()} detail="停止这项任务的验收，已分派的子任务继续执行"
+          onPress={() => void act("cancel")} />
       </If>
       <If when={error()}><Explain>{error()}</Explain></If>
       <If when={prompt()}>
@@ -208,7 +278,7 @@ export function TaskDetail() {
         <Text style={{ marginHorizontal: 12, fontSize: 15, lineHeight: 24, color: token("foreground"), userSelect: "text" }}>{prompt()}</Text>
       </If>
       <If when={reply()}>
-        <Section title="执行结果" />
+        <Section title={work() === task.turn ? "执行结果" : "最新返工结果"} />
         <Text style={{ marginHorizontal: 12, fontSize: 15, lineHeight: 24, color: token("foreground"), userSelect: "text" }}>{reply()}</Text>
       </If>
       <If when={participant(target) && !participant(target)?.archived}>

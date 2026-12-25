@@ -69,8 +69,9 @@ export function Workbench() {
   // starts or finishes. Recover the exact turn so controls stay session-bound.
   const progress = computed(() => {
     const id = current();
-    return id + ":" + dispatches().filter((t) => t.to === id || (t.from === id && t.returnId))
-      .map((t) => t.to === id ? t.turn + t.state : t.returnId! + t.returnState).join(",");
+    return id + ":" + dispatches().filter((t) => t.to === id || (t.from === id && (t.returnId || t.ask || t.audit)))
+      .map((t) => t.to === id ? (t.workId ?? t.turn) + t.state :
+        [t.returnId, t.returnState, t.ask?.id, t.ask?.phase, t.audit?.id, t.audit?.phase].join(":")).join(",");
   });
   let last = "";
   effect(() => {

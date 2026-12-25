@@ -25,7 +25,7 @@ import { attached, attachedSources, queued, draft, draftKey, edit } from "../sta
 import {
   live, running, startTurn, finishTurn, preparations, endPreparation, type Action, type Turn,
 } from "../state/live";
-import { coordinated, updateDispatch, refreshDispatches } from "../state/dispatch";
+import { answeringUpstream, canDelegateFrom, coordinated, taskReview, updateDispatch, refreshDispatches } from "../state/dispatch";
 import { instructionsFor, markTask, recipients, rememberTask, taskLinks } from "../state/tasks";
 import { mergeHistory, updateHistory, thread, isChief } from "../state/sessions";
 
@@ -66,11 +66,17 @@ export function cancelPreparation() {
   tell("已取消发送，草稿已保留");
 }
 export const activeTurn = (id: string) => live(id)?.durableId;
+function pendingFor(id: string) {
+  const turn = live(id);
+  const action = turn?.pending();
+  if (turn && action?.type === "question" && answeringUpstream(id, turn.durableId, action.requestId)) return null;
+  return action ?? null;
+}
 export function waitingFor(id: string) {
-  const type = live(id)?.pending()?.type;
+  const type = pendingFor(id)?.type;
   return type === "permission" ? "待确认" : type === "question" ? "待回答" : "";
 }
-export const ask = computed(() => live(current())?.pending() ?? null);
+export const ask = computed(() => pendingFor(current()));
 export const answering = () => !!live(current())?.answering();
 let recovery: { draft: Draft; key: string; generation: number } | undefined;
 // Only a deliberate enqueue during this visit grants permission to send after
@@ -368,12 +374,13 @@ async function resume(id: string, turnId: string) {
 
 // A hand-off is a new input in the recipient's existing Mini session. It
 // never passes through either editor or moves the reader to another thread.
-export async function delegate(from: string, quest: string, to: string, work: string, wake = false, id: string = uid()) {
+type Delegation = { id: string; wake: boolean; review: boolean; replaces?: string };
+export async function delegate(from: string, quest: string, to: string, work: string, { id, wake, review, replaces }: Delegation) {
   if (busy() || (!coordinated() && running(to))) return tell("请先结束当前操作");
   const eligible = () => recipients(from).find((t) => t.id === to);
   const target = eligible();
   const group = data().projects.find((p) => p.id === target?.project);
-  if (!quest || from !== current() || !target || !group) return tell("请选择有效的成员和 Quest");
+  if (!canDelegateFrom(quest) || from !== current() || !target || !group) return tell("请选择有效的成员和 Quest");
   if (!work.trim()) return tell("请填写任务内容");
   const generation = epoch(), page = visit();
   const valid = () => generation === epoch() && page === visit() && from === current() &&
@@ -386,7 +393,8 @@ export async function delegate(from: string, quest: string, to: string, work: st
     try {
       if (!(await flush())) return tell(storageError() || "工作区尚未保存");
       if (!valid()) return;
-      await updateDispatch("create", { from, to, quest, turn, text, wake });
+      const options = taskReview() ? { review, askBack: true, ...(replaces && { replaces }) } : {};
+      await updateDispatch("create", { from, to, quest, turn, text, wake, ...options });
       if (valid()) close();
     } catch (error) {
       if (valid()) fail(error);

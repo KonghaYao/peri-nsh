@@ -2,7 +2,7 @@ import { assigned, engaged, engagedSessions, queueSize } from "../../state/dispa
 import { transition } from "../../ui/motion";
 import { Scroll, Text, View, computed, effect, signal, untracked, type ViewRef, token } from "nsh";
 import { openThread } from "../../chat/navigation";
-import { activeTask, runningLabel, taskSummary } from "../../chat/taskStatus";
+import { activeTask, runningLabel, taskStatus, taskSummary, waitingTask } from "../../chat/taskStatus";
 import { waitingFor } from "../../chat/turn";
 import { dateLabel } from "../../domain";
 import { draftStatus } from "../../state/drafts";
@@ -24,8 +24,10 @@ const threadInset = () => foldWidth() - 10;
 export function SidebarStatus(p: { draftKey: string; session?: string }) {
   const pending = computed(() => draftStatus(p.draftKey));
   const badge = computed(() => {
-    if (!p.session || !engaged(p.session)) return "";
-    return runningLabel(p.session);
+    if (!p.session) return "";
+    if (engaged(p.session)) return runningLabel(p.session);
+    const task = waitingTask(p.session);
+    return task ? taskStatus(task) : "";
   });
   return (
     <>
@@ -49,10 +51,7 @@ export function SidebarStatus(p: { draftKey: string; session?: string }) {
 
 function Member(p: { item: SidebarRow }) {
   const member = computed(() => data().sessions[p.item.id]?.member);
-  const task = computed(() => {
-    const live = activeTask(p.item.id);
-    return live?.to === p.item.id ? live : undefined;
-  });
+  const task = computed(() => engaged(p.item.id) ? activeTask(p.item.id) : waitingTask(p.item.id));
   const subtitle = computed(() => {
     const work = task();
     if (work) return taskSummary(work);

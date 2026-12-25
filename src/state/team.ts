@@ -1,4 +1,4 @@
-import { assigned } from "./dispatch";
+import { assigned, canDelegateFrom } from "./dispatch";
 import { batch, signal } from "nsh";
 import { type Message, type Member, type TaskLink, uid } from "../domain";
 import { MEMBER_NAME_MAX, MEMBER_ROLE_MAX } from "../../shared/workspace.mjs";
@@ -14,7 +14,7 @@ export const memberEditor = signal({ project: "", id: "" });
 export const assignment = signal<{ from: string; input: Message; answer: string; to?: string } | undefined>(undefined);
 export const selectedTask = signal<TaskLink | undefined>(undefined);
 export function assignQuest(input: Message, reply?: Message, to?: string) {
-  if (!canAssign() || input.role !== "user" || !input.turnId) return tell("请选择有记录的 Quest");
+  if (!canAssign() || input.role !== "user" || !canDelegateFrom(input.turnId)) return tell("请选择有记录的 Quest");
   const answer = reply ?? thread()?.messages.find((m) => m.role === "assistant" && m.turnId === input.turnId);
   assignment.set({ from: current(), input, to, answer: answer?.text ?? "" });
   show("assign");
