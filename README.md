@@ -54,10 +54,10 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 
 - **保存和引用资料**　在「项目来源」里添加文件、链接或笔记，只保存到项目。点击条目可预览，点右侧「引用」加入当前草稿。输入框里的资料标签可打开详情，旁边的 × 只移除本次引用。
 - **起草**　点击输入框工具栏的「引用」或输入 `@` 筛选本项目资料，点「多选资料」可批量选择。点击「指令」或在行首输入 `/` 查找命令。用方向键选择、Enter 确认、Esc 关闭。窄屏保留图标。
-- **切换任务**　每个项目的起草区、各聊天和 dot 各自保留文字与附件。侧栏标出草稿、待发和当前运行状态。模型偏好本身不会显示为草稿。
+- **切换任务**　各项目和聊天分别保留草稿与引用。侧栏标出草稿、待发和当前运行状态。模型偏好本身不会显示为草稿。
 - **查找与跳转**　按 Ctrl/⌘ + K 或点击侧栏搜索，查找聊天、项目、资料及常用操作。方向键选中后按 Enter 打开，Esc 退出。跨项目资料先预览，未打开聊天的正文需显式选择搜索。
 
-[项目首页](docs/verification/workspace.png) · [引用资料](docs/verification/composer.png) · [全局搜索](docs/verification/search.png) · [窄屏布局](docs/verification/workspace-mobile.png)
+[项目首页](docs/verification/workspace.png) · [引用资料](docs/verification/composer.png) · [全局搜索](docs/verification/search.png) · [窄屏布局](docs/verification/workspace-mobile.png) · [MCP 插件](docs/verification/mini-mcp.png) · [Mini 历史恢复](docs/verification/mini-history.png)
 
 ## 聊天正文与执行记录
 
@@ -73,21 +73,21 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 
 ## 聊天与 TUI 的对应关系
 
-工作台的 `/` 菜单是客户端操作，不是 TUI 命令列表。选定会话前可用 `/model`；`/mcp` 在有无会话时都可用并打开 MCP 管理，选定会话后还可用 `/export`。Sidebar 的 plug 入口和「更多」菜单中的「MCP 管理」也始终可打开该面板。旧 `/tools` 命令已移除：仅当草稿整体精确为 `/tools` 时提示改用 `/mcp`，不会发送或进入待发队列；含 `/tools` 的普通文本照常发送。要查看本地工作区的 Coordinator 看板，请在对应的 Peri TUI 会话打开 `/kanban`。工作台没有 `/config` 或 `/kanban` 面板，聊天中的待办也不是工作区看板。
+工作台的 `/` 菜单是客户端操作，不是 TUI 命令列表。选定会话前可用 `/model`；`/mcp` 在有无会话时都可用并打开 MCP 插件，选定会话后还可用 `/export`。侧栏的「MCP 插件」位于「新聊天」下方，窄屏可直接点按顶栏的插头图标。旧 `/tools` 命令已移除：仅当草稿整体精确为 `/tools` 时提示改用 `/mcp`，不会发送或进入待发队列；含 `/tools` 的普通文本照常发送。要查看本地工作区的 Coordinator 看板，请在对应的 Peri TUI 会话打开 `/kanban`。工作台没有 `/config` 或 `/kanban` 面板，聊天中的待办也不是工作区看板。
 
 | 操作 | 工作台 |
 | --- | --- |
 | 起草与输入历史 | Enter 发送，Shift+Enter 换行。空输入框按上下方向键取回本会话最近一页和后续发送的输入。组合输入期间不触发提交。起草建议只填入输入框。 |
-| 命令与资料 | 输入 `/` 选择帮助、搜索、资料、项目、MCP 管理、模型或导出等当前可用命令；`/mcp` 无会话也可用。输入 `@` 检索当前项目内保存的来源。支持添加 UTF-8 文件、链接和笔记。单次消息含说明及资料，按 Mini 保存的 JSON 编码计算，最多 1 MiB。 |
+| 命令与资料 | 输入 `/` 选择帮助、搜索、资料、项目、MCP 插件、模型或导出等当前可用命令；`/mcp` 无会话也可用。输入 `@` 检索当前项目内保存的来源。支持添加 UTF-8 文件、链接和笔记。单次消息含说明及资料，按 Mini 保存的 JSON 编码计算，最多 1 MiB。 |
 | 流式对话 | 阅读 Markdown、表格与代码，复制回复或代码，查看实际返回的思考摘要、上下文用量和待办。向上滚动时停止跟随，点击向下箭头回到最新消息。 |
 | 工具与风险 | 工具卡按调用标识更新。展开核对参数、输出、错误和可用的编辑替换预览。回答单选、多选和文本问题。授权只对当前请求有效，关窗拒绝授权，问答可跳过或取消。 |
 | 待发送与停止 | 生成中可显式加入一条待发消息、取回或取消。仅在原会话仍处于前台且本轮正常结束时自动继续。中断、切换会话或重开后需取回再发送。停止按钮请求取消，界面等待网关确认终态。 |
 | 搜索与恢复 | Ctrl/⌘+K 检索项目、来源、标题和本次已打开的聊天正文，也可选择搜索其他聊天正文。Ctrl/⌘+F 由本机服务查找整个会话的消息和工具内容。上、下键按钮循环定位，向两侧滚动按需补页。Ctrl/⌘+Shift+O 新建会话。重新打开会话时读取历史并续接仍活动的回合。 |
-| 模型与导出 | 创建会话前可指定服务端支持的模型 ID，留空使用默认模型。已有会话只显示服务返回的模型名称。分享前可按页预览 Markdown。复制和导出会包含整份内容，注意其中可能包含资料正文。 |
+| 模型与导出 | 创建会话前可指定模型服务支持的完整 ID。Mini 0.1.0 会原样传递该值，留空使用默认模型。已有会话只显示服务返回的模型名称。新消息在历史、搜索和 Markdown 中保留原话和附件名。旧记录、模型回复及工具输出中仍可能出现资料正文，分享前请预览。 |
 
 会话和工具历史来自 Mini。项目归属、顺序、来源、偏好、草稿和待发消息由本机 bridge 服务端持久化，不再写入浏览器 `localStorage`：服务端按规范化工作目录的 SHA-256 隔离文件，放在 `$XDG_CONFIG_HOME/peri-nsh/workspaces/`（默认 `~/.config/peri-nsh/workspaces/`），目录 0700、文件 0600，使用原子替换和跨进程锁。每个 workspace 快照经共享校验后序列化总大小上限 8 MiB（资料仍单独限制 3 MiB），保存请求体上限为 8 MiB + 64 KiB。每次保存携带 `baseRevision`，另一窗口已更新时返回冲突，当前窗口保留未保存的草稿，请先备份再重开。
 
-服务端无记录时只做一次性旧数据导入：优先读取旧桌面 `process.dataDir/workspaces/<sha256(key)>/current/` 指向的不可变 JSON 快照，其次才回退旧 NSH Storage / Web `localStorage`；过期 Storage 不覆盖桌面快照。合法旧数据经共享校验后保存到 bridge 再清理旧副本：旧桌面快照目录归档为 `<sha256(key)>.migrated`（冲突时追加时间戳，保留数据但不再重复导入），并移除旧 Storage/localStorage 键。服务端已有记录时以后端为准，不读取旧数据覆盖，加载完成后清理旧 localStorage 业务键。旧快照损坏、结构非法或迁移保存失败时保留原数据并进入可导出的未读取记录恢复路径；服务端记录损坏时保留原字节并提供导出备份入口。dot 助手有独立会话。移动会话只改变本机归属，不迁移 Mini 文件。归档、移出项目或移除本地记录不会删除服务端会话。对话恢复只接入当前工作区的 NSH 会话。
+服务端无记录时只做一次性旧数据导入：优先读取旧桌面 `process.dataDir/workspaces/<sha256(key)>/current/` 指向的不可变 JSON 快照，其次才回退旧 NSH Storage / Web `localStorage`；过期 Storage 不覆盖桌面快照。合法旧数据经共享校验后保存到 bridge 再清理旧副本：旧桌面快照目录归档为 `<sha256(key)>.migrated`（冲突时追加时间戳，保留数据但不再重复导入），并移除旧 Storage/localStorage 键。服务端已有记录时以后端为准，不读取旧数据覆盖，加载完成后清理旧 localStorage 业务键。旧快照损坏、结构非法或迁移保存失败时保留原数据并进入可导出的未读取记录恢复路径；服务端记录损坏时保留原字节并提供导出备份入口。移动会话只改变本机归属，不迁移 Mini 文件。归档、移出项目或移除本地记录不会删除服务端会话。对话恢复只接入当前工作区的 NSH 会话。
 
 ### 整理侧栏
 
@@ -102,23 +102,23 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 - **从 GitHub 选择**：本机有可执行的 `gh` 且已登录时，可在选择器中浏览 `gh repo list --limit 50 --json nameWithOwner,description,isPrivate,url` 返回的仓库并选入表单；手动填写始终可用。`gh` 未安装、未登录、超时、输出异常或列表为空时，选择器给出说明和重试，返回表单即可继续手动填写；打开选择器前不会探测 `gh`。
 - **自动克隆**：新建项目或修改绑定保存成功后，前端调用 `POST /api/git/clone` 异步启动中心克隆；保存失败（例如工作区冲突）或地址未变化时不启动。同一项目并发请求只保留一个克隆任务，同 URL 幂等返回当前状态；活动克隆期间修改为新 URL 时工作区保存仍成功，但克隆启动返回 `clone_in_progress`，界面显示待重试中文错误，旧任务结束后重试即可开始新 URL（旧目录保留）。超时或 bridge 关闭会终止整棵子进程树并清理本次临时目录。
 - **目录与状态**：克隆根目录默认是 `$XDG_DATA_HOME/peri-nsh/repos`（未设置 `XDG_DATA_HOME` 时为 `~/.local/share/peri-nsh/repos`），可用 `--repos-dir` 覆盖；实际目录为 `<reposDir>/<sha256(realpath --cwd)>/<projectId>/<repoName>`，不写入 `--cwd`。仓库根目录、工作区目录或状态文件为符号链接/越界时拒绝克隆（`git_target_unsafe`）。状态单独保存在 `<reposDir>/<workspaceHash>/git-state.json`（0600 原子写，跨进程锁合并），不进入 workspace 快照，也不改变保存 revision；建议同一 workspace 只运行一个 bridge 实例，避免多实例并发操作同一项目。项目页仅在排队、克隆中或失败/待重试时显示状态提示，克隆完成后不再显示，项目设置仍显示排队、克隆中、已克隆（含本地路径）和失败/待重试（原因与重试）；页面只在当前带 Git 绑定的项目上查询状态，并仅在进行中时轮询。bridge 重启会把进行中的状态改为 `clone_interrupted` 失败，并在本地目录丢失时把 `ready` 降级为 `clone_missing` 失败。
-- **会话工作树**：托管 Mini 中，对绑定仓库已克隆的项目，发送前从中心克隆为每个非 dot 会话创建独立的 Git worktree，工作目录路径不变，仓库文件可直接从当前目录访问。新会话在 Mini 初始化前就位，可加载仓库上下文；已有会话只填充空目录或复用同一工作树，不刷新初始化时已冻结的上下文。非空冲突或不安全路径会保留原文件和草稿，不发送消息。
-- **适用范围**：外接 Mini（即使同机）、dot、无绑定、中心克隆未就绪、尚无 HEAD 提交或与当前绑定不匹配时不创建工作树，不影响聊天。仓库路径不会随消息发送。清除绑定或移除项目不会删除中心克隆、已有工作树或克隆状态；会话已使用其他仓库时，不自动切换，请新建项目会话。
+- **会话工作树**：托管 Mini 中，对绑定仓库已克隆的项目，发送前从中心克隆为每个项目会话创建独立的 Git worktree，工作目录路径不变，仓库文件可直接从当前目录访问。新会话在 Mini 初始化前就位，可加载仓库上下文；已有会话只填充空目录或复用同一工作树，不刷新初始化时已冻结的上下文。非空冲突或不安全路径会保留原文件和草稿，不发送消息。
+- **适用范围**：外接 Mini（即使同机）、无绑定、中心克隆未就绪、尚无 HEAD 提交或与当前绑定不匹配时不创建工作树，不影响聊天。仓库路径不会随消息发送。清除绑定或移除项目不会删除中心克隆、已有工作树或克隆状态；会话已使用其他仓库时，不自动切换，请新建项目会话。
 
-### MCP 管理
+### MCP 插件
 
-MCP 管理面板由 Sidebar 的 plug 入口、「更多」中的「MCP 管理」和 `/mcp` 打开，无会话时也可使用。面板包含「Installed（默认）」「Market」两个页签；默认只读取 Peri 全局持久配置，不预取 Market，也不轮询。所有 MCP 读写由 nsh 的 Node 后端直接完成：读取/原子写入 Peri 全局 settings 中 `mcpServers`（兼容嵌套/顶层/Dual 布局并在首次写入时迁移顶层布局），并直接访问本机 settings 配置的 Peri Registry（默认 `peri-market` / `https://mcp-market.netlify.app`）；Mini 只负责聊天与历史，不参与 MCP。展示、展开或查看详情只展示白名单字段，不渲染 headers、env、凭据、未知原始字段或原始 JSON。
+从侧栏「MCP 插件」、收起侧栏后的顶栏或 `/mcp` 打开面板，无会话时也可使用。面板包含「Installed（默认）」「Market」两个页签；默认只读取 Peri 全局持久配置，不预取 Market，也不轮询。所有 MCP 读写由 nsh 的 Node 后端直接完成：读取/原子写入 Peri 全局 settings 中 `mcpServers`（兼容嵌套/顶层/Dual 布局并在首次写入时迁移顶层布局），并直接访问本机 settings 配置的 Peri Registry（默认 `peri-market` / `https://mcp-market.netlify.app`）；Mini 只负责聊天与历史，不参与 MCP。展示、展开或查看详情只展示白名单字段，不渲染 headers、env、凭据、未知原始字段或原始 JSON。
 
 - **Peri 全局配置（Installed）**：展示名称、传输、启用/禁用状态、Registry 来源别名（`sourceAlias`，缺失时回退 `source`）、版本、本机名与可卸载项。`writable=false`（环境注入或文件不可写）时显示只读提示，隐藏安装入口并禁用卸载和更新；写请求返回 `403 mcp_config_read_only`。卸载需确认，仅限 Registry 管理的受控条目，保留空映射，不处理手工/内置项；写入只影响新的宿主装配，当前活跃会话不会热更新，不会自动重启。
 - **Market**：进入页签才加载，展示来源别名/地址、标题/名称、描述、版本与状态（`deprecated` 显示警告）。支持搜索（非空至少 3 个 Unicode 字符，过短或过长时提示修改关键词）、短游标分页和精确 `name + version` 详情；多来源配置显示选择器且切换时清空游标与详情，单来源不增加控件。已安装徽标按规范化 `(source, registry.name)` 匹配；URL 只来自本机配置，不能输入任意 Registry URL。
 - **安装计划与写入**：Market 详情展示安全安装计划（`kind`、`transport`、`targetDisplay`、`registryType`、`registryBaseUrl`、`identifier`、`version`、`runtimeHint`、`warnings`）。可安装候选为无需凭据的公网 HTTPS Streamable HTTP（或真实回环 HTTP）与严格 npm/stdio 包；拒绝明文公网 HTTP、userinfo/query/fragment、不支持的 transport、非精确版本、需要必需 env/secret/header 输入的候选。nsh 只写全局 settings，不执行命令或 npm，不接收请求中的配置/来源/命令，也不会写入 headers、env 或凭据；npm/stdio 包由 Peri 宿主在以后装配时以本机用户权限运行。本机名称规则与后端一致（非空、ASCII 字母数字/下划线/连字符、最多 4096 字符、拒绝 `peri`/`workspace` 等保留名；前后端共用上限常量，不预先截断名称/版本/标签/游标）。安装/更新先确认，文案明确仅写入 Peri 全局配置、当前活跃会话不会热更新；回执区分已保存、配置没有变化和未确认。提交中防重复，面板仍打开时才重读全局配置；结果未知（504/超时/网络）不自动重试并提示先核对配置。关闭弹窗不会中止已发送写入，也不代表撤回。
 - **检查更新与更新**：Registry 受管条目可检查更新，显示最新（含同版本安装指纹变化）、可更新版本与计划或不可用原因；`installMethodChanged:true` 时隐藏更新按钮并提示先卸载后重新安装。更新需确认并提交受审阅计划；保留本地策略、未知字段与已有 env/headers；安装方式变化返回 `409 mcp_install_method_changed`，配置被其他窗口修改返回 `409 mcp_config_conflict`，计划失效返回 `409 mcp_plan_changed`。
 
-MCP 管理不包含 Registry 源编辑、OAuth/凭据管理、执行/修复、会话在线 MCP 或热应用、重启/停止 Mini 或任意扩展字段渲染。nsh 与官方 Peri 同时写 settings 时因无法共享跨进程文件锁，仍存在“比较与 rename”之间的极短竞态窗口，详见 [本机服务说明](bridge/README.md)；写入失败不自动备份或回滚已提交配置。
+MCP 插件不包含 Registry 源编辑、OAuth/凭据管理、执行/修复、会话在线 MCP 或热应用、重启/停止 Mini 或任意扩展字段渲染。nsh 与官方 Peri 同时写 settings 时因无法共享跨进程文件锁，仍存在“比较与 rename”之间的极短竞态窗口，详见 [本机服务说明](bridge/README.md)；写入失败不自动备份或回滚已提交配置。
 
 ### 能力边界
 
-当前以会话主流程为范围。模型接收文本，图片输入会明确报错。聊天工具卡展示已调用的工具与服务声明的 MCP；MCP 管理面板只提供上述受控的全局配置查看、安装/卸载/更新，不承担任意插件管理、凭据管理、Registry 源编辑或完整配置中心职责。没有将终端专用按键、子 Agent 管理、工作流控制和主题切换移植成完整面板。思考力度、会话内切换模型等缺少当前 Mini 契约支持的设置不提供虚假入口。每个本机服务同时读取一个前台回合，生成中可浏览已存在的会话。
+当前以会话主流程为范围。模型接收文本，图片输入会明确报错。聊天工具卡展示已调用的工具与服务声明的 MCP；MCP 插件面板只提供上述受控的全局配置查看、安装/卸载/更新，不承担任意插件管理、凭据管理、Registry 源编辑或完整配置中心职责。没有将终端专用按键、子 Agent 管理、工作流控制和主题切换移植成完整面板。思考力度、会话内切换模型等缺少当前 Mini 契约支持的设置不提供虚假入口。每个本机服务同时读取一个前台回合，生成中可浏览已存在的会话。
 
 ## 代码组织
 
@@ -159,6 +159,8 @@ python3 -m playwright install chromium
 mise exec -- npm run test:chat
 mise exec -- npm run test:workspace
 mise -E mini exec -- npm run dogfood
+mise -E mini exec -- npm run test:mini-workspace
+mise -E mini exec -- npm run test:mini-git
 ```
 
 `mise run dev` 仅启动绑定 `127.0.0.1` 的 Web 开发宿主（`npm run dev`）用于 UI 预览，不启动 bridge 也不代理 `/api`；完整工作台需先 `mise run build`，再用 `mise -E mini exec -- npm start -- --cwd /path/to/project`（外接模式 `mise exec -- npm start -- --cwd /path/to/project`）由 bridge 同源提供页面和 API。`mise run test` 依次运行 [NSH Web 界面测试](tests/ui/) 和 [Node 测试](tests/node/)，可用 `mise run test:ui` 或 `mise run test:node` 单独运行。默认 Web 测试不包含原生桌面客户端用例；这些用例位于 [tests/client/](tests/client/)，需显式运行 `mise run client:test`（`npm run client:test`）。`mise run verify` 依次执行 check、Web test 与 build。浏览器场景和模拟网关放在 [tests/e2e/](tests/e2e/)，`mise run test:e2e` 用 Python 标准库单独测试网关重试；需要 Playwright 的浏览器验收与性能测试单列，见下文与 [CI 说明](.github/workflows/ci.yml)。
@@ -168,6 +170,8 @@ mise -E mini exec -- npm run dogfood
 `npm run test:workspace` 在打包版 Web 上使用同一套本机服务，以示例数据填充初始工作区和会话列表。它通过键盘和点击检查资料引用、搜索预览、跨项目草稿隔离和窄屏导航。追加 `-- --screens .nsh/workspace` 可复现以上四张工作台截图。
 
 Dogfood 用隔离的 HOME、临时模型配置和数据目录，需通过 `mise -E mini install --locked` 准备 Linux peri-mini runtime（`peri-swarm-mini`、`peri-swarm`、`peri-sandbox`、`pgboxdb`），保留 Mini 默认端口空闲。离线启动不读取个人模型密钥。测试走实际 Web 构建、Node 服务、Mini、PGBoxDB 和工具链，上游模型由确定性的回环服务扮演。默认将截图写入 `.nsh/dogfood/`。也可指定 `npm run dogfood -- --chromium /path/to/chromium --screens /path/to/output`。详见[验证步骤及环境差异](docs/verification/nsh-mini.md)。
+
+用同一套环境依次运行 `test:mini-workspace` 和 `test:mini-git`。前者验证两轮对话、资料引用、搜索、导出、归档恢复和重新编辑。后者从临时 Git 仓库的独立工作树回读随机写入的文件内容。两项均支持 `-- --chromium /path/to/chromium`。Git 测试使用临时 HOME 和本地文件传输。
 
 ### 长会话性能测试
 
