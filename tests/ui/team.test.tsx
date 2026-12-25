@@ -523,3 +523,147 @@ test("同一成员多项受阻时须指定替换哪一项，普通再派单不�
     else expect(body.replaces).toBe(second.turn);
   }
 });
+
+const autoServer = { headers: webHeaders, body: { ...reviewServer.body, autonomous: true } };
+const planJSON = '{"assignments":[{"to":"A1","task":"发布核对"}]}';
+const planReceipt = { from: "boss", quest, project: "super", state: "dispatched" };
+
+test("自主分派仅授权本次 CEO 需求和选定项目，其他消息仍走原来的手动分派", async () => {
+  let input = "";
+  const server = setup();
+  const a = await openWeb({ network: routes(server, {
+    [api + "info"]: autoServer,
+    [api + "tasks/list"]: () => ({ body: { tasks: input ? [
+      { ...sentTask, autonomous: true, quest: input, root: input, to: "lead", state: "queued", summary: "发布核对" },
+    ] : [], plans: input ? [{ ...planReceipt, quest: input }] : [] } }),
+    [api + "send"]: r => {
+      const body = JSON.parse(r.body!);
+      if (body.autonomous) input = "turn_input_" + body.turnId;
+      return { body: frame({ type: "session", sessionId: "boss" }) +
+        frame({ type: "done", sessionId: "boss", stopReason: "end_turn", text: body.autonomous ? planJSON : "正常回复" }) };
+    },
+  }) });
+  await a.press("label:技术负责人");
+  expect(a.shows("自主分派")).toBe(false);
+  await a.press("id:sidebar-chief");
+  await a.waitFor("自主分派");
+  expect(a.accessibility("自主分派")?.selected).toBe(false);
+  await a.press("自主分派");
+  await a.waitFor("仅本次自主分派 · 请选择项目");
+  await a.press("发送");
+  expect(sent(a, "send")).toHaveLength(0);
+  await a.press("选择项目 SuperAgent");
+  await a.waitFor("仅本次自主分派 · SuperAgent");
+  await a.press("发送");
+  await a.waitFor("技术负责人 · 发布核对");
+  expect(payload(a, "send")).toMatchObject({ sessionId: "boss", autonomous: "super", text: "原有提纲" });
+  expect(a.shows(planJSON)).toBe(false);
+  expect(a.shows("查看分派结果 技术负责人")).toBe(true);
+  expect(a.shows("分派任务")).toBe(false);
+  expect(sent(a, "tasks/create")).toHaveLength(0);
+  await a.type("消息", "继续跟进");
+  await a.press("发送");
+  await a.waitFor("正常回复");
+  expect(payload(a, "send").autonomous).toBe(undefined);
+  expect(payload(a, "send").text).toContain("只有用户确认后");
+  expect(a.shows("分派任务")).toBe(true);
+});
+
+test("只有一个团队时自动选中，切换会话和手动取消都不会沿用自主分派授权", async () => {
+  const server = setup();
+  server.workspace!.sessions.math.archived = true;
+  const a = await openWeb({ network: routes(server, {
+    [api + "info"]: autoServer, [api + "tasks/list"]: { body: { tasks: [], plans: [] } },
+  }) });
+  await a.press("id:sidebar-chief");
+  await a.press("自主分派");
+  await a.waitFor("仅本次自主分派 · SuperAgent");
+  await a.press("取消自主分派");
+  expect(a.shows("仅本次自主分派 · SuperAgent")).toBe(false);
+  await a.press("自主分派");
+  await a.press("label:技术负责人");
+  await a.press("id:sidebar-chief");
+  expect(a.shows("仅本次自主分派 · SuperAgent")).toBe(false);
+  expect(sent(a, "send")).toHaveLength(0);
+});
+
+test("计划与最终交付按真实回合关联，重载后保留交付正文且不会再次分派", async () => {
+  const task = { ...sentTask, autonomous: true, root: quest, returnId: "turn_input_r", returnState: "completed",
+    state: "completed", review: true, verdict: "passed" };
+  const a = await openWeb({ network: routes(setup(), {
+    [api + "info"]: autoServer,
+    [api + "tasks/list"]: { body: { tasks: [task], plans: [planReceipt] } },
+    [api + "load"]: { body: { sessionId: "boss", status: "idle", messages: [
+      { role: "user", text: "制定发布计划", turnId: quest },
+      { role: "assistant", text: planJSON, turnId: quest },
+      { role: "user", text: "内部汇总请求", turnId: task.returnId },
+      { role: "assistant", text: "发布检查全部通过", turnId: task.returnId },
+    ] } },
+  }) });
+  await a.press("id:sidebar-chief");
+  await a.waitFor("◇  首席交付");
+  await a.waitFor("发布检查全部通过");
+  expect(a.shows("工程师 · 核对约定")).toBe(true);
+  expect(a.shows("内部汇总请求")).toBe(false);
+  expect(a.shows(planJSON)).toBe(false);
+  expect(a.shows("分派此 Quest")).toBe(false);
+  expect(a.shows("分派任务")).toBe(false);
+  expect(sent(a, "tasks/create")).toHaveLength(0);
+});
+
+test("自主计划未派出时原 Quest 显示原因，允许改为手动，不猜测模型给出的接收人", async () => {
+  const a = await openWeb({ network: routes(setup(), {
+    [api + "info"]: autoServer,
+    [api + "tasks/list"]: { body: { tasks: [], plans: [{ ...planReceipt, state: "failed", reason: "成员不存在" }] } },
+  }) });
+  await a.press("id:sidebar-chief");
+  await a.waitFor("自主分派未完成 · 成员不存在");
+  await a.press("分派此 Quest");
+  await a.waitFor("role:dialog >> label:工程师");
+  expect(sent(a, "tasks/create")).toHaveLength(0);
+});
+
+test("自主分派的上级任务打开详情精确读取 CEO 最终交付，禁用子项派单 JSON", async () => {
+  const parent = { ...sentTask, to: "lead", state: "completed", autonomous: true, root: quest,
+    review: true, verdict: "passed", children: { total: 1, passed: 1, missing: 0, blocked: 0 },
+    returnId: "turn_input_finished", returnState: "completed" };
+  const child = { ...parent, quest: parent.turn, parent: parent.turn, from: "lead", to: "worker",
+    turn: "turn_input_child", returnId: undefined, returnState: "read", children: undefined };
+  const a = await openWeb({ network: routes(setup(), {
+    [api + "info"]: autoServer,
+    [api + "tasks/list"]: { body: { tasks: [parent, child], plans: [{ ...planReceipt, state: "completed" }] } },
+    [api + "load"]: r => {
+      const { sessionId, taskTurn } = JSON.parse(r.body!);
+      const turnId = taskTurn ?? quest;
+      const messages = [
+        { role: "user", turnId, text: "交付清单" },
+        { role: "assistant", turnId, text: turnId === parent.returnId ? "最终交付结果" : planJSON },
+      ];
+      return { body: { sessionId, status: "idle", turnId, taskStatus: "completed", messages } };
+    },
+  }) });
+  await a.press("id:sidebar-chief");
+  await a.press("查看分派结果 技术负责人");
+  await a.waitFor("首席交付");
+  await a.waitFor("最终交付结果");
+  expect(sent(a, "load").some(r => {
+    const b = JSON.parse(r.body!);
+    return b.sessionId === "boss" && b.taskTurn === parent.returnId;
+  })).toBe(true);
+  expect(a.shows(planJSON)).toBe(false);
+});
+
+test("自主任务中断后显示失败原因，保留已停止的任务行及手动恢复入口", async () => {
+  const a = await openWeb({ network: routes(setup(), {
+    [api + "info"]: autoServer,
+    [api + "tasks/list"]: { body: {
+      tasks: [{ ...sentTask, autonomous: true, root: quest, state: "cancelled" }],
+      plans: [{ ...planReceipt, state: "failed", reason: "一项任务被取消" }],
+    } },
+  }) });
+  await a.press("id:sidebar-chief");
+  await a.waitFor("自主分派未完成 · 一项任务被取消");
+  expect(a.shows("分派此 Quest")).toBe(true);
+  expect(a.shows("查看分派结果 工程师")).toBe(true);
+  expect(sent(a, "tasks/create")).toHaveLength(0);
+});

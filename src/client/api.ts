@@ -171,6 +171,7 @@ async function attach(newPort: string, secret: string, page: number) {
     miniMode: "managed" | "external";
     coordination?: boolean;
     taskReview?: boolean;
+    autonomous?: boolean;
   };
   if (
     info.version !== "1" || !info.cwd || !info.instanceId ||
@@ -195,7 +196,7 @@ async function attach(newPort: string, secret: string, page: number) {
     discover(history.sessions);
     setRemote(history.sessions);
     setCursor(history.nextCursor || "");
-    connectDispatch(info.coordination === true, info.taskReview === true);
+    connectDispatch(info.coordination === true, info.taskReview === true, info.autonomous === true);
   });
   return true;
 }

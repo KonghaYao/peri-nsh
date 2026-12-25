@@ -66,6 +66,7 @@ export function QuestHeader(p: {
   const origin = () => exchangeFor(p.input.turnId);
   const title = computed(() => {
     const source = origin();
+    if (source?.kind === "return" && source.row.autonomous) return "首席交付";
     if (source) return person(source.row.to) + "的任务" + exchangeNames[source.kind];
     const line = p.input.text.trim().split(/\r?\n/, 1)[0] || p.input.files?.join("、") || "附件";
     return line.length > 160 ? line.slice(0, 160) + "…" : line;

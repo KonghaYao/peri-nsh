@@ -7,7 +7,7 @@ import { questId } from "../../chat/quest";
 import type { Message, TaskLink } from "../../domain";
 import { draft, edit } from "../../state/drafts";
 import { canAssign, thread } from "../../state/sessions";
-import { canDelegateFrom, delivery, dispatchError, questionStatusText, updateDispatch } from "../../state/dispatch";
+import { canDelegateFrom, conversationText, delivery, dispatchError, exchangeFor, questionStatusText, updateDispatch } from "../../state/dispatch";
 import { close, fail, show } from "../../state/shell";
 import { assignQuest, selectedTask } from "../../state/team";
 import { chain, markTask, participant, person, taskLinks, proposedWork, recipients } from "../../state/tasks";
@@ -78,7 +78,7 @@ export function QuestTasks(p: { input: Message; reply: Message }) {
 export function TaskChain() {
   const open = signal(false);
   effect(() => { current(); epoch(); open.set(false); });
-  const latest = computed(() => thread()?.messages.findLast((m) => m.role === "user" && canDelegateFrom(m.turnId)));
+  const latest = computed(() => thread()?.messages.findLast((m) => m.role === "user" && !exchangeFor(m.turnId)));
   const unread = computed(() => chain().filter((t) => resultNotice(t) === "新结果").length);
   const count = computed(() => chain().filter((t) => t.status === "completed").length);
   return (
@@ -98,7 +98,7 @@ export function TaskChain() {
           <If when={unread()}>
             <Text style={{ fontSize: 12, color: token("link") }}>{unread() + " 项新结果"}</Text>
           </If>
-          <If when={canAssign() && latest()}>
+          <If when={canAssign() && canDelegateFrom(latest()?.turnId)}>
             <Button label="分派任务" icon="plus" iconSize={15} textSize={13} tone="secondary"
               onPress={() => assignQuest(latest()!)} />
           </If>
@@ -144,6 +144,15 @@ export function TaskDetail() {
   const error = signal("");
   const pending = signal(false);
   const receipt = () => delivery(task.turn);
+  // One final answer belongs to the entire CEO request, even if there
+  // were multiple direct reports. A leaf still shows its own work.
+  const finalTurn = computed(() => {
+    const item = receipt();
+    if (!item?.autonomous || item.parent || !item.root || !item.children?.total || item.state !== "completed") return;
+    return taskLinks().map(t => delivery(t.turn)).find(t =>
+      t?.root === item.root && t?.from === task.from && t?.returnState === "completed" && t?.returnId)?.returnId;
+  });
+  const resultTurn = () => finalTurn() || work();
   const work = () => receipt()?.workId ?? task.turn;
   const running = () => activeTurn(task.to) === work();
   const children = () => receipt()?.children;
@@ -166,11 +175,15 @@ export function TaskDetail() {
   const lines = () => running() ? histories()[task.to]?.messages : messages();
   const fullPrompt = () => lines()?.find((m) => m.turnId === task.turn && m.role === "user")?.text;
   const prompt = () => fullPrompt() ?? receipt()?.summary;
-  const reply = () => lines()?.find((m) => m.turnId === work() && m.role === "assistant")?.text;
+  const reply = () => {
+    const message = lines()?.find((m) => m.turnId === resultTurn() && m.role === "assistant");
+    return message ? conversationText(message) : undefined;
+  };
   let controller: AbortController | undefined;
   cleanup(() => controller?.abort());
   async function read(turn: string, request: AbortController) {
-    const result = await readPage<TaskPage>("load", task.to, { taskTurn: turn }, request);
+    const owner = turn === finalTurn() ? task.from : task.to;
+    const result = await readPage<TaskPage>("load", owner, { taskTurn: turn }, request);
     if (result.turnId !== turn || !["active", "completed", "cancelled", "failed"].includes(result.taskStatus) ||
       result.messages.some((m) => m.turnId !== turn)) throw Error("任务记录不匹配");
     return result;
@@ -182,15 +195,14 @@ export function TaskDetail() {
     pending.set(true);
     try {
       const result = await read(id, request);
-      if (request.signal.aborted || generation !== epoch() || !row() || work() !== id || running()) return;
+      if (request.signal.aborted || generation !== epoch() || !row() || resultTurn() !== id || running()) return;
       messages.set(result.messages);
       markTask(task.to, task.turn, result.taskStatus);
       void flush();
-      // A revision's input is an internal instruction. Keep the first task as
-      // the user's prompt; only the exact latest revision supplies the reply.
+      // Keep the initial prompt even when showing a revision or the CEO's final report.
       if (id !== task.turn) {
         const initial = await read(task.turn, request);
-        if (!request.signal.aborted && generation === epoch() && work() === id)
+        if (!request.signal.aborted && generation === epoch() && resultTurn() === id)
           messages.set([...initial.messages.filter((m) => m.role === "user"), ...result.messages]);
       }
     } catch (e) {
@@ -199,7 +211,7 @@ export function TaskDetail() {
       if (controller === request) pending.set(false);
     }
   }
-  const readable = computed(() => running() || ["queued", "submitting", "active", "waiting"].includes(receipt()?.state ?? "") ? "" : work());
+  const readable = computed(() => running() || ["queued", "submitting", "active", "waiting"].includes(receipt()?.state ?? "") ? "" : resultTurn());
   effect(() => {
     const id = readable();
     untracked(() => {
@@ -229,6 +241,7 @@ export function TaskDetail() {
     <View>
       <Explain>{person(task.from) + " → " + person(task.to) + "　·　" + taskStatus(row() ?? task)}</Explain>
       <Explain>{"Quest · " + questId(task.quest) + "　/　Task · " + task.turn.slice(-8)}</Explain>
+      <If when={receipt()?.autonomous}><Explain>由首席自主分派</Explain></If>
       <If when={receipt()?.parent}><Explain>{"上级任务 · " + receipt()?.parent?.slice(-8)}</Explain></If>
       <If when={receipt()?.review}>
         <Explain>{"逐级自动验收" + (receipt()?.reworks ? " · 已返工 " + receipt()?.reworks + " 次" : "")}</Explain>
@@ -278,7 +291,7 @@ export function TaskDetail() {
         <Text style={{ marginHorizontal: 12, fontSize: 15, lineHeight: 24, color: token("foreground"), userSelect: "text" }}>{prompt()}</Text>
       </If>
       <If when={reply()}>
-        <Section title={work() === task.turn ? "执行结果" : "最新返工结果"} />
+        <Section title={finalTurn() ? "首席交付" : work() === task.turn ? "执行结果" : "最新返工结果"} />
         <Text style={{ marginHorizontal: 12, fontSize: 15, lineHeight: 24, color: token("foreground"), userSelect: "text" }}>{reply()}</Text>
       </If>
       <If when={participant(target) && !participant(target)?.archived}>
