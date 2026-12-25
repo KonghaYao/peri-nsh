@@ -21,6 +21,7 @@
     "dogfood": "python3 tests/e2e/dogfood.py",
     "test:mini-parallel": "python3 tests/e2e/mini_parallel.py",
     "test:mini-dispatch": "python3 tests/e2e/mini_dispatch.py",
+    "test:mini-live": "python3 tests/e2e/mini_live.py",
     "test:mini-coordination": "python3 tests/e2e/mini_coordination.py",
     "test:mini-team": "python3 tests/e2e/mini_team.py",
     "test:mini-workspace": "python3 tests/e2e/mini_workspace.py",
