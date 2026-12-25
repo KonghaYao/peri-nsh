@@ -76,7 +76,7 @@ export function createClarifications(client) {
     if (!Array.isArray(actions) || actions.length !== 1) return
     const [action] = actions
     if (action?.turn_id !== turnId || action.type !== 'peri_elicitation_request' ||
-        typeof action.request_id !== 'string' || !/^elicit_[a-zA-Z0-9_-]+$/.test(action.request_id) ||
+        typeof action.request_id !== 'string' || action.request_id.length > 512 || !/^elicit_[a-zA-Z0-9_-]+$/.test(action.request_id) ||
         action.request?.type !== 'form' || action.request._meta != null) return
     const schema = action.request.requestedSchema
     const fields = schema?.properties

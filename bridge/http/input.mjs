@@ -9,6 +9,8 @@ import { cleanWorkspace } from '../../shared/workspace.mjs'
 import { gitProjectIdProblem, gitUrlProblem, normalizeGitUrl } from '../../shared/git-url.mjs'
 import { HttpError } from '../errors.mjs'
 
+const taskTurn = value => typeof value === 'string' && /^turn_input_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value)
+
 // Origin protects against other pages, never against other local users.
 export function authorize(req, origin, pairingCode, instanceId, webSession, launchToken = '') {
   const h = req.headers
@@ -100,9 +102,10 @@ const schemas = new Map([
   ['answer', ['sessionId', 'turnId', 'requestId', 'action', 'content']],
   ['workspace', []],
   ['templates', []],
-  ['tasks/create', ['from', 'to', 'quest', 'turn', 'text', 'wake']],
+  ['tasks/create', ['from', 'to', 'quest', 'turn', 'text', 'wake', 'review', 'askBack', 'replaces']],
   ['tasks/list', []],
   ['tasks/read', ['turn']],
+  ['tasks/resume', ['turn', 'waive']],
   ['tasks/cancel', ['turn']],
   ['workspace/save', ['baseRevision', 'workspace']],
   ['git/github', []],
@@ -255,13 +258,16 @@ export function validate(method, body) {
       id(body.to, '接收会话')
       id(body.quest, 'Quest', 128)
       if (!/^turn_input_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.quest) || typeof body.wake !== 'boolean' ||
+          ('replaces' in body && !taskTurn(body.replaces)) ||
+          ['askBack', 'review'].some(key => key in body && typeof body[key] !== 'boolean') || (body.review && body.wake) ||
           typeof body.text !== 'string' || !body.text.trim() || !fitsInput(body.text)) {
         throw new HttpError(400, '请检查派单内容、Quest 和唤醒选项')
       }
       // fall through
+    case 'tasks/resume':
     case 'tasks/cancel':
     case 'tasks/read':
-      if (typeof body.turn !== 'string' || !/^turn_input_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.turn)) {
+      if (!taskTurn(body.turn) || ('waive' in body && !taskTurn(body.waive))) {
         throw new HttpError(400, '请检查任务标识')
       }
       break

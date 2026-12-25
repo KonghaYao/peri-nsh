@@ -135,7 +135,7 @@ function createApi({ cwd, desktop, transport, turns, workspaces, tasks, git, ins
     switch (method) {
       case 'info': {
         const data = { cwd, version: '1', backend: 'mini', miniMode: mini?.mode ?? 'external', desktop: Boolean(desktop), instanceId }
-        if (tasks) data.coordination = true
+        if (tasks) Object.assign(data, { coordination: true, taskReview: true })
         if (auth.launch) {
           // The request body can finish before the poll phase sees its peer's
           // FIN. Give pending socket events a full turn before consuming the URL.
@@ -153,6 +153,7 @@ function createApi({ cwd, desktop, transport, turns, workspaces, tasks, git, ins
       case 'tasks/list':
       case 'tasks/create':
       case 'tasks/read':
+      case 'tasks/resume':
       case 'tasks/cancel': {
         if (!tasks) throw new HttpError(503, '当前服务没有启用团队调度')
         const result = await tasks.service[method.slice('tasks/'.length)](body)
