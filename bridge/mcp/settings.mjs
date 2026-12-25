@@ -7,6 +7,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { HttpError } from '../errors.mjs'
 import { mcpError } from '../managed/mcp.mjs'
+import { cloneJson, hasOwn, isPlainObject, setOwn } from './util.mjs'
 import { MCP_CONFIG_MAX_BYTES } from '../../shared/mcp-limits.mjs'
 
 const DEFAULT_REGISTRY_URL = 'https://mcp-market.netlify.app'
@@ -14,28 +15,6 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
 
 function currentUid() {
   return typeof process.geteuid === 'function' ? process.geteuid() : process.getuid?.() ?? 0
-}
-
-function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function hasOwn(value, key) {
-  return Object.prototype.hasOwnProperty.call(value, key)
-}
-
-function setOwn(target, key, value) {
-  Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true })
-}
-
-function cloneJson(value) {
-  if (Array.isArray(value)) return value.map(cloneJson)
-  if (isPlainObject(value)) {
-    const result = {}
-    for (const key of Object.keys(value)) setOwn(result, key, cloneJson(value[key]))
-    return result
-  }
-  return value
 }
 
 function unavailable() {
@@ -236,15 +215,6 @@ export function validateSettingsDocument(document) {
   }
   const registries = readRegistriesFromDocument(document)
   return { layout, effectiveServers, registries }
-}
-
-export function effectiveFromDocument(document) {
-  const { layout, effectiveServers, registries } = validateSettingsDocument(document)
-  return {
-    layout,
-    effectiveServers: cloneJson(effectiveServers),
-    registries,
-  }
 }
 
 function parseDocumentText(text) {

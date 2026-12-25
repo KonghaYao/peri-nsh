@@ -29,12 +29,12 @@ import { Button, Empty, Field, ListItem, Separator } from "../../ui/index";
 import { mcpLocalNameProblem } from "../../../shared/mcp-name.mjs";
 import {
   MCP_CURSOR_MAX, MCP_DESCRIPTION_MAX, MCP_ERROR_MAX, MCP_LOCAL_NAME_MAX, MCP_NAME_MAX,
-  MCP_PLAN_URL_MAX, MCP_SOURCE_LIMIT, MCP_SOURCE_MAX, MCP_TAG_MAX, MCP_VERSION_MAX,
+  MCP_PLAN_URL_MAX, MCP_QUERY_MAX, MCP_SOURCE_LIMIT, MCP_SOURCE_MAX, MCP_TAG_MAX, MCP_VERSION_MAX,
   MCP_WARNING_MAX, MCP_WARNINGS_MAX,
 } from "../../../shared/mcp-limits.mjs";
 
 type WriteState = {
-  kind: "pending" | "saved" | "partial" | "unknown" | "error";
+  kind: "pending" | "saved" | "unknown" | "error";
   title: string;
   detail: string;
   code?: string;
@@ -195,6 +195,7 @@ function sanitizeMarketDetail(raw: unknown): McpMarketDetail | undefined {
   const targetDisplay = safeString(installRaw.targetDisplay, MCP_PLAN_URL_MAX);
   if (targetDisplay) install.targetDisplay = targetDisplay;
   const planTag = opaqueString(installRaw.planTag, MCP_TAG_MAX);
+  if (install.allowed && (!suggestedName || !planTag)) return undefined;
   if (planTag) install.planTag = planTag;
   if (installRaw.kind === "http" || installRaw.kind === "npm") install.kind = installRaw.kind;
   const warnings = warningList(installRaw.warnings);
@@ -247,24 +248,16 @@ function sanitizeCheckResult(raw: unknown): McpCheckResult | undefined {
 
 function apiErrorText(e: ApiError): string {
   switch (e.code) {
-    case "PERI_SCOPE":
-      return "当前会话不归属此工作区，无法读取或操作。";
-    case "PERI_SESSION":
-      return "会话标识无效，请重新打开会话后重试。";
     case "invalid_input":
       return "请求参数无效，请检查输入后重试。";
     case "mcp_config_read_only":
       return "全局配置由环境注入或文件不可写，不能修改 MCP 配置。";
     case "mcp_session_unsupported":
       return "当前版本不提供会话内 MCP 状态，仅支持查看和管理全局持久配置。";
-    case "unknown_agent":
-      return "找不到对应会话，请重新打开会话后重试。";
     case "mcp_server_not_found":
       return "找不到这个 MCP 服务，请刷新后重试。";
     case "mcp_market_not_found":
       return "找不到这个 Market 服务或版本。";
-    case "mcp_session_not_live":
-      return "当前会话没有运行中的宿主，无法读取其 MCP 服务状态。";
     case "mcp_name_conflict":
       return "同名服务已存在，请换一个本机名称后重试。";
     case "mcp_config_conflict":
@@ -295,26 +288,12 @@ function apiErrorText(e: ApiError): string {
       return "MCP 目录请求超时，请稍后重试。";
     case "mcp_write_outcome_unknown":
       return "写入结果未确认，请不要直接重复提交；先刷新并核对配置。";
-    case "mcp_mini_unsupported":
-      return "当前版本不支持此 MCP 操作。";
-    case "mcp_mini_unavailable":
-      return "无法连接本机服务，请检查服务状态后重试。";
-    case "mcp_mini_timeout":
-      return "服务响应超时，请稍后重试。";
-    case "mcp_mini_auth_failed":
-      return "服务认证失败，请重新连接后重试。";
-    case "mcp_mini_bad_response":
-      return "服务返回了无法识别的响应，请稍后重试。";
-    case "mcp_mini_error":
-      return "服务暂时无法处理 MCP 请求，请稍后重试。";
     case "mcp_not_registry_managed":
       return "该服务不是 Registry 管理的条目，不能检查或更新。";
     case "mcp_install_method_changed":
       return "该服务的安装方式已变化，需先卸载后重新安装并确认。";
     case "INPUT_REJECTED":
       return "请求被拒绝，请检查输入后重试。";
-    case "TURN_FAILED":
-      return "会话暂时无法处理请求，请稍后重试。";
     default:
       break;
   }
@@ -337,20 +316,6 @@ function readError(e: unknown): string {
   if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) return "请求超时，请重试。";
   return "无法连接本机服务，请检查连接后重试。";
 }
-function marketErrorText(e: unknown, action: MarketAction): string {
-  if (e instanceof ApiError && e.code === "invalid_input") {
-    if (action.kind === "more") {
-      return "分页游标无效或已过期，请重新搜索或浏览全部后重试。";
-    }
-    if (action.q) return "非空搜索至少需要 3 个字符，请调整关键词后重试。";
-    return "Market 请求参数无效，请重新搜索或浏览全部。";
-  }
-  return readError(e);
-}
-function safeReason(value: unknown): string {
-  if (typeof value !== "string") return "";
-  return value.replace(/\s+/g, " ").trim().slice(0, MCP_ERROR_MAX);
-}
 function writeFailureState(e: unknown): WriteState {
   if (e instanceof ApiError) {
     if (e.code === "mcp_write_outcome_unknown" || e.status === 504) {
@@ -372,12 +337,15 @@ function writeFailureState(e: unknown): WriteState {
 }
 function describeReceipt(raw: unknown): WriteState {
   const r = record(raw);
-  const runtimeRaw = record(r?.runtime);
-  const config = r?.config;
-  const status = runtimeRaw?.status;
+  const outcome = r?.outcome;
+  const committed = r?.config === "committed" &&
+    (outcome === "installed" || outcome === "removed" || outcome === "updated");
+  const unchanged = r?.config === "unchanged" &&
+    (outcome === "already_installed" || outcome === "already_absent" || outcome === "already_up_to_date");
+  // The bridge writes global settings only. Never infer a live session change.
   if (
-    !r || (config !== "committed" && config !== "unchanged") || !runtimeRaw ||
-    (status !== "applied" && status !== "failed" && status !== "skipped" && status !== "pending")
+    !r || (!committed && !unchanged) || r.appliesTo !== "new_host_assemblies" ||
+    record(r.runtime)?.status !== "skipped"
   ) {
     return {
       kind: "unknown",
@@ -386,54 +354,20 @@ function describeReceipt(raw: unknown): WriteState {
       code: "bad_response",
     };
   }
-  const outcome = typeof r.outcome === "string" ? r.outcome : "";
-  const outcomeNote = outcome === "already_installed"
-    ? "；该服务已安装，无需重复更改"
-    : outcome === "already_absent"
-    ? "；该服务本就不存在，无需重复更改"
-    : outcome === "updated"
-    ? "；版本已更新"
-    : outcome === "already_up_to_date"
-    ? "；已是最新版本，无需重复更改"
-    : "";
+  if (unchanged) {
+    const reason = outcome === "already_installed" ? "该服务已安装"
+      : outcome === "already_absent" ? "该服务未安装" : "已是最新版本";
+    return { kind: "saved", title: "配置没有变化", detail: reason + "，无需重复更改。" };
+  }
   const fromVersion = safeString(r.fromVersion, MCP_VERSION_MAX);
   const toVersion = safeString(r.toVersion, MCP_VERSION_MAX);
   const versionNote = fromVersion && toVersion && fromVersion !== toVersion
     ? "（" + fromVersion + " → " + toVersion + "）"
     : "";
-  const reason = safeReason(runtimeRaw.reason);
-  if (status === "skipped") {
-    return {
-      kind: "saved",
-      title: "已保存",
-      detail:
-        "全局配置已保存" + versionNote + outcomeNote +
-        "；将在新的宿主装配时生效，当前活跃会话不会热更新" + (reason ? "：" + reason : "") +
-        "。未确认在当前会话生效，不会自动轮询或重启。",
-    };
-  }
-  if (status === "applied") {
-    return {
-      kind: "saved",
-      title: "已保存",
-      detail: "全局配置已保存" + versionNote + outcomeNote + "；运行时报告应用成功。",
-    };
-  }
-  if (status === "failed") {
-    return {
-      kind: "partial",
-      title: "部分失败",
-      detail:
-        "全局配置已保存" + versionNote + outcomeNote + "，但运行时应用失败" + (reason ? "：" + reason : "") +
-        "。不会自动回滚，请刷新核对配置。",
-    };
-  }
   return {
     kind: "saved",
     title: "已保存",
-    detail:
-      "全局配置已保存" + versionNote + outcomeNote + "；运行时状态仍在等待确认" + (reason ? "：" + reason : "") +
-      "。不会自动轮询或重启。",
+    detail: "全局配置已保存" + versionNote + "，将在新的宿主装配时生效，当前活跃会话不会热更新。",
   };
 }
 
@@ -646,7 +580,7 @@ export function Mcp() {
   const writeState = signal<WriteState | undefined>(undefined);
 
   const active = () => !disposed && visit() === pageVisit && instance() === bootInstance;
-  const isReadOnly = () => globalData()?.writable === false;
+  const isReadOnly = () => globalData()?.writable !== true;
   const installNameValid = () => {
     const value = installName().trim();
     return value.length <= MCP_LOCAL_NAME_MAX && mcpLocalNameProblem(value) === "";
@@ -676,11 +610,7 @@ export function Mcp() {
     setTimeout(() => scroller?.scrollTo({ y: target, animated: false }), 0);
   }
 
-  async function reloadGlobal(apply = true) {
-    if (!apply) {
-      void mcpGlobal().catch(() => {});
-      return;
-    }
+  async function reloadGlobal() {
     globalController?.abort();
     const controller = new AbortController();
     globalController = controller;
@@ -710,9 +640,16 @@ export function Mcp() {
     const controller = new AbortController();
     marketController = controller;
     const seq = ++marketSeq;
+    marketRetry.set(null);
+    if (action.q.length > MCP_QUERY_MAX || (action.q && Array.from(action.q).length < 3)) {
+      marketLoading.set(false);
+      marketError.set(action.q.length > MCP_QUERY_MAX
+        ? "关键词过长，请缩短到 " + MCP_QUERY_MAX + " 个字符以内。"
+        : "非空搜索至少需要 3 个字符，请调整关键词。");
+      return;
+    }
     marketLoading.set(true);
     marketError.set("");
-    marketRetry.set(null);
     try {
       const input: { q?: string; cursor?: string; source?: string } = {};
       if (action.q) input.q = action.q;
@@ -745,8 +682,14 @@ export function Mcp() {
     } catch (e) {
       if (controller.signal.aborted) return;
       if (seq !== marketSeq || !active()) return;
-      marketError.set(marketErrorText(e, action));
-      marketRetry.set(action);
+      if (e instanceof ApiError && e.code === "invalid_input") {
+        marketError.set(action.kind === "more"
+          ? "分页游标无效或已过期，请重新搜索或浏览全部。"
+          : "Market 请求参数无效，请重新搜索或浏览全部。");
+      } else {
+        marketError.set(readError(e));
+        marketRetry.set(action);
+      }
     } finally {
       if (seq === marketSeq && active()) marketLoading.set(false);
     }
@@ -962,12 +905,10 @@ export function Mcp() {
     } catch (e) {
       state = writeFailureState(e);
     }
-    const stillActive = active();
-    if (stillActive) {
-      writeState.set(state);
-      onFinished(state);
-    }
-    void reloadGlobal(stillActive);
+    if (!active()) return;
+    writeState.set(state);
+    onFinished(state);
+    void reloadGlobal();
   }
 
   function chooseTab(next: "installed" | "market") {
@@ -1013,6 +954,7 @@ export function Mcp() {
                 onPress={() => void reloadGlobal()}
               />
             </View>
+            <Explain>全局配置在新宿主启动时生效，正在运行的会话不受影响。</Explain>
             <If when={globalLoading() && !globalData()}>
               <Explain>正在读取已保存的 MCP 配置…</Explain>
             </If>
@@ -1237,13 +1179,6 @@ export function Mcp() {
                 </View>
               )}
             </If>
-            <Separator />
-            <View style={{ paddingLeft: 12, paddingRight: 8, marginTop: 12, gap: 4 }}>
-              <Text style={{ fontSize: 12, fontWeight: 500, color: token("muted-foreground") }}>当前会话</Text>
-              <Explain>
-                当前版本不提供会话内 MCP 视图：无法查看在线工具、连接状态或热应用。这里只能查看和管理 Peri 全局持久配置，写入会在新的宿主装配时生效。
-              </Explain>
-            </View>
           </View>
         </If>
 
@@ -1280,8 +1215,7 @@ export function Mcp() {
                         {(label) => <Info label="安装状态" value={label()} />}
                       </If>
                       <Separator />
-                      <Info label="可安装" value={d().install.allowed ? "是（可安装）" : "否（不可安装）"} />
-                      <If when={d().install.reason}>
+                      <If when={d().install.allowed && d().install.reason}>
                         <Info label="原因" value={d().install.reason || ""} />
                       </If>
                       <If when={d().install.transport}>
@@ -1327,7 +1261,7 @@ export function Mcp() {
                               <Button
                                 variant="primary"
                                 label="安装"
-                                disabled={!d().install.suggestedName || !d().install.planTag || writeState()?.kind === "pending"}
+                                disabled={writeState()?.kind === "pending"}
                                 onPress={beginInstall}
                                 style={{ marginHorizontal: 8, marginTop: 10 }}
                               />
@@ -1372,11 +1306,12 @@ export function Mcp() {
                       </If>
                       <If when={!d().install.allowed}>
                         <Explain>{"该服务当前不可安装：" + (d().install.reason || "不满足安装条件")}</Explain>
-                        <Button variant="primary" label="安装" disabled onPress={() => {}} style={{ marginHorizontal: 8, marginTop: 10 }} />
                       </If>
-                      <If when={d().install.allowed && isReadOnly()}>
+                      <If when={d().install.allowed && !globalData()}>
+                        <Explain>{globalLoading() ? "正在读取全局配置…" : "请先在 Installed 页中重新读取全局配置。"}</Explain>
+                      </If>
+                      <If when={d().install.allowed && globalData()?.writable === false}>
                         <Explain>全局配置由环境注入或文件不可写，不能安装 MCP 服务。</Explain>
-                        <Button variant="primary" label="安装" disabled onPress={() => {}} style={{ marginHorizontal: 8, marginTop: 10 }} />
                       </If>
                     </View>
                   )}

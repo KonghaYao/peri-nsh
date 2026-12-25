@@ -9,8 +9,6 @@ import {
   MCP_ERROR_MAX as ERROR_MAX,
   MCP_TAG_MAX as TAG_MAX,
   MCP_CURSOR_MAX as CURSOR_MAX,
-  MCP_SERVER_LIMIT as SERVER_LIMIT,
-  MCP_PREVIEW_LIMIT as PREVIEW_LIMIT,
   MCP_WARNING_MAX as WARNING_MAX,
   MCP_WARNINGS_MAX as WARNINGS_MAX,
   MCP_SOURCE_LIMIT as SOURCE_LIMIT,
@@ -53,12 +51,6 @@ const messages = {
   mcp_install_method_changed: '该服务的安装方式已变化，请重新查看详情后确认',
   mcp_doctor_unavailable: '当前无法提供 MCP 诊断，请稍后重试',
   mcp_doctor_timeout: 'MCP 诊断请求超时，请稍后重试',
-  mcp_mini_unsupported: '当前 Mini 版本不支持 MCP 管理（mini-mcp-v1），请升级 Mini 后重试',
-  mcp_mini_auth_failed: 'Mini 鉴权失败，请检查服务端密钥',
-  mcp_mini_unavailable: '无法连接本机 Mini，请检查服务状态',
-  mcp_mini_timeout: 'Mini 响应超时，请稍后重试',
-  mcp_mini_bad_response: 'Mini 返回的 MCP 数据不完整',
-  mcp_mini_error: 'Mini MCP 请求失败',
 }
 
 const failures = new Map(Object.entries({
@@ -88,13 +80,6 @@ const failures = new Map(Object.entries({
   mcp_write_outcome_unknown: [504, messages.mcp_write_outcome_unknown],
   mcp_doctor_timeout: [504, messages.mcp_doctor_timeout],
 }))
-const knownCodes = new Set(failures.keys())
-
-export const mcpErrorCodes = new Set([
-  ...knownCodes,
-  'mcp_mini_unsupported', 'mcp_mini_auth_failed', 'mcp_mini_unavailable',
-  'mcp_mini_timeout', 'mcp_mini_bad_response', 'mcp_mini_error',
-])
 
 export function mcpError(code, options) {
   const entry = failures.get(code)
@@ -115,74 +100,6 @@ export function parseRetryAfter(value) {
   const at = Date.parse(trimmed)
   if (Number.isNaN(at)) return undefined
   return Math.min(300, Math.max(0, Math.ceil((at - Date.now()) / 1000)))
-}
-
-export function mcpFailure(status, code, retryAfter) {
-  if (status === 401) {
-    return new HttpError(502, messages.mcp_mini_auth_failed, 'mcp_mini_auth_failed')
-  }
-  const entry = failures.get(code)
-  if (entry && entry[0] === status) {
-    const options = status === 429 && retryAfter !== undefined ? { retryAfter } : undefined
-    return new HttpError(status, entry[1], code, options)
-  }
-  if (status === 404 && !knownCodes.has(code)) {
-    return new HttpError(502, messages.mcp_mini_unsupported, 'mcp_mini_unsupported')
-  }
-  return new HttpError(502, messages.mcp_mini_error, 'mcp_mini_error')
-}
-
-export function mcpBadResponse(kind) {
-  return kind === 'market'
-    ? new HttpError(502, messages.mcp_market_bad_response, 'mcp_market_bad_response')
-    : new HttpError(502, messages.mcp_mini_bad_response, 'mcp_mini_bad_response')
-}
-
-function codesOf(error) {
-  const found = new Set()
-  const seen = new Set()
-  function walk(value) {
-    if (!value || typeof value !== 'object' || seen.has(value)) return
-    seen.add(value)
-    if (typeof value.code === 'string') found.add(value.code)
-    if (typeof value.errno === 'string') found.add(value.errno)
-    if (Array.isArray(value.errors)) for (const item of value.errors) walk(item)
-    walk(value.cause)
-  }
-  walk(error)
-  return found
-}
-
-const connectionCodes = new Set([
-  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH',
-  'EHOSTUNREACH', 'EADDRNOTAVAIL', 'ENETDOWN',
-])
-
-export function mcpTimeout(operation, write = false) {
-  if (write) {
-    return new HttpError(504, messages.mcp_write_outcome_unknown, 'mcp_write_outcome_unknown')
-  }
-  if (operation === 'doctor') {
-    return new HttpError(504, messages.mcp_doctor_timeout, 'mcp_doctor_timeout')
-  }
-  if (['market-list', 'market-detail', 'check'].includes(operation)) {
-    return new HttpError(504, messages.mcp_market_timeout, 'mcp_market_timeout')
-  }
-  return new HttpError(504, messages.mcp_catalog_timeout, 'mcp_catalog_timeout')
-}
-
-export function mcpNetworkFailure(error, { timedOut = false, write = false, operation } = {}) {
-  if (timedOut) {
-    const timeout = mcpTimeout(operation, write)
-    timeout.cause = error
-    return timeout
-  }
-  const codes = codesOf(error)
-  const connectionFailed = [...codes].some((code) => connectionCodes.has(code))
-  if (write && !connectionFailed) {
-    return new HttpError(504, messages.mcp_write_outcome_unknown, 'mcp_write_outcome_unknown', { cause: error })
-  }
-  return new HttpError(502, messages.mcp_mini_unavailable, 'mcp_mini_unavailable', { cause: error })
 }
 
 function fail() {
@@ -216,11 +133,6 @@ function optional(obj, key, max, options) {
 
 function boolean(value) {
   if (typeof value !== 'boolean') fail()
-  return value
-}
-
-function count(value) {
-  if (!Number.isSafeInteger(value) || value < 0) fail()
   return value
 }
 
@@ -265,38 +177,6 @@ function installedServer(value) {
   const entryTag = optional(row, 'entryTag', TAG_MAX)
   if (entryTag !== undefined) result.entryTag = entryTag
   return result
-}
-
-function summary(value) {
-  const row = object(value)
-  const result = {
-    name: field(row, 'name', LOCAL_NAME_MAX),
-    status: field(row, 'status', 64),
-  }
-  const transport = optional(row, 'transport', 64)
-  if (transport !== undefined) result.transport = transport
-  const version = optional(row, 'version', VERSION_MAX)
-  if (version !== undefined) result.version = version
-  if ('toolCount' in row) result.toolCount = count(row.toolCount)
-  if ('resourceCount' in row) result.resourceCount = count(row.resourceCount)
-  if ('disabled' in row) result.disabled = boolean(row.disabled)
-  const error = optional(row, 'error', ERROR_MAX, { allowEmpty: true })
-  if (error !== undefined) result.error = error
-  if ('registry' in row) result.registry = registry(row.registry)
-  return result
-}
-
-function safeEndpoint(value) {
-  if (typeof value !== 'string') fail()
-  const raw = value.trim()
-  if (!raw) return undefined
-  try {
-    const url = new URL(raw)
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
-    return url.origin.slice(0, 512)
-  } catch {
-    return undefined
-  }
 }
 
 function parsePlanUrl(raw) {
@@ -424,65 +304,6 @@ function installPlan(value, { validate = false } = {}) {
   return result
 }
 
-function previewItems(value, project) {
-  if (!Array.isArray(value)) fail()
-  const capped = value.length > PREVIEW_LIMIT
-  return { items: value.slice(0, PREVIEW_LIMIT).map(project), capped }
-}
-
-function previewTool(value) {
-  const row = object(value)
-  const result = { name: field(row, 'name', NAME_MAX) }
-  const description = optional(row, 'description', 2048, { allowEmpty: true })
-  if (description !== undefined) result.description = description
-  return result
-}
-
-function previewResource(value) {
-  const row = object(value)
-  const result = {}
-  const name = optional(row, 'name', NAME_MAX)
-  if (name !== undefined) result.name = name
-  const description = optional(row, 'description', 2048, { allowEmpty: true })
-  if (description !== undefined) result.description = description
-  return result
-}
-
-function detail(value) {
-  const row = object(value)
-  const result = summary(row)
-  const protocolVersion = optional(row, 'protocolVersion', 64)
-  if (protocolVersion !== undefined) result.protocolVersion = protocolVersion
-  const connectedAt = optional(row, 'connectedAt', 64)
-  if (connectedAt !== undefined) result.connectedAt = connectedAt
-  if ('cached' in row) result.cached = boolean(row.cached)
-  if ('endpoint' in row) {
-    const endpoint = safeEndpoint(row.endpoint)
-    if (endpoint !== undefined) result.endpoint = endpoint
-  }
-  let toolsTruncated
-  if ('tools' in row) {
-    const { items, capped } = previewItems(row.tools, previewTool)
-    result.tools = items
-    if (capped) toolsTruncated = true
-  }
-  if ('toolsTruncated' in row) {
-    toolsTruncated = boolean(row.toolsTruncated)
-  }
-  if (toolsTruncated !== undefined) result.toolsTruncated = toolsTruncated
-  let resourcesTruncated
-  if ('resources' in row) {
-    const { items, capped } = previewItems(row.resources, previewResource)
-    result.resources = items
-    if (capped) resourcesTruncated = true
-  }
-  if ('resourcesTruncated' in row) {
-    resourcesTruncated = boolean(row.resourcesTruncated)
-  }
-  if (resourcesTruncated !== undefined) result.resourcesTruncated = resourcesTruncated
-  return result
-}
-
 export function projectInstalled(data) {
   const row = object(data)
   if (typeof row.writable !== 'boolean') fail()
@@ -490,23 +311,6 @@ export function projectInstalled(data) {
   return {
     writable: row.writable,
     servers: row.servers.map(installedServer),
-  }
-}
-
-export function projectSession(data, { logicalId, serverName } = {}) {
-  const row = object(data)
-  if (row.logicalId !== logicalId) fail()
-  const initPhase = string(row.initPhase, 64, { allowEmpty: true })
-  if (serverName !== undefined) {
-    return { logicalId, initPhase, server: detail(row.server) }
-  }
-  if (!Array.isArray(row.servers) || typeof row.truncated !== 'boolean') fail()
-  const servers = row.servers.slice(0, SERVER_LIMIT).map(summary)
-  return {
-    logicalId,
-    initPhase,
-    servers,
-    truncated: row.truncated || row.servers.length > SERVER_LIMIT,
   }
 }
 
@@ -628,14 +432,9 @@ export function projectReceipt(data, operation) {
   const name = field(row, 'name', LOCAL_NAME_MAX)
   if (row.appliesTo !== 'new_host_assemblies') fail()
   const runtimeRow = object(row.runtime)
-  const runtime = { status: enumValue(runtimeRow.status, ['applied', 'skipped', 'failed', 'pending']) }
-  if (config === 'unchanged' && runtime.status !== 'skipped') fail()
-  const logicalId = optional(runtimeRow, 'logicalId', 512)
-  if (logicalId !== undefined) runtime.logicalId = logicalId
+  const runtime = { status: enumValue(runtimeRow.status, ['skipped']) }
   const reason = optional(runtimeRow, 'reason', ERROR_MAX, { allowEmpty: true })
   if (reason !== undefined) runtime.reason = reason
-  const result = optional(runtimeRow, 'result', NAME_MAX, { allowEmpty: true })
-  if (result !== undefined) runtime.result = result
   const receipt = { config, outcome, name, appliesTo: 'new_host_assemblies', runtime }
   const fromVersion = optional(row, 'fromVersion', VERSION_MAX)
   if (fromVersion !== undefined) receipt.fromVersion = fromVersion

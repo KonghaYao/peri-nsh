@@ -130,7 +130,8 @@ test("无会话与活动会话打开面板都只读全局配置，不发 session
   const a = await openPanel(fixtures);
   expect(a.shows("Installed")).toBe(true);
   expect(a.shows("Peri 全局配置")).toBe(true);
-  expect(a.texts().join(" ")).toContain("当前版本不提供会话内 MCP 视图");
+  expect(a.shows("当前会话")).toBe(false);
+  expect(a.texts().join(" ")).toContain("全局配置在新宿主启动时生效");
   expect(a.shows("docs")).toBe(true);
   expect(payload(a, "mcp")).toEqual({});
   expect(sent(a, "mcp/market/list")).toHaveLength(0);
@@ -147,8 +148,8 @@ test("无会话与活动会话打开面板都只读全局配置，不发 session
   expect(sent(a, "mcp").every((request) => request.body === "{}")).toBe(true);
 
   const b = await openSessionPanel(fixtures, "Peri登录对接问题", "继续任务吧");
-  expect(b.texts().join(" ")).toContain("只能查看和管理 Peri 全局持久配置");
-  expect(b.texts().join(" ")).toContain("无法查看在线工具、连接状态或热应用");
+  expect(b.shows("当前会话")).toBe(false);
+  expect(b.texts().join(" ")).toContain("正在运行的会话不受影响");
   for (const request of sent(b, "mcp")) {
     expect(JSON.parse(request.body ?? "{}")).toEqual({});
   }
@@ -191,6 +192,13 @@ test("全局读取错误可重试且保留应用，只读配置禁用写入口�
   const a = await openPanel(fixtures);
   await waitContains(a, "无法读取全局 MCP 配置，请稍后重试。");
   expect(a.texts().join(" ")).not.toContain("SECRET_CONFIG");
+  await a.press("Market");
+  await a.waitFor("Docs 文档");
+  await a.press("Docs 文档");
+  await waitContains(a, "重新读取全局配置");
+  expect(a.shows("label:安装")).toBe(false);
+  await a.press("返回 Market 列表");
+  await a.press("Installed");
   await a.press("重试");
   await a.waitFor("docs");
   await waitContains(a, "全局配置由环境注入或文件不可写，当前只能查看");
@@ -202,23 +210,25 @@ test("全局读取错误可重试且保留应用，只读配置禁用写入口�
   await a.waitFor("Docs 文档");
   await a.press("Docs 文档");
   await waitContains(a, "全局配置由环境注入或文件不可写，不能安装 MCP 服务");
-  expect(a.enabled("label:安装")).toBe(false);
+  expect(a.shows("label:安装")).toBe(false);
+  expect(a.texts().join(" ")).not.toContain("是（可安装）");
+  expect(sent(a, "mcp/install")).toHaveLength(0);
 });
 
 test("Market 进入才加载，支持搜索重试、分页失败重试、详情过滤与返回保留", async () => {
-  let shortCalls = 0;
+  let searchCalls = 0;
   let moreCalls = 0;
   let detailCalls = 0;
   const list = (body: Record<string, unknown>) => {
-    if (body.q === "ab") {
-      shortCalls++;
-      return shortCalls === 1
-        ? { status: 400, body: { error: "SECRET_SEARCH", code: "invalid_input" } }
+    if (body.q === "abc") {
+      searchCalls++;
+      return searchCalls === 1
+        ? { status: 503, body: { error: "SECRET_SEARCH", code: "mcp_market_unavailable" } }
         : {
           body: {
             source: marketSource,
             sourceAlias: "peri-market",
-            items: [{ name: "ab-item", version: "0.1.0", title: "AB 服务", description: "短搜索成功", status: "active" }],
+            items: [{ name: "abc-item", version: "0.1.0", title: "ABC 服务", description: "搜索成功", status: "active" }],
           },
         };
     }
@@ -323,14 +333,22 @@ test("Market 进入才加载，支持搜索重试、分页失败重试、详情�
   expect(a.texts().join(" ")).toContain("nsh 后端直接读取已配置的 Peri Registry");
   expect(a.texts().join(" ")).not.toContain("nsh 不直连 Registry");
 
-  await a.type("搜索 Market", "ab");
+  for (const [query, problem] of [["中🌙", "非空搜索至少需要 3 个字符，请调整关键词"], ["x".repeat(257), "关键词过长"]]) {
+    await a.clear("搜索 Market");
+    await a.type("搜索 Market", query);
+    await a.press("搜索");
+    await waitContains(a, problem);
+    expect(sent(a, "mcp/market/list")).toHaveLength(1);
+    expect(a.shows("重试 Market 列表")).toBe(false);
+  }
+  await a.clear("搜索 Market");
+  await a.type("搜索 Market", "abc");
   await a.press("搜索");
-  await waitContains(a, "非空搜索至少需要 3 个字符");
-  expect(sent(a, "mcp/market/list").at(-1)?.body).toBe(JSON.stringify({ q: "ab" }));
+  await a.waitFor("重试 Market 列表");
   expect(a.texts().join(" ")).not.toContain("SECRET_SEARCH");
   await a.press("重试 Market 列表");
-  await a.waitFor("AB 服务");
-  expect(sent(a, "mcp/market/list").at(-1)?.body).toBe(JSON.stringify({ q: "ab" }));
+  await a.waitFor("ABC 服务");
+  expect(payload(a, "mcp/market/list")).toEqual({ q: "abc" });
 
   await a.clear("搜索 Market");
   await a.type("搜索 Market", "docs");
@@ -587,33 +605,32 @@ test("安装确认文案、skipped 回执与写后重读全局，写请求不带
     planTag: "plan-1",
   });
   expect(sent(a, "mcp/install")).toHaveLength(1);
-  const afterMpc = sent(a, "mcp").slice(mcpBefore).map((request) => JSON.parse(request.body ?? "{}"));
-  expect(afterMpc.every((body) => Object.keys(body).length === 0)).toBe(true);
+  const afterMcp = sent(a, "mcp").slice(mcpBefore).map((request) => JSON.parse(request.body ?? "{}"));
+  expect(afterMcp).toEqual([{}]);
   await a.wait(250);
   expect(sent(a, "mcp/install")).toHaveLength(1);
   expect(installs).toBe(1);
 });
 
-test("写入回执处理部分失败、pending、幂等、未确认与错误码文案", async () => {
+test("异常写入回执不报告成功或回显运行时内容", async () => {
+  for (const extra of [
+    ...["applied", "failed", "pending"].map(status => ({ runtime: { status, reason: "SECRET" } })),
+    { appliesTo: "current_session" },
+    { config: "unchanged" },
+  ]) {
+    const a = await openInstallConfirm(installFixtures({ body: skippedReceipt("installed", extra) }));
+    await a.press("确认安装");
+    await a.waitFor("提交未确认");
+    await waitContains(a, "提交回执无法识别");
+    expect(a.texts().join(" ")).not.toContain("SECRET");
+    expect(a.shows("已保存")).toBe(false);
+    expect(sent(a, "mcp/install")).toHaveLength(1);
+  }
+});
+
+test("重复安装不宣称保存变更，写入错误显示可操作提示", async () => {
   const responses: StubResponse[] = [
-    {
-      body: {
-        config: "committed", outcome: "installed", name: "docs-local",
-        appliesTo: "new_host_assemblies", runtime: { status: "failed", reason: "policy denied" },
-      },
-    },
-    {
-      body: {
-        config: "committed", outcome: "installed", name: "docs-local",
-        appliesTo: "new_host_assemblies", runtime: { status: "pending", reason: "applying" },
-      },
-    },
-    {
-      body: {
-        config: "unchanged", outcome: "already_installed", name: "docs-local",
-        appliesTo: "new_host_assemblies", runtime: { status: "skipped", reason: "already installed" },
-      },
-    },
+    { body: skippedReceipt("already_installed") },
     { status: 504, body: { error: "UPSTREAM_SECRET", code: "mcp_write_outcome_unknown" } },
     { status: 403, body: { error: "UPSTREAM_SECRET", code: "mcp_config_read_only" } },
     { status: 409, body: { error: "UPSTREAM_SECRET", code: "mcp_plan_changed" } },
@@ -623,27 +640,16 @@ test("写入回执处理部分失败、pending、幂等、未确认与错误码�
   const fixtures = installFixtures(() => responses[call++]);
   const a = await openInstallConfirm(fixtures);
   await a.press("确认安装");
-  await a.waitFor("部分失败");
-  await waitContains(a, "policy denied");
-  await waitContains(a, "不会自动回滚");
-
-  await a.press("安装");
-  await a.waitFor("确认安装");
-  await a.press("确认安装");
-  await waitContains(a, "运行时状态仍在等待确认");
-
-  await a.press("安装");
-  await a.waitFor("确认安装");
-  await a.press("确认安装");
+  await a.waitFor("配置没有变化");
   await waitContains(a, "无需重复更改");
-  await waitContains(a, "将在新的宿主装配时生效");
+  expect(a.shows("已保存")).toBe(false);
 
   await a.press("安装");
   await a.waitFor("确认安装");
   await a.press("确认安装");
   await a.waitFor("提交未确认");
   await waitContains(a, "写入结果未确认，请不要直接重复提交");
-  expect(sent(a, "mcp/install")).toHaveLength(4);
+  expect(sent(a, "mcp/install")).toHaveLength(2);
 
   await a.press("安装");
   await a.waitFor("确认安装");
@@ -660,7 +666,7 @@ test("写入回执处理部分失败、pending、幂等、未确认与错误码�
   await a.waitFor("提交未确认");
   expect(a.texts().join(" ")).not.toContain("UPSTREAM_SECRET");
   expect(a.texts().join(" ")).not.toContain("socket reset by peer");
-  expect(sent(a, "mcp/install")).toHaveLength(7);
+  expect(sent(a, "mcp/install")).toHaveLength(5);
 });
 
 test("卸载确认文案、写请求不含 sessionId 且重复卸载提示无需重复更改", async () => {
@@ -706,7 +712,7 @@ test("卸载确认文案、写请求不含 sessionId 且重复卸载提示无需
   });
   expect(sent(a, "mcp/uninstall")).toHaveLength(1);
   const after = sent(a, "mcp").slice(mcpBefore).map((request) => JSON.parse(request.body ?? "{}"));
-  expect(after.every((body) => Object.keys(body).length === 0)).toBe(true);
+  expect(after).toEqual([{}]);
   await a.press("label:卸载 docs");
   await a.press("确认卸载");
   await waitContains(a, "无需重复更改");
@@ -926,7 +932,7 @@ test("Market 分页游标 invalid_input 使用游标提示，不误导为短搜�
   await a.waitFor("Docs 文档");
   await a.press("加载更多");
   await waitContains(a, "分页游标无效或已过期");
-  expect(a.texts().join(" ")).not.toContain("非空搜索至少需要 3 个字符，请调整关键词后重试。");
+  expect(a.shows("重试加载更多")).toBe(false);
   expect(a.texts().join(" ")).not.toContain("CURSOR_SECRET");
   expect(moreCalls).toBe(1);
   expect(payload(a, "mcp/market/list")).toEqual({ cursor: "bad-cursor" });
@@ -1025,46 +1031,23 @@ test("Market 详情展示 npm/stdio 计划与安全提示，过滤未知字段�
   await a.press("blocked");
   await waitContains(a, "该服务当前不可安装");
   expect(a.texts().join(" ")).toContain("缺少可安装的受控计划");
-  expect(a.enabled("label:安装")).toBe(false);
+  expect(a.shows("label:安装")).toBe(false);
   expect(sent(a, "mcp/install")).toHaveLength(0);
 });
 
-test("关闭弹窗不中止写入也不宣称撤回，重开面板不接收旧 visit 写入状态", async () => {
-  const fixtures = installFixtures({ delay: 400, body: skippedReceipt("installed") }, {
-    detail: detailedPlan({
-      install: {
-        allowed: true,
-        suggestedName: "docs-local",
-        transport: "streamable-http",
-        targetDisplay: "https://example.com/mcp",
-        planTag: "plan-1",
-        kind: "http",
-        plan: {
-          kind: "http", transport: "streamable-http",
-          targetDisplay: "https://example.com/mcp", identifier: "https://example.com/mcp", version: "1.2.3",
-        },
-      },
-    }),
-  });
+test("关闭弹窗后不撤回写入，也不再请求全局配置", async () => {
+  const fixtures = installFixtures({ delay: 400, body: skippedReceipt("installed") });
   const a = await openInstallConfirm(fixtures);
   await a.press("确认安装");
   await a.waitFor("提交中");
   expect(sent(a, "mcp/install")).toHaveLength(1);
-  // Close the panel completely before the write finishes.
   await a.keyboard.press("escape");
-  await a.keyboard.press("escape");
-  await a.wait(150);
-  await a.press("MCP 管理");
-  await a.waitFor("Peri 全局配置");
-  expect(a.shows("提交中")).toBe(false);
+  expect(a.shows("Market")).toBe(false);
   await a.wait(650);
   expect(sent(a, "mcp/install")).toHaveLength(1);
+  expect(sent(a, "mcp")).toHaveLength(1);
   expect(a.texts().join(" ")).not.toContain("撤回");
   expect(a.shows("已保存")).toBe(false);
-  expect(a.shows("部分失败")).toBe(false);
-  for (const request of sent(a, "mcp")) {
-    expect(JSON.parse(request.body ?? "{}")).toEqual({});
-  }
 });
 
 test("重新打开弹窗不会收到旧 visit 写入的状态更新", async () => {
@@ -1079,7 +1062,7 @@ test("重新打开弹窗不会收到旧 visit 写入的状态更新", async () =
   await a.wait(650);
   expect(a.shows("提交中")).toBe(false);
   expect(a.shows("已保存")).toBe(false);
-  expect(a.shows("部分失败")).toBe(false);
+  expect(sent(a, "mcp")).toHaveLength(2);
   expect(sent(a, "mcp/install")).toHaveLength(1);
 });
 

@@ -107,12 +107,6 @@ export type McpMarketDetail = {
   status: string;
   install: McpMarketInstall;
 };
-export type McpRuntime = {
-  status: "applied" | "skipped" | "failed" | "pending";
-  logicalId?: string;
-  reason?: string;
-  result?: string;
-};
 export type McpReceipt = {
   config: "committed" | "unchanged";
   outcome:
@@ -124,7 +118,7 @@ export type McpReceipt = {
     | "already_up_to_date";
   name: string;
   appliesTo: "new_host_assemblies";
-  runtime: McpRuntime;
+  runtime: { status: "skipped"; reason?: string };
   fromVersion?: string;
   toVersion?: string;
 };

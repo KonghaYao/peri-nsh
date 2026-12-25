@@ -7,6 +7,7 @@ import {
   hasForbiddenV01Path, hasUnsafeUrlParts, isLoopbackHost,
 } from '../../shared/mcp-url.mjs'
 import { DEFAULT_REGISTRY_URL } from './settings.mjs'
+import { cloneJson, hasOwn, isPlainObject, setOwn } from './util.mjs'
 
 export { isLoopbackHost } from '../../shared/mcp-url.mjs'
 
@@ -18,28 +19,6 @@ const REGISTRY_NAME = /^@?[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._
 // and every prerelease/build identifier must be non-empty.
 const EXACT_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
 const SHELL_UNSAFE = /[;&|`$(){}<>\u0000-\u001f\u007f]/
-
-function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function hasOwn(value, key) {
-  return Object.prototype.hasOwnProperty.call(value, key)
-}
-
-function cloneJson(value) {
-  if (Array.isArray(value)) return value.map(cloneJson)
-  if (isPlainObject(value)) {
-    const result = {}
-    for (const key of Object.keys(value)) {
-      Object.defineProperty(result, key, {
-        value: cloneJson(value[key]), writable: true, enumerable: true, configurable: true,
-      })
-    }
-    return result
-  }
-  return value
-}
 
 function parseHttpUrl(raw, { allowHttp = false } = {}) {
   if (typeof raw !== 'string') return undefined
@@ -63,12 +42,6 @@ export function safeMcpUrl(raw) {
   const parsed = parseHttpUrl(raw, { allowHttp: true })
   if (!parsed) return undefined
   return parsed.text
-}
-
-export function safeDisplayUrl(raw) {
-  const parsed = parseHttpUrl(raw, { allowHttp: true })
-  if (!parsed) return undefined
-  return (parsed.url.origin + (parsed.url.pathname || '/')).slice(0, MCP_PLAN_URL_MAX)
 }
 
 export function safeRegistryBaseUrl(raw) {
@@ -407,9 +380,7 @@ export function mergeManagedUpdate(existing, desired) {
   } else {
     merged.url = desired.url
   }
-  Object.defineProperty(merged, 'x-registry', {
-    value: cloneJson(desired['x-registry']), writable: true, enumerable: true, configurable: true,
-  })
+  setOwn(merged, 'x-registry', cloneJson(desired['x-registry']))
   return merged
 }
 
@@ -471,4 +442,4 @@ export function httpInvocationProblem(config, meta = parseManagedConfig(config))
   return ''
 }
 
-export { DEFAULT_REGISTRY_URL, officialStatus, cloneJson }
+export { DEFAULT_REGISTRY_URL, officialStatus }
