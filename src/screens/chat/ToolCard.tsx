@@ -1,5 +1,5 @@
 import { DisclosureArrow, expandLayout, Reveal } from "../../ui/motion";
-import { Scroll, Text, View, type ViewRef, signal, token } from "nsh";
+import { Scroll, Text, View, type ViewRef, effect, signal, token } from "nsh";
 import type { ToolEntry, ToolTodo } from "../../domain";
 import { copy } from "../../client/system";
 import { fail } from "../../state/shell";
@@ -194,14 +194,26 @@ function Replacement(p: { before: string; after: string }) {
   );
 }
 
-export function ToolCard(p: { tool: () => ToolEntry; planVisible?: boolean }) {
-  const open = signal(false);
+// The final reply reuses the live ToolEntry objects in a new virtual row.
+// Hand off expansion once by object identity. Call IDs may repeat across turns.
+const expandedLive = new WeakSet<ToolEntry>();
+
+export function ToolCard(p: { tool: () => ToolEntry; live?: boolean; planVisible?: boolean }) {
+  const tool = p.tool;
+  let inherited = !p.live && expandedLive.delete(tool());
+  const open = signal(inherited);
+  if (p.live) {
+    effect(() => {
+      if (open()) expandedLive.add(tool());
+      else expandedLive.delete(tool());
+    });
+  }
   let card: ViewRef | undefined;
   function toggle() {
+    inherited = false;
     expandLayout(card);
     open.update((v) => !v);
   }
-  const tool = p.tool;
   const plugin = () => pluginCall(tool().name);
   const failed = () => !!tool().isError || tool().status === "failed";
   const state = () => statusText(failed() ? "failed" : tool().status);
@@ -243,7 +255,7 @@ export function ToolCard(p: { tool: () => ToolEntry; planVisible?: boolean }) {
           }}>{tool().output}</Text>
         </If>
       }>
-        <Reveal gap={7}>
+        <Reveal gap={7} immediate={inherited}>
           <Each of={tool().locations ?? []}>
             {(loc) => (
               <Text style={{ color: token("secondary-foreground"), fontSize: 12, userSelect: "text", fontFamily: mono }}>

@@ -83,6 +83,8 @@ def exercise(page, env, head, proof):
     assert prepared.value.request.post_data_json["projectId"] == project
     sid = prepared.value.json()["sessionId"]
     expect(page.get_by_text("文件核验通过", exact=True).last).to_be_visible(timeout=30000)
+    # The last text delta can arrive before the final history row is mounted.
+    expect(button("发送")).to_be_visible()
     assert sends == [sid]
     tree = Path(env["PERI_MINI_DATA"]) / "workspace" / sid
     assert (tree / ".git").is_file() and git(env, tree, "rev-parse", "HEAD") == head

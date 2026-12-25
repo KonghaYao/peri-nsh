@@ -44,8 +44,8 @@ export function entrance(kind: keyof typeof entrances, key?: () => string) {
   };
 }
 
-export function Reveal(p: { children: JSX.Element; gap?: number; popup?: boolean }) {
-  const motion = entrance(p.popup ? "popup" : "detail");
+export function Reveal(p: { children: JSX.Element; gap?: number; popup?: boolean; immediate?: boolean }) {
+  const motion = p.immediate ? {} : entrance(p.popup ? "popup" : "detail");
   return <View style={{ ...motion, gap: p.gap }}>{p.children}</View>;
 }
 

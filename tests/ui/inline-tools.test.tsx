@@ -54,6 +54,30 @@ test("切换聊天不带走展开的工具详情", async () => {
   expect(a.shows("搜索框源码")).toBe(false);
 });
 
+test("工具输出已展开时，流式回复结束后仍在原位显示", async () => {
+  const a = await openWeb({ network: network({
+    ["POST " + endpoint + "send"]: {
+      body: started + frame({ type: "tool", phase: "start", id: record.id, name: record.name, status: "in_progress" }),
+      parts: [
+        { body: frame({ type: "tool", phase: "end", ...record }), delay: 700 },
+        { body: done("已检查"), delay: 1000 },
+      ],
+    },
+  }) });
+  await a.type("消息", "核对搜索框");
+  await a.press("发送");
+  await a.waitFor("工具 Read · 运行中");
+  await a.press("工具 Read · 运行中");
+  await a.waitFor("搜索框源码");
+  expect(a.shows("停止生成")).toBe(true);
+  await a.waitFor("已检查");
+  await a.waitFor("发送");
+  expect(a.count("id:tool-card")).toBe(1);
+  expect(a.shows("搜索框源码")).toBe(true);
+  await a.press("工具 Read · 完成");
+  expect(a.shows("搜索框源码")).toBe(false);
+});
+
 test("运行中按 Esc 先关聊天查找，不中断工具", async () => {
   const a = await openWeb({ network: network({
     ["POST " + endpoint + "send"]: {

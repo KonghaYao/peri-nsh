@@ -109,7 +109,7 @@ function MessageTools(p: { tools?: ToolEntry[]; plan?: ToolTodo[]; live?: boolea
       <If when={p.tools?.length}>
         <View style={{ gap: 6 }}>
           <Each of={p.tools ?? []} key={(t) => p.live ? t.id : t}>
-            {(t) => <ToolCard tool={t} planVisible={!!plan().length} />}
+            {(t) => <ToolCard tool={t} live={p.live} planVisible={!!plan().length} />}
           </Each>
         </View>
       </If>
