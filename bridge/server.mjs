@@ -135,7 +135,7 @@ function createApi({ cwd, desktop, transport, turns, workspaces, tasks, git, ins
     switch (method) {
       case 'info': {
         const data = { cwd, version: '1', backend: 'mini', miniMode: mini?.mode ?? 'external', desktop: Boolean(desktop), instanceId }
-        if (tasks) Object.assign(data, { coordination: true, taskReview: true })
+        if (tasks) Object.assign(data, { coordination: true, taskReview: true, autonomous: true })
         if (auth.launch) {
           // The request body can finish before the poll phase sees its peer's
           // FIN. Give pending socket events a full turn before consuming the URL.
@@ -207,6 +207,8 @@ function createApi({ cwd, desktop, transport, turns, workspaces, tasks, git, ins
       case 'answer':
         return json(res, await turns.control(method, body))
       case 'send':
+        if (body.autonomous && !tasks) throw new HttpError(503, '当前服务不支持自主分派')
+        return turns.send(body, res, body.autonomous ? tasks.service.arm : undefined)
       case 'resume':
         return turns[method](body, res)
       case 'prepare':

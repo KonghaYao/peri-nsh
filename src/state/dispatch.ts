@@ -12,6 +12,8 @@ type RecordRow = Omit<TaskLink, "status"> & {
   attempts?: string[];
   supersededBy?: string;
   review?: boolean;
+  autonomous?: boolean;
+  root?: string;
   ask?: Exchange & { question: string; requestId?: string };
   audit?: Exchange;
   exchanges?: string[];
@@ -30,6 +32,24 @@ type RecordRow = Omit<TaskLink, "status"> & {
 export type Dispatch = RecordRow & TaskLink;
 export const coordinated = signal(false);
 export const taskReview = signal(false);
+export const autonomous = signal(false);
+type Plan = {
+  quest: string;
+  from: string;
+  project: string;
+  state: "pending" | "dispatched" | "failed" | "completed";
+  reason?: string;
+};
+const plans = signal<Plan[]>([]);
+const sending = signal<Plan[]>([]);
+const planIndex = computed(() => new Map([...sending(), ...plans()].map((p) => [p.quest, p])));
+export const planFor = (id?: string) => id ? planIndex().get(id) : undefined;
+// Cover the time between send and the first receipt, including a streamed
+// plan. The local hint has no authority to create or repeat an assignment.
+export function beginPlan(quest: string, from: string, project: string) {
+  sending.update((list) => [...list, { quest, from, project, state: "pending" }]);
+  return () => sending.update((list) => list.filter((p) => p.quest !== quest));
+}
 const rows = signal<Dispatch[]>([]);
 export const dispatchError = signal("");
 const linked = computed(() => data().sessions);
@@ -62,7 +82,10 @@ const exchanges = computed(() => {
 export const exchangeFor = (turn?: string) => turn ? exchanges().get(turn) : undefined;
 export function canDelegateFrom(turn?: string) {
   if (!turn || exchangeFor(turn)) return false;
+  const plan = planFor(turn);
+  if (plan && plan.state !== "failed") return false;
   const row = workFor(turn);
+  if (row?.autonomous && !row.children?.blocked && !row.children?.missing) return false;
   return !row?.review || ((row.workId ?? row.turn) === turn &&
     (row.state === "children" || row.state === "active" || row.state === "waiting"));
 }
@@ -87,10 +110,35 @@ function priorReply(text: string) {
   return "需人工核实";
 }
 
+// Only the bridge's receipts identify an autonomous plan. Its raw JSON
+// must never trigger work in the UI or be confused with an ordinary answer.
+export function planText(message: Message) {
+  const id = message.turnId;
+  if (!id || message.role !== "assistant" || message.failed) return;
+  const plan = planFor(id);
+  const row = workFor(id);
+  if (!plan && !row?.autonomous) return;
+  if (plan?.state === "failed") return "自主分派未完成 · " + (plan.reason || "请核对需求后手动分派");
+  const jobs = dispatches().filter((t) => t.quest === id && t.autonomous && !t.supersededBy);
+  if (jobs.length) return jobs.map((t) => {
+    const name = linked()[t.to]?.member?.name || "成员";
+    return name + " · " + (t.summary || "任务 " + t.turn.slice(-8));
+  }).join("\n");
+  if (plan?.state === "pending") return "正在拆解需求…";
+  if (plan?.state === "completed") return "自主分派已完成，请查看首席交付";
+  if (plan?.state === "dispatched") return "已自主分派，请查看任务链";
+  if (row?.autonomous && linked()[row.to]?.member?.lead && /^\s*(?:```(?:json)?\s*)?\{\s*(?:"assignments"|$)/i.test(message.text))
+    return row.reason || "正在核对分派计划…";
+}
+
 // Never infer task metadata from the model's text. Hide the protocol payload
 // for identified internal turns only, including partial JSON while streaming.
 export function conversationText(message: Message) {
+  const plan = planText(message);
+  if (plan) return plan;
   const exchange = exchangeFor(message.turnId);
+  if (exchange?.kind === "return" && exchange.row.autonomous && message.role === "user")
+    return "汇总任务链的交付结果与验收依据";
   if (!exchange || exchange.kind === "return") return message.text;
   const { row, kind } = exchange;
   if (message.role === "user") {
@@ -175,7 +223,7 @@ export async function refreshDispatches() {
   if (!coordinated()) return;
   const at = epoch(), request = ++sequence;
   try {
-    const { tasks } = await api<{ tasks: RecordRow[] }>("tasks/list");
+    const { tasks, plans: received = [] } = await api<{ tasks: RecordRow[]; plans?: Plan[] }>("tasks/list");
     if (at !== epoch() || sequence !== request) return;
     const prior = new Map(rows().map((r) => [r.turn, r]));
     const next = tasks.map((task) => {
@@ -185,19 +233,24 @@ export async function refreshDispatches() {
     });
     if (next.length !== rows().length || next.some((r, i) => rows()[i] !== r)) rows.set(next);
     dispatchError.set("");
-    later(next.some(inProgress) ? 550 : 15000);
+    if (JSON.stringify(received) !== JSON.stringify(plans())) plans.set(received);
+    later(next.some(inProgress) || received.some((p) => p.state === "pending" || p.state === "dispatched" &&
+      next.some((r) => r.root === p.quest && !r.parent && !r.returnId && r.state === "completed")) ? 550 : 15000);
   } catch {
     if (at !== epoch() || sequence !== request) return;
     dispatchError.set("任务状态暂时无法同步，正在重试");
     later(4000);
   }
 }
-export function connectDispatch(enabled: boolean, review: boolean) {
+export function connectDispatch(enabled: boolean, review: boolean, auto: boolean) {
   sequence++;
   clearTimeout(timer);
   batch(() => {
     coordinated.set(enabled);
     taskReview.set(enabled && review);
+    autonomous.set(enabled && review && auto);
+    plans.set([]);
+    sending.set([]);
     dispatchError.set("");
     rows.set([]);
   });

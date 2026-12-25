@@ -25,7 +25,7 @@ import { attached, attachedSources, queued, draft, draftKey, edit } from "../sta
 import {
   live, running, startTurn, finishTurn, preparations, endPreparation, type Action, type Turn,
 } from "../state/live";
-import { answeringUpstream, canDelegateFrom, coordinated, taskReview, updateDispatch, refreshDispatches } from "../state/dispatch";
+import { answeringUpstream, autonomous, beginPlan, canDelegateFrom, coordinated, taskReview, updateDispatch, refreshDispatches } from "../state/dispatch";
 import { instructionsFor, markTask, recipients, rememberTask, taskLinks } from "../state/tasks";
 import { mergeHistory, updateHistory, thread, isChief } from "../state/sessions";
 
@@ -210,11 +210,11 @@ export async function answer(
   await submit(prompt, "answer", action === "accept" ? { action, content } : { action });
 }
 
-async function readTurn(turn: Turn, text?: string) {
+async function readTurn(turn: Turn, text?: string, projectId?: string) {
   const { id: sessionId, turnId, controller } = turn;
   const res = await post(
     text === undefined ? "resume" : "send",
-    { sessionId, turnId, text },
+    { sessionId, turnId, text, ...(projectId && { autonomous: projectId }) },
     controller.signal,
   );
   if (!res.body) throw Error("服务没有返回消息流");
@@ -291,8 +291,8 @@ async function readTurn(turn: Turn, text?: string) {
 }
 
 // Include instructions and attachments without copying the envelope into storage.
-function inputDigest(id: string, text: string) {
-  return createHash("sha256").update(JSON.stringify([id, text])).digest("hex");
+function inputDigest(id: string, text: string, autoProject?: string) {
+  return createHash("sha256").update(JSON.stringify(autoProject ? [id, text, autoProject] : [id, text])).digest("hex");
 }
 function restoreDraft(id: string, d: Draft) {
   const key = "t:" + id;
@@ -301,7 +301,7 @@ function restoreDraft(id: string, d: Draft) {
   const sources = d.sources.filter((file) => data().sources.some((s) => s.id === file && s.project === owner));
   change({ drafts: { ...data().drafts, [key]: { ...d, sources } } });
 }
-async function run(id: string, turnId: string, input?: { text: string; retry: Draft }) {
+async function run(id: string, turnId: string, input?: { text: string; retry: Draft; projectId?: string }) {
   const durableId = input ? "turn_input_" + turnId : turnId;
   const delegated = taskLinks().some((t) => t.turn === durableId && t.to === id);
   const turn = startTurn(id, turnId, !!input);
@@ -309,8 +309,9 @@ async function run(id: string, turnId: string, input?: { text: string; retry: Dr
   let text = "", error = "", cancelled = false;
   let next: Draft | undefined;
   let ended = false;
+  const endPlan = input?.projectId && beginPlan(durableId, id, input.projectId);
   try {
-    const done = await readTurn(turn, input?.text);
+    const done = await readTurn(turn, input?.text, input?.projectId);
     ended = done.stopReason === "end_turn";
     cancelled = done.stopReason === "cancelled";
     if (!cancelled && turn.stopError && current() === id) tell(turn.stopError + "，已收到回合结果");
@@ -334,7 +335,7 @@ async function run(id: string, turnId: string, input?: { text: string; retry: Dr
     });
     let retry = delegated ? undefined : input?.retry;
     if (error && input && !delegated && !turn.retryAsNew) {
-      retry = { ...input.retry, unconfirmed: { turnId, digest: inputDigest(id, input.text) } };
+      retry = { ...input.retry, unconfirmed: { turnId, digest: inputDigest(id, input.text, input.projectId) } };
     }
     const message: Message = {
       turnId: durableId,
@@ -359,6 +360,7 @@ async function run(id: string, turnId: string, input?: { text: string; retry: Dr
       finishTurn(turn);
     });
     void flush();
+    if (endPlan) void refreshDispatches().finally(endPlan);
   }
   // The recovered reply may already be on the tail page loaded before retry.
   if (turn.existing && !error) await loadHistory(id, true);
@@ -447,15 +449,18 @@ export async function delegate(from: string, quest: string, to: string, work: st
   await run(to, id, { text, retry: { text: work.trim(), sources: [] } });
 }
 
-export async function send() {
-  await dispatch();
+export async function send(projectId?: string) {
+  await dispatch(undefined, projectId);
 }
 const executive = { id: "", instructions: "", git: undefined };
 const scope = () => isChief() ? executive : project();
-async function dispatch(next?: Draft) {
+async function dispatch(next?: Draft, autoProject?: string) {
   if (next && next !== queued()) return;
   if (running(current()) || preparing() || busy() || chatCovered()) return tell("当前操作尚未结束");
   const d = next ?? draft(), prev = thread(), key = draftKey(), group = scope();
+  if (autoProject && (next || !isChief() || !autonomous() || !prev ||
+      !recipients(prev.id).some((member) => member.project === autoProject && data().sessions[member.id]?.member)))
+    return tell("请选择有可用成员的项目");
   if (rejectRemovedTools(d.text)) return;
   const selectedFiles = () => next ? attachedSources(next.sources) : attached();
   const files = selectedFiles();
@@ -484,10 +489,10 @@ async function dispatch(next?: Draft) {
   }, 30000);
   let prepared;
   let turnId = d.unconfirmed?.turnId ?? uid();
-  const instructions = instructionsFor(prev?.id ?? "", group.instructions);
+  const instructions = autoProject ? "" : instructionsFor(prev?.id ?? "", group.instructions);
   let text = "";
   try {
-    if (next && !(await prerequisite(flush(), request.signal))) return;
+    if ((next || autoProject) && !(await prerequisite(flush(), request.signal))) return;
     if (prev && !(await prerequisite(loadHistory(prev.id), request.signal))) {
       if (valid()) tell("历史读取失败，请先重试");
       return;
@@ -495,9 +500,9 @@ async function dispatch(next?: Draft) {
     if (!valid()) return;
     if (!unchanged()) return tell("草稿已更改，请确认后重新发送");
     text = chatInput(turnId, d.text, files, instructions);
-    if (d.unconfirmed && (!prev || d.unconfirmed.digest !== inputDigest(prev.id, text))) {
+    if (d.unconfirmed && (!prev || d.unconfirmed.digest !== inputDigest(prev.id, text, autoProject))) {
       const legacy = legacyChatInput(d.text, files, instructions);
-      if (prev && d.unconfirmed.digest === inputDigest(prev.id, legacy)) {
+      if (prev && d.unconfirmed.digest === inputDigest(prev.id, legacy, autoProject)) {
         text = legacy;
       } else {
         turnId = uid();
@@ -542,5 +547,5 @@ async function dispatch(next?: Draft) {
     navigate(group.id, id);
   });
   void flush();
-  await run(id, turnId, { text, retry: { text: d.text, sources: d.sources } });
+  await run(id, turnId, { text, retry: { text: d.text, sources: d.sources }, projectId: autoProject });
 }

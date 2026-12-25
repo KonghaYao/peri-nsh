@@ -95,7 +95,7 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | `/api/mcp/update` | 传 `localName`、精确 `version`、`planTag` 和可选 `sessionId`，更新全局受管条目并返回收据。 |
 | `/api/mcp/doctor` | 传可选 `localName`、`deep`，读取 MCP 诊断报告；`deep=true` 必须同时指定 `localName`。 |
 | `/api/tasks/create` | 传 `from`、`to`、原始 `quest`、目标 `turn`、`text` 和布尔值 `wake`。支持可选布尔值 `askBack`、`review`，以及明确替换的同成员受阻子任务 `replaces`。两个回合标识都是完整的 `turn_input_<UUID>`。返回已保存的委派记录。 |
-| `/api/tasks/list` | 返回 `{tasks}`，含路由、状态、可用的短摘要、父任务和回报关联。 |
+| `/api/tasks/list` | 返回 `{tasks, plans?}`，含路由、状态、可用的短摘要、父任务、回报关联和自主分派状态。 |
 | `/api/tasks/cancel` | 传 `turn`，撤销排队任务或停止等待子项、已暂停、尚未送出或回执不明的验收。正在执行的回合请在对应会话中停止。 |
 | `/api/tasks/resume` | 传 `turn` 重新验收暂停项。仅在用户明确放弃未确认建议时另传 `waive: workId`，状态或回合过期返回 409。 |
 | `/api/tasks/read` | 传 `turn`，将该项新结果标为已读。 |
@@ -131,6 +131,14 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 [本机调度记录](task-store.mjs)位于工作区快照旁的 `<快照文件名>.tasks.json`，文件权限 0600，大小上限 32 MiB。记录按原子替换写入。跨进程按接收人锁定投递，文件写锁只覆盖短事务。待发正文包含成员的项目说明或已授权回报，得到接收确认、明确失败或撤销后清除。服务端在读取记录失败时保留原文件，错误响应不回显存储正文。
 
 自动唤醒只在确认单项任务时选择。只引用该回合的任务文字和最终可见答复，不附带思考、工具调用、附件或其他聊天。回报最多取任务开头 160 个字符和答复开头 24,000 个字符，完整内容仍可在成员会话中查看。没有可用正文时保留结果提醒，取消或失败不唤醒。回报使用首席的现有会话及其工具策略。汇总提示要求只总结，工具权限仍由模型运行环境控制。
+
+### 单次自主分派
+
+`/api/info` 的 `autonomous: true` 表明服务支持单次授权。在 CEO 会话的 `/api/send` 请求里增加 `autonomous` 字段，值为项目 ID。仅该次发送有效。客户端提交原始消息和附件，服务生成收件名单和角色指令。已有普通回合不能补授权。
+
+[调度器](autonomous.mjs)在发送前写入本地授权快照，按 CEO 会话、回合、原始输入摘要和项目复核。计划只取相应回合的最终答复。[计划解析器](delegation-plan.mjs)校验完整的 `{"assignments":[{"to":"成员别名","task":"工作要求"}]}`。工具输出、引用、Markdown 片段、后续追问、验收和返工不能新建任务。整批任务和父项状态同一次写入。成员角色或项目配置变更时会再次核对授权。
+
+`plans` 只返回发起会话、Quest、项目、状态和可选原因。状态从 `pending` 到 `dispatched`，原始任务及各级子项通过后，使用首条直接派单的 `returnId` 发送一次汇总。CEO 最终正文到达后标记 `completed`。计划或汇总失败时显示 `failed`，已经验收的子项仍可回看。单次授权记录包括成员名单、输入摘要和任务关联，不向前端返回原始指令和授权摘要。
 
 ### 自动协作
 

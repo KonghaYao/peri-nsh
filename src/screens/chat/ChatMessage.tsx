@@ -5,7 +5,7 @@ import { browse, copy } from "../../client/system";
 import { ask, recover } from "../../chat/turn";
 import { fail, panel, phone } from "../../state/shell";
 import { live } from "../../state/live";
-import { conversationText, exchangeFor } from "../../state/dispatch";
+import { conversationText, exchangeFor, planText } from "../../state/dispatch";
 import { current } from "../../state/workspace";
 import { hover, row } from "../../ui/controls";
 import { Button, Icon, IconButton, RichText } from "../../ui/index";
@@ -122,15 +122,18 @@ function MessageTools(p: { tools?: ToolEntry[]; plan?: ToolTodo[]; live?: boolea
 // A virtual cell changes owners and roles many times. Keep its body and
 // common actions mounted instead of disposing a subtree on every jump.
 export function ChatMessage(p: { message: () => Message; live?: boolean; retry?: () => void }) {
+  const projected = computed(() => planText(p.message()));
   const m = computed(() => {
     const message = p.message();
+    const plan = projected();
+    if (plan) return { ...message, text: plan, thought: undefined };
     if (!exchangeFor(message.turnId)) return message;
     return { ...message, text: conversationText(message), thought: undefined };
   });
   const user = () => m().role === "user";
   const plain = () => {
     const kind = exchangeFor(m().turnId)?.kind;
-    return !!kind && kind !== "return";
+    return (!!kind && kind !== "return") || !!projected();
   };
   // Keep rich surfaces wide enough to measure embedded diagrams and tables.
   const block = computed(() => !user() && !plain() && rich(m().text));

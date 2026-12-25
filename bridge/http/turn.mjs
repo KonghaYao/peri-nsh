@@ -100,7 +100,10 @@ export function createTurns(transport) {
     withSession,
     busy: (sessionId) => sessions.has(sessionId),
     prepare,
-    send: (body, res) => withSession(body.sessionId, () => stream('send', body, res)),
+    send: (body, res, arm) => withSession(body.sessionId, async () => {
+      const input = arm ? await arm(body) : body
+      if (!res.destroyed) return stream('send', input, res)
+    }),
     resume: (body, res) => withSession(body.sessionId, () => stream('resume', body, res)),
     control,
     close() {

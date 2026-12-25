@@ -1,12 +1,12 @@
 import { running } from "../../state/live";
-import { exchangeFor } from "../../state/dispatch";
+import { autonomous, exchangeFor } from "../../state/dispatch";
 import { Reveal, transition } from "../../ui/motion";
 import { Scroll, Text, View, batch, cleanup, computed, effect, keymap, signal, type InputRef, type ScrollRef, token } from "nsh";
-import { busy, current, data, group, navigate, project } from "../../state/workspace";
+import { busy, current, data, epoch, group, navigate, project, visibleProjects } from "../../state/workspace";
 import { adding, chatCovered, fail, openPage, phone, setSourceId, show, tell } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
 import { attached, draft, draftKey, edit, model, queued, toggleDraftSource } from "../../state/drafts";
-import { thread } from "../../state/sessions";
+import { isChief, thread } from "../../state/sessions";
 import { hover, row, shadows } from "../../ui/controls";
 import { Button, Icon, IconButton, type Glyph } from "../../ui/index";
 import {
@@ -97,6 +97,24 @@ export function Composer(p: { home?: boolean }) {
   const manual = signal<{ kind: "@" | "/"; prefix: string } | null>(null);
   const dismissed = signal(false);
   const generating = () => running(current());
+  // The grant belongs to this editor visit and to one explicit send.
+  // Never persist it in drafts, recovered input or the auto-send queue.
+  const autoProject = signal<string | null>(null);
+  const teams = computed(() => {
+    if (!isChief() || !autonomous()) return [];
+    const eligible = new Set(Object.values(data().sessions)
+      .filter((s) => s.member && !s.archived).map((s) => s.project));
+    return visibleProjects().filter((p) => eligible.has(p.id));
+  });
+  const selected = () => teams().find((t) => t.id === autoProject());
+  function toggleAuto() {
+    autoProject.set(autoProject() !== null ? null : teams().length === 1 ? teams()[0].id : "");
+    focusDraft();
+  }
+  effect(() => {
+    current(); epoch();
+    autoProject.set(null);
+  });
   // Draft edits can rebuild the thread projection without changing its transcript.
   const transcript = computed(() => thread()?.messages);
   const history = computed(() => {
@@ -253,7 +271,11 @@ export function Composer(p: { home?: boolean }) {
     if (generating() && hasInput()) {
       return tell(queued() ? "已有待发消息，当前草稿已保留" : "当前回复尚未结束，可点击“加入队列”稍后发送");
     }
-    if (!blocked()) void send().catch(fail);
+    if (blocked()) return;
+    if (autoProject() !== null && !selected()) return tell("请选择本次自主分派的项目");
+    const target = autoProject() || undefined;
+    autoProject.set(null);
+    void send(target).catch(fail);
   }
   keymap.bind("mod+enter", submit, { when: "always" });
   return (
@@ -298,6 +320,28 @@ export function Composer(p: { home?: boolean }) {
         boxShadow: shadows.composer(),
         paddingTop: p.home ? phone() ? 14 : 17 : 6, paddingBottom: p.home ? 9 : 6, paddingHorizontal: p.home ? 9 : 6, gap: 8,
       }}>
+        <If when={autoProject() !== null}>
+          <View style={{ backgroundColor: token("muted"), borderRadius: 15, gap: 6, padding: 10 }}>
+            <View style={{ ...row, gap: 6 }}>
+              <Icon name="git-branch" size={15} tone="primary" />
+              <Text style={{ color: token("foreground"), fontSize: 14, flex: 1, numberOfLines: 1 }}>
+                {"仅本次自主分派 · " + (selected()?.title || "请选择项目")}
+              </Text>
+              <IconButton accessibilityLabel="取消自主分派" icon="x" tone="muted" size={26} iconSize={15} onPress={toggleAuto} />
+            </View>
+            <If when={teams().length > 1 || !selected()}>
+              <Scroll horizontal scrollbar={false} style={{ height: 32 }} contentStyle={{ ...row, gap: 6 }}>
+                <Each of={teams()} key={(p) => p.id}>
+                  {(p) => <Button accessibilityLabel={"选择项目 " + p().title} label={p().title}
+                    selected={p().id === autoProject()} shape="pill" variant="chip" size="sm" onPress={() => autoProject.set(p().id)} />}
+                </Each>
+              </Scroll>
+            </If>
+            <Text style={{ color: token("secondary-foreground"), fontSize: 13, lineHeight: 19 }}>
+              允许首席向本项目成员派单、追问、返工和逐级验收，传递交付结果与验收依据。会额外调用模型，工具审批由你确认。
+            </Text>
+          </View>
+        </If>
         <If when={attached().length}>
           <Scroll horizontal scrollbar={false} style={{ height: 32 }}
             contentStyle={{ ...row, gap: 7, paddingHorizontal: 6 }}>
@@ -332,6 +376,11 @@ export function Composer(p: { home?: boolean }) {
             <If when={p.home}>
               <IconButton accessibilityLabel="添加附件" tooltip="添加附件" icon="plus" tone="default" iconSize={20} size={34}
                 shape="pill" variant="outline" style={{ marginHorizontal: 5 }} onPress={() => adding(true)} />
+            </If>
+            <If when={teams().length && !generating() && !preparing()}>
+              <Button accessibilityLabel="自主分派" label={narrow() ? undefined : "自主分派"} size="sm" icon="git-branch"
+                tooltip="本次自主分派" tone={autoProject() !== null ? "primary" : "secondary"} shape="pill"
+                selected={autoProject() !== null} onPress={toggleAuto} />
             </If>
             <Button accessibilityLabel="文件" label={!p.home || narrow() ? undefined : "引用"} tooltip="引用资料" icon="at-sign"
               tone="secondary" iconSize={17} shape="pill" height={40} selected={menuOpen() && mentions()} onPress={() => openMenu("@")} />
