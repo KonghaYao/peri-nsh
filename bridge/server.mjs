@@ -11,6 +11,8 @@ import { HttpError, messageOf, errorBody } from './errors.mjs'
 import { authorize, readBody, validate } from './http/input.mjs'
 import { staticFile } from './http/static.mjs'
 import { connectMini, failStartup } from './mini.mjs'
+import { createTaskStore } from './task-store.mjs'
+import { createCoordinator } from './coordination.mjs'
 import { createTurns } from './http/turn.mjs'
 import { createWorkspaceStore, defaultWorkspaceFile } from './workspace.mjs'
 import { readTemplates } from './templates.mjs'
@@ -81,9 +83,9 @@ function launcher(desktop, env, onExit) {
   }
 }
 
-function createApi({ cwd, desktop, transport, turns, workspaces, git, instanceId, webSession, launch, mini, consumeLaunch }) {
+function createApi({ cwd, desktop, transport, turns, workspaces, tasks, git, instanceId, webSession, launch, mini, consumeLaunch }) {
   async function prepareProjectWorktree(projectId, { sessionId, sessionCwd }, signal) {
-    const workspace = await workspaces.read().then((record) => record.workspace, () => null)
+    const { workspace } = await workspaces.read()
     const url = workspace?.projects.find((project) => project.id === projectId)?.git?.url
     if (!url) return
     signal.throwIfAborted()
@@ -95,11 +97,27 @@ function createApi({ cwd, desktop, transport, turns, workspaces, git, instanceId
     return await git.prepareWorktree({ projectId, url, workspaceRoot: mini.workspaceRoot, sessionId, sessionCwd, signal })
   }
 
+  function preparation(projectId, signal, creationId) {
+    return {
+      signal, creationId,
+      ...(projectId && mini?.mode === 'managed' && mini.workspaceRoot && {
+        prepareWorktree: (session) => prepareProjectWorktree(projectId, session, signal),
+      }),
+    }
+  }
+  if (tasks) {
+    tasks.service = createCoordinator({
+      store: tasks.store, workspaces, turns, transport,
+      // The dispatcher already owns this session while preparing and posting.
+      prepare: (id, project, signal) => transport.prepare(id, undefined, undefined, preparation(project, signal)),
+    })
+    tasks.service.start()
+  }
   return async (req, res, auth = {}) => {
     const method = req.url.slice('/api/'.length)
     let body
     try {
-      const limit = method === 'send'
+      const limit = method === 'send' || method === 'tasks/create'
         ? 2 * 1024 * 1024
         : method === 'workspace/save'
           ? WORKSPACE_WRITE_LIMIT
@@ -117,6 +135,7 @@ function createApi({ cwd, desktop, transport, turns, workspaces, git, instanceId
     switch (method) {
       case 'info': {
         const data = { cwd, version: '1', backend: 'mini', miniMode: mini?.mode ?? 'external', desktop: Boolean(desktop), instanceId }
+        if (tasks) data.coordination = true
         if (auth.launch) {
           // The request body can finish before the poll phase sees its peer's
           // FIN. Give pending socket events a full turn before consuming the URL.
@@ -131,6 +150,15 @@ function createApi({ cwd, desktop, transport, turns, workspaces, git, instanceId
       }
       case 'list':
         return json(res, await transport.list(body))
+      case 'tasks/list':
+      case 'tasks/create':
+      case 'tasks/read':
+      case 'tasks/cancel': {
+        if (!tasks) throw new HttpError(503, '当前服务没有启用团队调度')
+        const result = await tasks.service[method.slice('tasks/'.length)](body)
+        if (!res.destroyed) json(res, result)
+        return
+      }
       case 'workspace':
         return json(res, await workspaces.read())
       case 'templates':
@@ -181,12 +209,8 @@ function createApi({ cwd, desktop, transport, turns, workspaces, git, instanceId
       case 'resume':
         return turns[method](body, res)
       case 'prepare':
-        return whileOpen(res, (signal) => turns.prepare(body, {
-          signal, creationId: req.headers['idempotency-key'],
-          ...(body.projectId && mini?.mode === 'managed' && mini.workspaceRoot && {
-            prepareWorktree: (session) => prepareProjectWorktree(body.projectId, session, signal),
-          }),
-        }))
+        return whileOpen(res, (signal) =>
+          turns.prepare(body, preparation(body.projectId, signal, req.headers['idempotency-key'])))
     }
   }
 }
@@ -224,7 +248,7 @@ export async function startBridge({
   const webSession = randomBytes(32).toString('base64url')
   const instanceId = randomUUID()
   const launch = launcher(desktop, env, onDesktopExit)
-  let host, origin, shutdown, mini, turns, api, localMcpService, git
+  let host, origin, shutdown, mini, turns, api, localMcpService, git, tasks
 
   const server = createServer(
     {
@@ -271,7 +295,7 @@ export async function startBridge({
     const stopped = new Promise((resolve) => server.close(resolve))
     server.closeAllConnections()
     try {
-      await Promise.all([stopped, transport?.close(), git?.close()])
+      await Promise.all([stopped, tasks?.service?.close(), transport?.close(), git?.close()])
       localMcpService?.close()
     } finally {
       await mini?.close()
@@ -305,10 +329,9 @@ export async function startBridge({
     }
     signal?.throwIfAborted()
     turns = createTurns(transport)
-    const workspaces = createWorkspaceStore({
-      cwd,
-      file: workspaceFile ?? defaultWorkspaceFile(cwd, env),
-    })
+    const file = workspaceFile ?? defaultWorkspaceFile(cwd, env)
+    const workspaces = createWorkspaceStore({ cwd, file })
+    if (transport.submit && transport.inspect) tasks = { store: createTaskStore(file + '.tasks.json') }
     // gitOptions lets tests inject a fake process runner without touching PATH.
     git = createGitService({
       cwd,
@@ -317,7 +340,7 @@ export async function startBridge({
       ...gitOptions,
     })
     await git.init()
-    api = createApi({ cwd, desktop, transport, turns, workspaces, git, instanceId, webSession, launch, mini, consumeLaunch })
+    api = createApi({ cwd, desktop, transport, turns, workspaces, tasks, git, instanceId, webSession, launch, mini, consumeLaunch })
     mini?.exited?.then(() => {
       if (shutdown) return
       console.error('托管的 Mini 已退出，请检查 mise -E mini run mini logs 后重新启动工作台')

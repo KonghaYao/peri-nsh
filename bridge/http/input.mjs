@@ -100,6 +100,10 @@ const schemas = new Map([
   ['answer', ['sessionId', 'turnId', 'requestId', 'action', 'content']],
   ['workspace', []],
   ['templates', []],
+  ['tasks/create', ['from', 'to', 'quest', 'turn', 'text', 'wake']],
+  ['tasks/list', []],
+  ['tasks/read', ['turn']],
+  ['tasks/cancel', ['turn']],
   ['workspace/save', ['baseRevision', 'workspace']],
   ['git/github', []],
   ['git/clone', ['projectId', 'url']],
@@ -246,6 +250,21 @@ export function validate(method, body) {
   if (allowed.includes('requestId')) id(body.requestId, 'requestId')
   if (allowed.includes('sessionId') && (!optionalSession.has(method) || 'sessionId' in body)) id(body.sessionId, 'sessionId')
   switch (method) {
+    case 'tasks/create':
+      id(body.from, '发起会话')
+      id(body.to, '接收会话')
+      id(body.quest, 'Quest', 128)
+      if (!/^turn_input_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.quest) || typeof body.wake !== 'boolean' ||
+          typeof body.text !== 'string' || !body.text.trim() || !fitsInput(body.text)) {
+        throw new HttpError(400, '请检查派单内容、Quest 和唤醒选项')
+      }
+      // fall through
+    case 'tasks/cancel':
+    case 'tasks/read':
+      if (typeof body.turn !== 'string' || !/^turn_input_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.turn)) {
+        throw new HttpError(400, '请检查任务标识')
+      }
+      break
     case 'workspace/save': {
       if (
         !('baseRevision' in body) ||
