@@ -92,7 +92,7 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 15
         env:
-            MISE_ENABLE_TOOLS: python,http:pgboxdb,http:peri-sandbox,http:peri-swarm-mini
+            MISE_ENABLE_TOOLS: node,python,http:nsh,http:pgboxdb,http:peri-sandbox,http:peri-swarm-mini
         steps:
             - name: Checkout repository
               uses: actions/checkout@v7
@@ -112,3 +112,16 @@ jobs:
                   mise -E mini which peri-sandbox
                   test -f "$(dirname "$(dirname "$(mise -E mini which peri-swarm-mini)")")/scripts/mini.py"
                   mise -E mini run mini --help
+
+            - name: Build the workbench and prepare browser tests
+              run: |
+                  mise run build
+                  mise exec -- python3 -m venv "$RUNNER_TEMP/mini-ui"
+                  "$RUNNER_TEMP/mini-ui/bin/python" -m pip install playwright==1.62.0
+                  "$RUNNER_TEMP/mini-ui/bin/python" -m playwright install --only-shell chromium
+
+            - name: Exercise the packaged workbench against managed Mini
+              run: |
+                  for scenario in dogfood mini_workspace mini_git; do
+                      mise -E mini exec -- "$RUNNER_TEMP/mini-ui/bin/python" "tests/e2e/$scenario.py"
+                  done
