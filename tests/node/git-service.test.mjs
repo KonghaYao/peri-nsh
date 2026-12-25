@@ -7,7 +7,7 @@ import {
 } from 'node:fs/promises'
 import { devNull, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
-import test from 'node:test'
+import test, { after } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import {
@@ -33,13 +33,19 @@ function okResult(extra = {}) {
     ...extra,
   }
 }
-async function tempRoot(t, prefix = 'peri-nsh-git-') {
+// A clone can report its status while the final atomic write is still in
+// flight. Remove directories after all per-test service/bridge close hooks.
+const roots = []
+after(async () => {
+  for (const root of roots) await rm(root, { recursive: true, force: true })
+})
+async function tempRoot(prefix = 'peri-nsh-git-') {
   const root = await mkdtemp(join(tmpdir(), prefix))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  roots.push(root)
   return root
 }
-async function workspaceFixture(t) {
-  const root = await tempRoot(t)
+async function workspaceFixture() {
+  const root = await tempRoot()
   const cwd = join(root, 'cwd')
   await mkdir(cwd)
   const canonical = await realpath(cwd)
@@ -65,8 +71,8 @@ function alive(pid) {
     return error?.code !== 'ESRCH'
   }
 }
-async function fakeGitTree(t, sleepMs = 3000) {
-  const root = await tempRoot(t, 'peri-nsh-fake-git-')
+async function fakeGitTree(sleepMs = 3000) {
+  const root = await tempRoot('peri-nsh-fake-git-')
   const bin = join(root, 'bin')
   await mkdir(bin)
   const pids = join(root, 'pids')
@@ -118,7 +124,7 @@ function fakeGitRunner({ fail, delay, gate } = {}) {
 }
 
 test('clone is asynchronous, uses the host layout, sanitizes env and persists private state', async (t) => {
-  const { root, cwd, reposDir } = await workspaceFixture(t)
+  const { root, cwd, reposDir } = await workspaceFixture()
   let release
   const gate = new Promise((resolve) => { release = resolve })
   const fake = fakeGitRunner({ gate })
@@ -182,7 +188,7 @@ const worktreeUrl = 'https://example.invalid/acme/demo'
 async function worktreeFixture(t, {
   run = runProcess, mode = 'ready', emptyRepo = false, nestedWorkspace = false,
 } = {}) {
-  const { root, cwd, reposDir } = await workspaceFixture(t)
+  const { root, cwd, reposDir } = await workspaceFixture()
   const canonicalRoot = await realpath(root)
   let workspaceRoot = join(canonicalRoot, 'workspace')
   const stateFile = gitStateFile(reposDir, cwd)
@@ -407,7 +413,7 @@ test('worktree failure restores a removed empty cwd and never returns process ou
 })
 
 test('failure redacts credentials, keeps bounded stderr and removes only temporary files', async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
+  const { cwd, reposDir } = await workspaceFixture()
   const runner = async (file, args) => {
     const tmp = args[3]
     await writeFile(join(tmp, 'partial'), 'x')
@@ -480,7 +486,7 @@ test('failure redacts credentials, keeps bounded stderr and removes only tempora
 })
 
 test('timeout and missing git fail without leaving cloning files behind', async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
+  const { cwd, reposDir } = await workspaceFixture()
   let mode = 'timeout'
   const runner = async (file, args, options) => {
     await writeFile(join(args[3], 'partial'), 'x')
@@ -544,7 +550,7 @@ test('runProcess is shell-free, bounds output and terminates on timeout', async 
 })
 
 test('existing targets are preserved: conflicts fail, matching remotes are idempotent', async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
+  const { cwd, reposDir } = await workspaceFixture()
   const fake = fakeGitRunner()
   const svc = createGitService({ cwd, reposDir, runProcess: fake.runner })
   t.after(() => svc.close())
@@ -590,7 +596,7 @@ test('existing targets are preserved: conflicts fail, matching remotes are idemp
 })
 
 test('one in-flight clone per project while different projects run in parallel', async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
+  const { cwd, reposDir } = await workspaceFixture()
   const gates = new Map()
   const started = []
   const runner = async (file, args) => {
@@ -625,7 +631,7 @@ test('one in-flight clone per project while different projects run in parallel',
 })
 
 test('concurrent clone calls for the same project reserve one owner and end ready', async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
+  const { cwd, reposDir } = await workspaceFixture()
   let release
   const gate = new Promise((resolve) => { release = resolve })
   let started = 0
@@ -662,7 +668,7 @@ test('concurrent clone calls for the same project reserve one owner and end read
 })
 
 test('a different URL is rejected while a clone is active, then starts after completion', async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
+  const { cwd, reposDir } = await workspaceFixture()
   const gates = new Map()
   const started = []
   const runner = async (file, args) => {
@@ -705,8 +711,8 @@ test('a different URL is rejected while a clone is active, then starts after com
 test('timeout terminates the whole process tree and cleans its temporary directory promptly', {
   skip: process.platform === 'win32', timeout: 8000,
 }, async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
-  const fake = await fakeGitTree(t, 3000)
+  const { cwd, reposDir } = await workspaceFixture()
+  const fake = await fakeGitTree(3000)
   const svc = createGitService({
     cwd, reposDir, env: { ...process.env, PATH: fake.bin }, cloneTimeoutMs: 1000,
   })
@@ -728,8 +734,8 @@ test('timeout terminates the whole process tree and cleans its temporary directo
 test('bridge close terminates the whole process tree and marks the clone interrupted', {
   skip: process.platform === 'win32', timeout: 8000,
 }, async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
-  const fake = await fakeGitTree(t, 3000)
+  const { cwd, reposDir } = await workspaceFixture()
+  const fake = await fakeGitTree(3000)
   const svc = createGitService({
     cwd, reposDir, env: { ...process.env, PATH: fake.bin }, cloneTimeoutMs: 10000,
   })
@@ -749,7 +755,7 @@ test('bridge close terminates the whole process tree and marks the clone interru
 })
 
 test('multiple services sharing one workspace merge their state under a lock', async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
+  const { cwd, reposDir } = await workspaceFixture()
   let release
   const gate = new Promise((resolve) => { release = resolve })
   const runner = async (file, args) => {
@@ -790,7 +796,7 @@ test('multiple services sharing one workspace merge their state under a lock', a
 })
 
 test('a symlinked workspace directory is rejected without writing outside reposDir', async (t) => {
-  const { root, cwd, reposDir } = await workspaceFixture(t)
+  const { root, cwd, reposDir } = await workspaceFixture()
   const workspaceDir = gitWorkspaceDir(reposDir, cwd)
   const external = join(root, 'external')
   await mkdir(reposDir, { recursive: true })
@@ -811,7 +817,7 @@ test('a symlinked workspace directory is rejected without writing outside reposD
 })
 
 test('reserved project ids are rejected and records use a clean prototype-free map', async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
+  const { cwd, reposDir } = await workspaceFixture()
   const svc = createGitService({ cwd, reposDir, runProcess: fakeGitRunner().runner })
   t.after(() => svc.close())
   await svc.init()
@@ -832,7 +838,7 @@ test('reserved project ids are rejected and records use a clean prototype-free m
 })
 
 test('failed clones can be retried and restart recovery downgrades stale states', async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
+  const { cwd, reposDir } = await workspaceFixture()
   let fail = true
   const runner = async (file, args) => {
     if (fail) return okResult({ code: 128, stderr: 'fatal: network unreachable' })
@@ -894,13 +900,13 @@ test('failed clones can be retried and restart recovery downgrades stale states'
 })
 
 test('bridge close interrupts active clones and persists the failure', async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
+  const { cwd, reposDir } = await workspaceFixture()
   let started = false
   const runner = async (file, args, options) => {
-    started = true
     await writeFile(join(args[3], 'partial'), 'x')
     return new Promise((resolve) => {
       options.signal.addEventListener('abort', () => resolve(okResult({ aborted: true, code: null })), { once: true })
+      started = true
     })
   }
   const svc = createGitService({ cwd, reposDir, runProcess: runner })
@@ -916,7 +922,7 @@ test('bridge close interrupts active clones and persists the failure', async (t)
 })
 
 test('gh repository listing classifies failures and returns a bounded whitelist', async (t) => {
-  const { cwd, reposDir } = await workspaceFixture(t)
+  const { cwd, reposDir } = await workspaceFixture()
   let found = async () => '/fake/gh'
   let next = okResult({ stdout: '[]' })
   let seen = null
@@ -1027,7 +1033,7 @@ test('gh repository listing classifies failures and returns a bounded whitelist'
 })
 
 test('findExecutable checks absolute PATH entries for executable files', async (t) => {
-  const root = await tempRoot(t, 'peri-nsh-path-')
+  const root = await tempRoot('peri-nsh-path-')
   const bin = join(root, 'bin')
   await mkdir(bin)
   const name = process.platform === 'win32' ? 'gh.exe' : 'gh'
@@ -1084,7 +1090,7 @@ function validWorkspace(projects) {
 }
 
 test('git API validates inputs, respects auth and workspace scope, and keeps workspace revisions separate', async (t) => {
-  const root = await tempRoot(t, 'peri-nsh-git-api-')
+  const root = await tempRoot('peri-nsh-git-api-')
   const cwd = await realpath(await (async () => {
     const dir = join(root, 'cwd')
     await mkdir(dir)
@@ -1254,7 +1260,7 @@ test('git API validates inputs, respects auth and workspace scope, and keeps wor
 })
 
 test('git status API and state file never expose credentials from stderr', async (t) => {
-  const root = await tempRoot(t, 'peri-nsh-git-redact-api-')
+  const root = await tempRoot('peri-nsh-git-redact-api-')
   const cwd = join(root, 'cwd')
   await mkdir(cwd)
   const canonical = await realpath(cwd)
@@ -1292,6 +1298,7 @@ test('git status API and state file never expose credentials from stderr', async
   }, 2000, '失败状态')
   const response = JSON.stringify(state)
   const stored = await readFile(gitStateFile(reposDir, canonical), 'utf8')
+  assert.equal(JSON.parse(stored).projects.p.status, 'failed')
   for (const secret of [...secrets, 'ghp_', 'alice']) {
     assert.equal(response.includes(secret), false, '响应泄漏 ' + secret)
     assert.equal(stored.includes(secret), false, '状态文件泄漏 ' + secret)
@@ -1300,7 +1307,7 @@ test('git status API and state file never expose credentials from stderr', async
 })
 
 test('bridge defaults repos to XDG_DATA_HOME and --repos-dir overrides it', async (t) => {
-  const root = await tempRoot(t, 'peri-nsh-git-default-')
+  const root = await tempRoot('peri-nsh-git-default-')
   const cwd = join(root, 'project')
   await mkdir(cwd)
   const canonical = await realpath(cwd)
