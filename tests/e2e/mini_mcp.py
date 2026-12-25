@@ -94,6 +94,7 @@ def exercise(page, enter, model, file, screens):
     def capture(name):
         if screens:
             page.mouse.move(0, 0)
+            page.wait_for_timeout(250)
             page.screenshot(path=screens / (name + ".png"), animations="disabled",
                             mask=[page.locator('input[type="password"]')])
 

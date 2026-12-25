@@ -93,7 +93,7 @@ test("归档和还原", async () => {
   expect(a.shows("打开 Peri登录对接问题")).toBe(false);
   await a.press("更多");
   await a.press("已归档");
-  await a.press("Peri登录对接问题");
+  await a.press("id:sessions-workspace >> label:Peri登录对接问题");
   expect(a.shows("分享聊天")).toBe(true);
   await a.press("返回项目");
   expect(a.shows("打开 Peri登录对接问题")).toBe(true);
@@ -466,7 +466,7 @@ test("个人显示名重启保留，项目分享只含标题和来源", async ()
   const b = await launch({ network: net });
   await b.press("个人设置");
   expect(b.value("本地显示名")).toBe("小明");
-  await b.press("关闭");
+  await b.press("返回工作区");
   await b.press("项目选项");
   await b.press("分享项目摘要");
   await b.press("复制 Markdown");
@@ -576,7 +576,7 @@ test("历史会话直接恢复同一会话标识，不创建分支", async () =>
   });
   await a.press("更多");
   await a.press("Peri 会话");
-  await a.press("label:旧会话 >> nth=0");
+  await a.press("id:sessions-workspace >> label:打开会话 旧会话");
   await a.waitFor("原始记录");
   expect(payload(a, "load")).toMatchObject({ sessionId: "original" });
   expect(sent(a, "prepare")).toHaveLength(0);
@@ -598,7 +598,7 @@ test("历史会话恢复失败时保留只读历史并显示错误", async () =>
   });
   await a.press("更多");
   await a.press("Peri 会话");
-  await a.press("label:旧会话 >> nth=0");
+  await a.press("id:sessions-workspace >> label:打开会话 旧会话");
   await a.waitFor("原始记录");
   await a.type("消息", "继续旧话题");
   await a.press("发送");
@@ -655,7 +655,8 @@ test("损坏的存储不会触发以示例覆盖", async () => {
   await pairWeb(a);
   await a.waitFor("检查本地数据");
   await a.press("检查本地数据");
-  await a.waitFor("导出未读取的记录");
+  await a.waitFor("role:dialog[本地数据] >> label:导出未读取的记录");
+  expect(a.shows("id:settings-workspace")).toBe(false);
   expect(a.storage()[workspaceKey]).toBe("{");
   expect(server.workspace).toBe(null);
   expect(server.saves).toBe(0);
@@ -669,7 +670,8 @@ test("备份不需要连接模型或读取桌面配对码", async () => {
   const before = a.requests().length;
   await a.press("个人设置");
   await a.press("本地数据");
-  expect(a.shows("备份当前工作区")).toBe(true);
+  expect(a.shows("role:dialog[本地数据]")).toBe(false);
+  expect(a.shows("id:settings-workspace >> label:备份当前工作区")).toBe(true);
   expect(a.requests()).toHaveLength(before);
 });
 
@@ -724,7 +726,7 @@ test("再次打开 Peri 会话以远端历史为准，本地只保留失败草�
   });
   await a.press("更多");
   await a.press("Peri 会话");
-  await a.press("label:旧会话 >> nth=0");
+  await a.press("id:sessions-workspace >> label:打开会话 旧会话");
   await a.waitFor("原始记录");
   await a.type("消息", "失败消息");
   await a.press("发送");
@@ -738,7 +740,7 @@ test("再次打开 Peri 会话以远端历史为准，本地只保留失败草�
   expect(a.storage()[workspaceKey]).toBe(undefined);
   await a.press("更多");
   await a.press("Peri 会话");
-  await a.press("label:旧会话 >> nth=0");
+  await a.press("id:sessions-workspace >> label:打开会话 旧会话");
   await a.waitFor("原始记录");
   expect(a.shows("备份到归档并更新")).toBe(false);
   expect(a.value("消息")).toBe("失败消息");

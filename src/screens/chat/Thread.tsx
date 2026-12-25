@@ -1,9 +1,10 @@
 import { List, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
 import { historyWindow } from "./historyWindow";
-import { activeThread, current, navigate, project } from "../../state/workspace";
-import { compact, chatCovered, mcpOpen, phone, show } from "../../state/shell";
+import { activeThread, current, group, navigate, project } from "../../state/workspace";
+import { compact, chatCovered, page, phone, show } from "../../state/shell";
 import { thread } from "../../state/sessions";
 import { ask, recover, loadHistory } from "../../chat/turn";
+import { entrance } from "../../ui/motion";
 import { maxWidth, row, shadows } from "../../ui/controls";
 import { Button, Icon, IconButton, Input } from "../../ui/index";
 import { focusDraft } from "./Composer";
@@ -119,7 +120,7 @@ function Conversation() {
         estimatedItemSize={124} initialScrollAtEnd
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 72 }}
         onScroll={(e) => {
-          if (!mcpOpen() && e.size.height > 0) view.scroll(e.offset.y, e.size.height, e.contentSize.height);
+          if (page() === "chat" && e.size.height > 0) view.scroll(e.offset.y, e.size.height, e.contentSize.height);
         }}
         header={() => (
           <If when={view.older()}>
@@ -157,9 +158,10 @@ function Conversation() {
 }
 
 export function ChatWorkspace() {
-  // Keep the history window, editor and current draft mounted behind the plugin page.
+  const motion = entrance("tab", () => page() === "chat" ? current() || group() || "home" : "");
+  // Keep the history window, editor and current draft mounted while another page is visible.
   return (
-    <View accessibilityElementsHidden={mcpOpen()} style={{ flex: 1, display: mcpOpen() ? "none" : "flex", flexDirection: "column" }}>
+    <View accessibilityElementsHidden={page() !== "chat"} style={{ ...motion, flex: 1, display: page() !== "chat" ? "none" : "flex", flexDirection: "column" }}>
       <View accessibilityElementsHidden={!current()}
         style={{ display: current() ? "flex" : "none", flex: 1, paddingHorizontal: phone() ? 12 : 22 }}>
         <Conversation />

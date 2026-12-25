@@ -1,36 +1,10 @@
+import { transition } from "../../ui/motion";
 import { Text, View, token } from "nsh";
 import type { McpInstallPlan, McpMarketItem } from "../../client/api";
 import { phone } from "../../state/shell";
 import { centered, hover, row } from "../../ui/controls";
 import { Button, Icon, type Glyph } from "../../ui/index";
 import { marketStatusLabel, type WriteState } from "./mcpData";
-
-export function Tab(p: { label: string; selected: boolean; disabled: boolean; count?: number; on: () => void }) {
-  return (
-    <View
-      role="button"
-      accessibilityLabel={p.label}
-      accessibilityState={{ selected: p.selected }}
-      disabled={p.disabled}
-      onPress={p.on}
-      class={p.disabled ? "" : hover}
-      style={{
-        ...centered, height: "100%", gap: 7, paddingHorizontal: 8, opacity: p.disabled ? 0.6 : 1,
-        borderBottomWidth: 2, borderBottomColor: p.selected ? token("primary") : "transparent",
-      }}
-    >
-      <Text style={{
-        fontSize: 15,
-        color: p.selected ? token("foreground") : token("secondary-foreground"),
-      }}>{p.label}</Text>
-      <If when={p.count !== undefined}>
-        <View style={{ ...centered, height: 20, minWidth: 20, borderRadius: 6, backgroundColor: token("accent"), paddingHorizontal: 5 }}>
-          <Text style={{ fontSize: 12, color: token("secondary-foreground") }}>{p.count}</Text>
-        </View>
-      </If>
-    </View>
-  );
-}
 
 export function Hint(p: { text: string; warning?: boolean }) {
   return (
@@ -109,7 +83,7 @@ export function MarketItem(p: { item: McpMarketItem; width?: number; installed: 
     <View
       role="button" accessibilityLabel={name()} onPress={p.open} class={hover}
       style={{
-        ...row, gap: phone() ? 10 : 14, width: p.width ?? "100%", minHeight: p.width ? 134 : 96,
+        ...transition(), ...row, gap: phone() ? 10 : 14, width: p.width ?? "100%", minHeight: p.width ? 134 : 96,
         padding: phone() ? 13 : 18, borderWidth: 1, borderRadius: 14, borderColor: token("border"),
       }}
     >

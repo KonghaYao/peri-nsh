@@ -1,3 +1,4 @@
+import { transition } from "./motion";
 import { token, type InputRef, type InputStyle, type PasteEvent, type Size, type SubmitBehavior } from "nsh";
 import { BaseInput } from "./base";
 
@@ -66,6 +67,7 @@ export function Input(p: InputProps) {
           : {
             color: token("foreground"),
             fontSize: 15,
+            ...transition("border-color"),
             borderWidth: 1,
             borderColor: token("input"),
             borderRadius: 12,

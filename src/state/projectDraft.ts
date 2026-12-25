@@ -1,6 +1,6 @@
 import { signal } from "nsh";
 import { data, project as currentProject } from "./workspace";
-import { show } from "./shell";
+import { openPage } from "./shell";
 
 export type ProjectDraft = {
   mode: "new" | "edit";
@@ -18,7 +18,7 @@ const draftState = signal<ProjectDraft>({
   gitUrl: "",
 });
 
-/** The project form draft, kept outside the dialog so the GitHub picker can return to it. */
+/** The form and GitHub picker edit the same draft. */
 export const projectDraft = () => draftState();
 
 export function editProjectDraft(delta: Partial<ProjectDraft>) {
@@ -33,7 +33,7 @@ export function newProject() {
     instructions: "",
     gitUrl: "",
   });
-  show("project");
+  openPage("newProject");
 }
 
 export function editProjectSettings() {
@@ -45,9 +45,5 @@ export function editProjectSettings() {
     instructions: current?.instructions ?? "",
     gitUrl: current?.git?.url ?? "",
   });
-  show("settings");
-}
-
-export function returnToProjectForm() {
-  show(draftState().mode === "new" ? "project" : "settings");
+  openPage("editProject");
 }

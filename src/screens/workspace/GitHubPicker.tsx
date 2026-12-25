@@ -1,7 +1,8 @@
 import { Text, View, resource, signal, token } from "nsh";
 import { gitUrlProblem, normalizeGitUrl, sameGitUrl } from "../../../shared/git-url.mjs";
 import { gitGithub, type GitHubReason, type GitRepo } from "../../client/api";
-import { editProjectDraft, projectDraft, returnToProjectForm } from "../../state/projectDraft";
+import { editProjectDraft, projectDraft } from "../../state/projectDraft";
+import { close } from "../../state/shell";
 import { row } from "../../ui/controls";
 import { Explain } from "../../ui/form";
 import { Button, Empty, Field, ListItem } from "../../ui/index";
@@ -60,13 +61,13 @@ export function GitHubPicker() {
   };
   const choose = (repo: GitRepo) => {
     editProjectDraft({ gitUrl: repo.url });
-    returnToProjectForm();
+    close();
   };
   const retry = () => result.refetch();
   return (
     <View>
       <View style={{ ...row, paddingHorizontal: 8, paddingBottom: 6, gap: 8 }}>
-        <Button label="返回项目表单" icon="chevron-left" variant="ghost" onPress={returnToProjectForm} />
+        <Button label="返回项目表单" icon="chevron-left" variant="ghost" onPress={close} />
       </View>
       <If when={loading()}>
         <View style={{ gap: 8, paddingHorizontal: 12, paddingVertical: 12 }}>

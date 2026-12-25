@@ -1,4 +1,5 @@
-import { Scroll, Text, View, signal, token } from "nsh";
+import { DisclosureArrow, expandLayout, Reveal } from "../../ui/motion";
+import { Scroll, Text, View, type ViewRef, signal, token } from "nsh";
 import type { ToolEntry, ToolTodo } from "../../domain";
 import { copy } from "../../client/system";
 import { fail } from "../../state/shell";
@@ -195,6 +196,11 @@ function Replacement(p: { before: string; after: string }) {
 
 export function ToolCard(p: { tool: () => ToolEntry; planVisible?: boolean }) {
   const open = signal(false);
+  let card: ViewRef | undefined;
+  function toggle() {
+    expandLayout(card);
+    open.update((v) => !v);
+  }
   const tool = p.tool;
   const plugin = () => pluginCall(tool().name);
   const failed = () => !!tool().isError || tool().status === "failed";
@@ -204,14 +210,14 @@ export function ToolCard(p: { tool: () => ToolEntry; planVisible?: boolean }) {
     return typeof value === "string" ? value : JSON.stringify(value, null, 2);
   };
   return (
-    <View testID="tool-card" style={{
+    <View ref={(r) => { card = r; }} testID="tool-card" style={{
       gap: 7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 11, borderWidth: 1,
       backgroundColor: failed() ? token("destructive-surface") : token("muted"), borderColor: failed() ? token("destructive-border") : token("border"),
     }}>
       <View role="button" accessibilityLabel={plugin()
         ? "插件 " + plugin()!.server + " · " + plugin()!.method + " · " + state()
         : "工具 " + displayName(tool().name) + " · " + state()}
-        class={hover} onPress={() => open.update((value) => !value)}
+        class={hover} accessibilityState={{ expanded: open() }} onPress={toggle}
         style={{ ...row, gap: 8, borderRadius: 6, minHeight: 26 }}>
         <Icon name={plugin() ? "plug" : symbol(tool().name)} tone={failed() ? "danger" : "secondary"} size={16} />
         <Text style={{ color: token("foreground"), fontSize: 13, numberOfLines: 1, maxWidth: "38%" }}>
@@ -224,7 +230,7 @@ export function ToolCard(p: { tool: () => ToolEntry; planVisible?: boolean }) {
           else={<Text style={{ color: failed() ? token("destructive") : token("muted-foreground"), fontSize: 12 }}>{state()}</Text>}>
           <Icon name="check" tone="primary" size={15} />
         </If>
-        <Icon name={open() ? "chevron-down" : "chevron-right"} size={15} tone="muted" />
+        <DisclosureArrow open={open()} size={15} />
       </View>
       <If when={tool().todos?.length && (!p.planVisible || open())}>
         <PlanRows items={tool().todos ?? []} />
@@ -237,24 +243,26 @@ export function ToolCard(p: { tool: () => ToolEntry; planVisible?: boolean }) {
           }}>{tool().output}</Text>
         </If>
       }>
-        <Each of={tool().locations ?? []}>
-          {(loc) => (
-            <Text style={{ color: token("secondary-foreground"), fontSize: 12, userSelect: "text", fontFamily: mono }}>
-              {loc().path}
-            </Text>
-          )}
-        </Each>
-        <If when={substitution(tool())}>
-          {(change) => <Replacement before={change().before} after={change().after} />}
-        </If>
-        <If when={plugin() && tool().output}>
-          <Detail title={failed() ? "插件错误" : "插件结果"} value={tool().output ?? ""} failed={failed()} />
-        </If>
-        <If when={tool().rawInput != null}><Detail title="调用参数" value={input()} /></If>
-        <If when={!plugin() && tool().output}><Detail title="执行输出" value={tool().output ?? ""} failed={failed()} /></If>
-        <Text style={{ fontSize: 12, color: token("muted-foreground"), userSelect: "text" }}>
-          {tool().name + "  ·  调用 ID  " + tool().id}
-        </Text>
+        <Reveal gap={7}>
+          <Each of={tool().locations ?? []}>
+            {(loc) => (
+              <Text style={{ color: token("secondary-foreground"), fontSize: 12, userSelect: "text", fontFamily: mono }}>
+                {loc().path}
+              </Text>
+            )}
+          </Each>
+          <If when={substitution(tool())}>
+            {(change) => <Replacement before={change().before} after={change().after} />}
+          </If>
+          <If when={plugin() && tool().output}>
+            <Detail title={failed() ? "插件错误" : "插件结果"} value={tool().output ?? ""} failed={failed()} />
+          </If>
+          <If when={tool().rawInput != null}><Detail title="调用参数" value={input()} /></If>
+          <If when={!plugin() && tool().output}><Detail title="执行输出" value={tool().output ?? ""} failed={failed()} /></If>
+          <Text style={{ fontSize: 12, color: token("muted-foreground"), userSelect: "text" }}>
+            {tool().name + "  ·  调用 ID  " + tool().id}
+          </Text>
+        </Reveal>
       </If>
       <If when={open() && (tool().inputTruncated || tool().outputTruncated)}>
         <Text style={{ fontSize: 12, color: token("muted-foreground") }}>

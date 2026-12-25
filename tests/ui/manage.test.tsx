@@ -139,7 +139,7 @@ test("运行期间归档和移动被拒绝时不跳转，停止后能归档和�
   });
   await b.press("更多");
   await b.press("已归档");
-  await b.press("label:运行中 >> nth=0");
+  await b.press("id:sessions-workspace >> label:运行中");
   expect(b.shows("分享聊天")).toBe(true);
 });
 

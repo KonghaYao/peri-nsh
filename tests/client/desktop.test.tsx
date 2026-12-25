@@ -25,7 +25,8 @@ test("桌面启动不自动连接，保留配对入口", async () => {
   expect(a.shows("SuperAgent")).toBe(false);
   expect(a.requests()).toHaveLength(0);
   await a.press("连接 Peri");
-  expect(a.shows("桌面配对码")).toBe(true);
+  expect(a.shows("role:dialog[连接 Peri] >> label:桌面配对码")).toBe(true);
+  expect(a.shows("id:settings-workspace")).toBe(false);
   await a.type("桌面配对码", testCode);
   await a.press("连接本机 Peri");
   await a.waitFor("消息");
@@ -35,6 +36,8 @@ test("桌面启动不自动连接，保留配对入口", async () => {
 test("关闭连接设置不改变活动请求地址与认证", async () => {
   const a = await openDesktop();
   await a.press("连接设置");
+  expect(a.shows("role:dialog[连接 Peri]")).toBe(false);
+  expect(a.accessibility("id:settings-workspace >> label:连接管理")?.selected).toBe(true);
   await a.clear("本机端口");
   await a.type("本机端口", "49169");
   await a.clear("桌面配对码");

@@ -1,20 +1,62 @@
-import { untracked, View, Text, keymap, token } from "nsh";
+import { cleanup, createAnimatedValue, effect, keymap, reduceMotion, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { observe, activeThread, collapsed, current, ready, storageError } from "../../state/workspace";
-import { compact, drawer, mcpOpen, returnToWorkspace, panel, show, close, toast, clearToast } from "../../state/shell";
+import { compact, drawer, openPage, page, settingsOpen, returnToWorkspace, panel, show, close, toast, clearToast } from "../../state/shell";
 import { threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { row, fill, maxWidth } from "../../ui/controls";
+import { easeOut, entrance, expandLayout } from "../../ui/motion";
 import { Button, IconButton } from "../../ui/index";
 import { Sidebar, Topbar, shortcut, dismissSidebarDrag } from "../sidebar/Sidebar";
 import { dismissComposerMenu } from "../chat/Composer";
 import { ChatWorkspace, dismissThreadSearch } from "../chat/Thread";
 import { Welcome } from "../connection/Welcome";
+import { SettingsWorkspace } from "../workspace/Settings";
+import { SessionsWorkspace } from "../workspace/Sessions";
+import { ProjectForm } from "../workspace/ProjectSettings";
 import { Mcp } from "../workspace/Mcp";
 import { Dialog, dismiss } from "./Dialog";
 import { autoConnect, web } from "../../client/api";
 import { ask, stop } from "../../chat/turn";
 
+function Drawer() {
+  const mounted = signal(false);
+  const progress = createAnimatedValue(0);
+  const slide = progress.interpolate({ inputRange: [0, 1], outputRange: [-324, 0] });
+  effect(() => {
+    const open = drawer();
+    if (reduceMotion()) {
+      progress.set(open ? 1 : 0);
+      mounted.set(open);
+    } else if (open) {
+      mounted.set(true);
+      void progress.timing(1, { duration: 220, easing: easeOut });
+    } else if (untracked(mounted)) {
+      // Stop intercepting clicks at once. A re-open cancels this exit.
+      void progress.timing(0, { duration: 155, easing: "easeIn" }).then(({ finished }) => {
+        if (finished && !drawer()) mounted.set(false);
+      });
+    }
+  });
+  cleanup(() => { void progress.stop(); });
+  return (
+    <If when={mounted()}>
+      <View accessibilityElementsHidden={!drawer()} style={{ ...fill, pointerEvents: drawer() ? "auto" : "none" }}>
+        <View style={{ ...fill, backgroundColor: token("scrim"), opacity: progress }} onPress={close} />
+        <View style={{ height: "100%", alignSelf: "flex-start", transform: [{ translateX: slide }] }}>
+          <Sidebar />
+        </View>
+      </View>
+    </If>
+  );
+}
+
 export function Workbench() {
+  const notice = entrance("popup", () => !ask() && !panel() ? storageError() || toast() : "");
+  let main: ViewRef | undefined;
+  effect(() => {
+    collapsed();
+    if (!untracked(compact)) expandLayout(main);
+  });
   untracked(() => {
     observe();
     if (web) void autoConnect();
@@ -32,7 +74,7 @@ export function Workbench() {
   keymap.bind("escape", () => {
     if (dismissSidebarDrag()) return;
     if (ask() || panel() || drawer()) return dismiss();
-    if (mcpOpen()) return returnToWorkspace();
+    if (page() !== "chat") return returnToWorkspace();
     if (dismissComposerMenu() || dismissThreadSearch()) return;
     if (activeThread() && activeThread() === current()) stop();
   }, { when: "always" });
@@ -43,11 +85,11 @@ export function Workbench() {
           <If when={!compact() && !collapsed()}>
             <Sidebar />
           </If>
-          <View style={{ flex: 1, height: "100%" }}>
+          <View ref={(r) => { main = r; }} style={{ flex: 1, height: "100%" }}>
             <If when={collapsed() || compact()}>
               <Topbar />
             </If>
-            <If when={activeThread() && (mcpOpen() || activeThread() !== current())}>
+            <If when={activeThread() && (page() !== "chat" || activeThread() !== current())}>
               <View
                 style={{
                   ...row,
@@ -67,15 +109,13 @@ export function Workbench() {
               </View>
             </If>
             <ChatWorkspace />
-            <If when={mcpOpen()}><Mcp /></If>
+            <If when={page() === "mcp"}><Mcp /></If>
+            <If when={settingsOpen()}><SettingsWorkspace /></If>
+            <If when={page() === "history" || page() === "archive"}><SessionsWorkspace /></If>
+            <If when={page() === "newProject" || page() === "editProject"}><ProjectForm /></If>
           </View>
         </View>
-        <If when={compact() && drawer()}>
-          <View style={fill}>
-            <View style={{ ...fill, backgroundColor: token("scrim") }} onPress={close} />
-            <Sidebar />
-          </View>
-        </If>
+        <If when={compact()}><Drawer /></If>
       </If>
       <If when={!ready()}>
         <Welcome />
@@ -83,13 +123,14 @@ export function Workbench() {
       <If when={panel() || ask()}>
         <Dialog />
       </If>
-      <If when={!ask() && !panel() && (storageError() || toast())}>
+      <If when={!ask() && !panel() && ((storageError() && page() !== "storage") || toast())}>
         <View
           onPress={() => {
-            if (storageError()) show("storage");
+            if (storageError()) ready() ? openPage("storage") : show("storage");
             else clearToast();
           }}
           style={{
+            ...notice,
             position: "absolute",
             zIndex: 25,
             maxWidth: "90%",

@@ -1,16 +1,18 @@
-import { signal, View } from "nsh";
+import { signal, View, Text, token } from "nsh";
 import { data, navigate, project } from "../../state/workspace";
-import { show } from "../../state/shell";
+import { phone, show } from "../../state/shell";
 import { editProjectDraft, editProjectSettings, projectDraft } from "../../state/projectDraft";
 import { cloneState } from "../../state/git";
 import { discardProject, saveProject } from "../../workspace/projects";
 import { gitUrlProblem } from "../../../shared/git-url.mjs";
-import { Explain, Section } from "../../ui/form";
+import { Explain } from "../../ui/form";
+import { row } from "../../ui/controls";
+import { WorkspacePage } from "../shell/WorkspacePage";
 import { Button, Field, ListItem, Separator } from "../../ui/index";
 import { GitCloneStatus } from "./GitCloneStatus";
 
 export function ProjectForm() {
-  const isNew = projectDraft().mode === "new";
+  const isNew = () => projectDraft().mode === "new";
   const tried = signal(false);
   const urlError = () => {
     if (!tried()) return "";
@@ -21,58 +23,63 @@ export function ProjectForm() {
     tried.set(true);
     const value = projectDraft().gitUrl.trim();
     if (value && gitUrlProblem(value)) return;
-    void saveProject(projectDraft().title, projectDraft().instructions, isNew, value);
+    void saveProject(projectDraft().title, projectDraft().instructions, isNew(), value);
   };
   const projectId = () => project()?.id ?? "";
-  const hasStatus = () => !isNew && !!cloneState(projectId());
+  const hasStatus = () => !isNew() && !!cloneState(projectId());
   return (
-    <View>
-      <Field
-        label="项目名称"
-        value={projectDraft().title}
-        onChange={(value) => editProjectDraft({ title: value })}
-        placeholder="新项目"
-        autoFocus
-        onSubmit={submit}
-      />
-      <Field
-        label="项目说明"
-        value={projectDraft().instructions}
-        onChange={(value) => editProjectDraft({ instructions: value })}
-        placeholder="在这个项目中，Peri 需要遵守哪些要求？"
-        multiline
-      />
-      <Explain>说明会随项目内每条新消息发送。需要的文件和来源可在输入区单独选择。</Explain>
-      <Section title="Git 绑定" />
-      <Field
-        label="Git 仓库地址"
-        value={projectDraft().gitUrl}
-        onChange={(value) => editProjectDraft({ gitUrl: value })}
-        placeholder="https://github.com/owner/repo"
-        description="可选。仓库会集中克隆到本机。克隆完成后，托管 Mini 会在项目会话原有的工作目录中使用 Git worktree。"
-        error={urlError()}
-        onSubmit={submit}
-      />
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginHorizontal: 8, marginTop: 6 }}>
-        <Button label="从 GitHub 选择" icon="globe" variant="outline" onPress={() => show("github")} />
-      </View>
-      <If when={hasStatus()}>
-        <View style={{ marginHorizontal: 8, marginTop: 8 }}>
-          <GitCloneStatus
-            projectId={projectId()}
-            url={project()?.git?.url ?? ""}
-            poll={false}
-          />
+    <WorkspacePage testID="project-workspace-form" title={isNew() ? "新建项目" : "项目设置"}>
+      <View style={{ gap: 10 }}>
+        <Field
+          label="项目名称"
+          value={projectDraft().title}
+          onChange={(value) => editProjectDraft({ title: value })}
+          placeholder="新项目"
+          autoFocus
+          onSubmit={submit}
+        />
+        <Field
+          label="项目说明"
+          value={projectDraft().instructions}
+          onChange={(value) => editProjectDraft({ instructions: value })}
+          placeholder="在这个项目中，Peri 需要遵守哪些要求？"
+          multiline
+          description="说明会随项目内每条新消息发送。需要的文件和来源可在输入区单独选择。"
+        />
+        <View style={{ ...row, marginHorizontal: 8, marginTop: 10, paddingTop: 18,
+          borderTopWidth: 1, borderColor: token("border"), justifyContent: "space-between" }}>
+          <Text style={{ fontSize: 16, color: token("foreground") }}>Git 绑定</Text>
+          <Button label="从 GitHub 选择" icon="globe" iconSize={16} variant="outline"
+            height={phone() ? 44 : 36} onPress={() => show("github")} />
         </View>
-      </If>
-      <Button
-        variant="primary"
-        label={isNew ? "创建项目" : "保存更改"}
-        onPress={submit}
-        disabled={!projectDraft().title.trim()}
-        style={{ marginHorizontal: 8, marginTop: 10 }}
-      />
-    </View>
+        <Field
+          label="Git 仓库地址"
+          value={projectDraft().gitUrl}
+          onChange={(value) => editProjectDraft({ gitUrl: value })}
+          placeholder="https://github.com/owner/repo"
+          description="可选。仓库会集中克隆到本机。克隆完成后，托管 Mini 会在项目会话原有的工作目录中使用 Git worktree。"
+          error={urlError()}
+          onSubmit={submit}
+        />
+        <If when={hasStatus()}>
+          <View style={{ marginHorizontal: 8, marginTop: 8 }}>
+            <GitCloneStatus
+              projectId={projectId()}
+              url={project()?.git?.url ?? ""}
+              poll={false}
+            />
+          </View>
+        </If>
+        <Button
+          variant="primary"
+          label={isNew() ? "创建项目" : "保存更改"}
+          onPress={submit}
+          disabled={!projectDraft().title.trim()}
+          paddingX={24}
+          style={{ marginHorizontal: 8, marginTop: 12, alignSelf: phone() ? "stretch" : "flex-end" }}
+        />
+      </View>
+    </WorkspacePage>
   );
 }
 export function ProjectMenu() {

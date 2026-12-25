@@ -53,7 +53,7 @@ test("主按钮、输入区与选中项的解析色", async () => {
   await a.press("个人设置");
   expect(a.viewStyle("label:本地显示名")?.backgroundColor).toBe("#fafafaff");
   expect(a.viewStyle("label:保存")?.backgroundColor).toBe("#111111ff");
-  expect(a.spanStyle("role:dialog[个人设置] >> text:保存")).toMatchObject({
+  expect(a.spanStyle("id:settings-workspace >> text:保存")).toMatchObject({
     color: "#ffffffff",
     fontSize: 14,
     fontWeight: 400,
@@ -161,18 +161,23 @@ test("关键布局几何：侧栏、输入区、对话框、转录列与消息�
   expect(box(a, "label:发送")).toMatchObject({ x: 1165, width: 40, height: 40 });
 
   await a.press("个人设置");
-  // 卡片宽 476：输入与主按钮宽 436（卡片内边距 12、水平外边距 8）。
-  expect(box(a, "label:本地显示名")).toMatchObject({ x: 465, width: 436, height: 46 });
-  expect(box(a, "label:保存")).toMatchObject({ x: 465, width: 436, height: 44 });
+  // 页面紧邻侧栏，输入和操作共用右侧内容列。
+  const page = { x: 280, y: 0, width: 1085, height: 1022, clipped: false, hidden: false };
+  expect(box(a, "id:settings-workspace")).toMatchObject(page);
+  const profile = box(a, "label:本地显示名");
+  expect(profile).toMatchObject({ x: 431, width: 710, height: 46 });
+  expect(box(a, "label:保存")).toMatchObject({ x: 1151, y: profile.y, width: 64, height: 46 });
   await a.keyboard.press("escape");
 
   await a.press("更多");
   await a.press(inDialog("更多", "新建项目"));
-  expect(box(a, "label:项目名称")).toMatchObject({ x: 465, width: 436, height: 46 });
-  expect(box(a, "label:项目说明")).toMatchObject({ x: 465, width: 436, height: 126 });
-  expect(box(a, "label:创建项目")).toMatchObject({ x: 465, width: 436, height: 44 });
+  expect(box(a, "id:project-workspace-form")).toMatchObject(page);
+  expect(a.shows("role:dialog[更多]")).toBe(false);
+  expect(box(a, "label:项目名称")).toMatchObject({ x: 439, width: 768, height: 46 });
+  expect(box(a, "label:项目说明")).toMatchObject({ x: 439, width: 768, height: 126 });
+  expect(box(a, "label:创建项目")).toMatchObject({ x: 1128, width: 79, height: 44 });
   await a.keyboard.press("escape");
-  await a.keyboard.press("escape");
+  expect(a.shows("id:project-workspace-form")).toBe(false);
 
   await a.keyboard.press("mod+k");
   await a.waitFor("role:dialog[搜索]");
@@ -239,19 +244,21 @@ test("Accessibility 角色、名称、禁用与选中状态", async () => {
   await a.press("SuperAgent");
 
   await a.press("个人设置");
-  expect(a.accessibility("role:dialog[个人设置]")).toMatchObject({
-    role: "dialog",
+  expect(a.shows("role:dialog[个人设置]")).toBe(false);
+  expect(a.accessibility("id:settings-workspace >> label:个人设置")).toMatchObject({
+    role: "button",
     label: "个人设置",
     name: "个人设置",
+    selected: true,
   });
   expect(a.accessibility("label:本地显示名")).toMatchObject({
     label: "本地显示名",
     name: "本地显示名",
   });
-  expect(a.accessibility("label:关闭")).toMatchObject({
+  expect(a.accessibility("id:settings-workspace >> label:返回工作区")).toMatchObject({
     role: "button",
-    label: "关闭",
-    name: "关闭",
+    label: "返回工作区",
+    name: "返回工作区",
   });
   await a.keyboard.press("escape");
 

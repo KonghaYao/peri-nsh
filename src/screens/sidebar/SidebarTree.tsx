@@ -1,9 +1,10 @@
+import { transition } from "../../ui/motion";
 import { Scroll, Text, View, computed, signal, type ViewRef, token } from "nsh";
 import { openThread } from "../../chat/navigation";
 import { ask } from "../../chat/turn";
 import { draftStatus } from "../../state/drafts";
 import { activeThread, allProjects, busy, current, data, group, navigate } from "../../state/workspace";
-import { compact, mcpOpen } from "../../state/shell";
+import { compact, page } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
 import { moveSidebarProject, moveSidebarThread, sidebarThreads } from "../../state/sessions";
 import { hover, row } from "../../ui/controls";
@@ -56,7 +57,7 @@ function Row(p: {
     return sortable() || canTransfer();
   });
   const draggable = () => movable() && !compact();
-  const active = () => !mcpOpen() && (project() ? group() === p.item.id && !current() : current() === p.item.id);
+  const active = () => page() === "chat" && (project() ? group() === p.item.id && !current() : current() === p.item.id);
   const menu = signal(false);
   const over = signal(false);
   const focus = signal(false);
@@ -81,7 +82,7 @@ function Row(p: {
       onMouseLeave={() => over.set(false)}
       onContextMenu={movable() ? () => menu.set(true) : undefined}
       style={{
-        ...row, height: p.item.height, paddingLeft: project() ? 3 : threadInset(), paddingRight: 3,
+        ...transition(), ...row, height: p.item.height, paddingLeft: project() ? 3 : threadInset(), paddingRight: 3,
         borderRadius: 9, opacity: dragging() ? 0.48 : 1,
         backgroundColor: target() ? token("border") : active() || over() ? token("accent") : undefined,
       }}

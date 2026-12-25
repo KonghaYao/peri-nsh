@@ -53,7 +53,7 @@ test("未归属和失效归属的 Peri 会话不出现在列表与选择器", as
 
   await a.press("更多");
   await a.press("Peri 会话");
-  expect(a.shows("保留会话")).toBe(true);
+  expect(a.shows("id:sessions-workspace >> label:打开会话 保留会话")).toBe(true);
   for (const title of hidden) expect(a.shows(title)).toBe(false);
   expect(a.shows("未归属")).toBe(false);
 });

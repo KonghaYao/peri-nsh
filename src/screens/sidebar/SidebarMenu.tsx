@@ -1,3 +1,4 @@
+import { entrance } from "../../ui/motion";
 import { Overlay, Scroll, Text, View, windowSize, type ViewRef, token } from "nsh";
 import { BaseButton } from "../../ui/base";
 import { allProjects } from "../../state/workspace";
@@ -35,6 +36,7 @@ export function SidebarMenu(p: {
   close: () => void;
   move: (target: Insertion) => void;
 }) {
+  const motion = entrance("popup");
   return (
     <Overlay
       anchor={p.anchor}
@@ -47,7 +49,7 @@ export function SidebarMenu(p: {
       role="menu"
       accessibilityLabel={"移动 " + p.item.title}
       style={{
-        width: 206, padding: 5, borderRadius: 12, borderWidth: 1, borderColor: token("border"),
+        ...motion, width: 206, padding: 5, borderRadius: 12, borderWidth: 1, borderColor: token("border"),
         backgroundColor: token("popover"), boxShadow: shadows.menu(),
       }}
     >

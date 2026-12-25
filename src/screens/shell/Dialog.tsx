@@ -2,42 +2,23 @@ import { LocalData } from "../workspace/Data";
 import { Text, View, token } from "nsh";
 import { toast, close, panel, type Sheet } from "../../state/shell";
 import { ask, answer, reply } from "../../chat/turn";
-import { Dialog as UiDialog, DialogCard, Separator } from "../../ui/index";
-import { Explain } from "../../ui/form";
+import { Dialog as UiDialog, DialogCard } from "../../ui/index";
 import { Add, Files, Note, SourceView } from "../workspace/Sources";
 import { Restore, Approval } from "../chat/Approval";
 import { Connect, Models } from "../connection/Connection";
-import { Archive, History, ThreadPanel } from "../workspace/Sessions";
-import { Delete, ProjectForm, ProjectMenu } from "../workspace/ProjectSettings";
+import { ThreadPanel } from "../workspace/Sessions";
+import { Delete, ProjectMenu } from "../workspace/ProjectSettings";
 import { GitHubPicker } from "../workspace/GitHubPicker";
-import { More, Profile } from "../workspace/Profile";
+import { More } from "../workspace/Profile";
 import { Search } from "../workspace/Search";
 import { Share } from "../workspace/Share";
 
-function Help() {
-  return (
-    <View>
-      <Explain>Ctrl / ⌘ + K　搜索聊天和资料</Explain>
-      <Explain>Ctrl / ⌘ + F　在当前聊天内查找</Explain>
-      <Explain>Ctrl / ⌘ + Shift + O　新建会话</Explain>
-      <Separator />
-      <Explain>输入 / 选择命令，输入 @ 引用来源。</Explain>
-      <Explain>Enter 发送，Shift + Enter 换行。</Explain>
-      <Explain>Esc 关闭最上层菜单或停止当前生成。关闭授权窗口会拒绝请求。</Explain>
-      <Separator />
-      <Explain>拖动侧栏里的项目或聊天可重新排序。只有选中的来源会随消息发送。</Explain>
-    </View>
-  );
-}
 const sheets = {
   manage: ["管理项目来源", Files],
   storage: ["本地数据", LocalData],
   restore: ["恢复输入", Restore],
-  profile: ["个人设置", Profile],
   connect: ["连接 Peri", Connect],
   search: ["搜索", Search],
-  project: ["新建项目", ProjectForm],
-  settings: ["项目设置", ProjectForm],
   github: ["选择 GitHub 仓库", GitHubPicker],
   more: ["更多", More],
   share: ["分享", Share],
@@ -47,11 +28,8 @@ const sheets = {
   options: ["项目选项", ProjectMenu],
   source: ["来源详情", SourceView],
   note: ["编辑来源", Note],
-  archive: ["已归档", Archive],
   thread: ["聊天选项", ThreadPanel],
-  help: ["快捷键与帮助", Help],
   delete: ["移除项目", Delete],
-  history: ["Peri 会话", History],
   permission: ["Peri 请求你的授权", Approval],
 } as const;
 export function dismiss() {

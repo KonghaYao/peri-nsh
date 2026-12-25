@@ -1,3 +1,4 @@
+import { transition } from "../../ui/motion";
 import { Text, View, computed, keymap, signal, windowSize, token } from "nsh";
 import {
   allProjects,
@@ -8,7 +9,7 @@ import {
   sidebarWidth,
   toggleSide,
 } from "../../state/workspace";
-import { compact, mcpOpen, openMcp, show } from "../../state/shell";
+import { compact, page, openPage, settingsOpen, show } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
 import { miniMode } from "../../state/connection";
 import {
@@ -39,7 +40,7 @@ function Link(p: { icon: Glyph; title: string; label: string; selected?: boolean
       onPress={p.click}
       class={hover}
       style={{
-        ...row, height: compact() ? 44 : 40, gap: 10, backgroundColor: p.selected ? token("accent") : undefined, borderRadius: 9, paddingHorizontal: 11,
+        ...transition(), ...row, height: compact() ? 44 : 40, gap: 10, backgroundColor: p.selected ? token("accent") : undefined, borderRadius: 9, paddingHorizontal: 11,
       }}
     >
       <Icon name={p.icon} size={18} tone={p.selected ? "primary" : "secondary"} />
@@ -82,9 +83,11 @@ function Footer() {
       <View
         role="button"
         accessibilityLabel="个人设置"
-        onPress={() => show("profile")}
+        accessibilityState={{ selected: settingsOpen() && page() !== "connect" }}
+        onPress={() => openPage("profile")}
         class={hover}
-        style={{ ...row, height: 54, paddingHorizontal: 10, gap: 10, flex: 1, borderRadius: 10 }}
+        style={{ ...transition(), ...row, height: 54, paddingHorizontal: 10, gap: 10, flex: 1, borderRadius: 10,
+          backgroundColor: settingsOpen() && page() !== "connect" ? token("accent") : undefined }}
       >
         <View style={{ ...centered, width: 30, height: 30, borderRadius: 15, backgroundColor: token("avatar-surface") }}>
           <Text style={{ color: token("avatar-foreground"), fontSize: 14 }}>{Array.from(name())[0].toUpperCase()}</Text>
@@ -94,7 +97,7 @@ function Footer() {
           <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>Mini · {label()}</Text>
         </View>
       </View>
-      <RailButton name="连接设置" click={() => show("connect")} icon="settings" size={19} tone="secondary" />
+      <RailButton name="连接设置" selected={page() === "connect"} click={() => openPage("connect")} icon="settings" size={19} tone="secondary" />
     </View>
   );
 }
@@ -123,7 +126,7 @@ export function Sidebar() {
       <View style={{ paddingHorizontal: 8 }}>
         <SearchLink />
         <Link title="新聊天" label="新建会话" icon="square-pen" click={shortcut} />
-        <Link title="MCP 插件" label="MCP 插件" icon="plug" selected={mcpOpen()} click={openMcp} />
+        <Link title="MCP 插件" label="MCP 插件" icon="plug" selected={page() === "mcp"} click={() => openPage("mcp")} />
       </View>
       <View style={{ height: 1, backgroundColor: token("border"), marginTop: 6, marginHorizontal: 12 }} />
       <View style={{ ...row, paddingLeft: 19, paddingRight: 10, height: 44, marginTop: 6 }}>
@@ -145,7 +148,7 @@ export function Topbar() {
       <RailButton name="打开侧栏" icon="panel-left" tone="secondary" click={toggleSide} />
       <Brand size={21} />
       <Text style={{ fontSize: 18, fontWeight: 500, letterSpacing: -0.4, color: token("foreground"), flex: 1 }}>Peri</Text>
-      <RailButton name="MCP 插件" icon="plug" size={18} tone="secondary" selected={mcpOpen()} click={openMcp} />
+      <RailButton name="MCP 插件" icon="plug" size={18} tone="secondary" selected={page() === "mcp"} click={() => openPage("mcp")} />
       <RailButton name="搜索聊天" icon="search" tone="secondary" click={() => show("search")} />
       <RailButton name="新建会话" icon="square-pen" tone="primary" click={shortcut} />
     </View>

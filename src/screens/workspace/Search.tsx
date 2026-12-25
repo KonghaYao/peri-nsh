@@ -1,7 +1,7 @@
 import { cleanup, computed, effect, keymap, Scroll, signal, Text, token, View, windowSize, type ScrollRef, type ViewRef } from "nsh";
 import { preview } from "../../domain";
 import { data, epoch, histories, navigate } from "../../state/workspace";
-import { panel, openMcp, phone, show, setSourceId } from "../../state/shell";
+import { panel, openPage, phone, show, setSourceId } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
 import { ask } from "../../chat/turn";
 import { shortcut } from "../sidebar/Sidebar";
@@ -25,8 +25,8 @@ type Result = {
 const actions: Result[] = [
   { id: "new", section: "操作", icon: "square-pen", label: "新建聊天", run: shortcut },
   { id: "project", section: "操作", icon: "folder-plus", label: "新建项目", run: newProject },
-  { id: "mcp", section: "操作", icon: "plug", label: "MCP 插件", run: openMcp },
-  { id: "profile", section: "操作", icon: "settings", label: "个人设置", run: () => show("profile") },
+  { id: "mcp", section: "操作", icon: "plug", label: "MCP 插件", run: () => openPage("mcp") },
+  { id: "profile", section: "操作", icon: "settings", label: "个人设置", run: () => openPage("profile") },
 ];
 
 function ResultRow(p: { item: Result; selected: boolean; register: (ref: ViewRef) => void }) {

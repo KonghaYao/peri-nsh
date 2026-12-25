@@ -5,7 +5,8 @@ import {
   type McpMarketDetail, type McpMarketItem, type McpReceipt, type McpSourceOption,
 } from "../../client/api";
 import { instance, miniMode } from "../../state/connection";
-import { mcpOpen, phone, returnToWorkspace } from "../../state/shell";
+import { page, phone, returnToWorkspace } from "../../state/shell";
+import { entrance } from "../../ui/motion";
 import { row } from "../../ui/controls";
 import { Button, Icon, IconButton, Input } from "../../ui/index";
 import { mcpLocalNameProblem } from "../../../shared/mcp-name.mjs";
@@ -15,7 +16,8 @@ import {
   normalizeSource, readError, sanitizeCheckResult, sanitizeGlobal, sanitizeMarketDetail, sanitizeMarketList,
   writeFailureState, type WriteState,
 } from "./mcpData";
-import { Badge, Confirm, EmptyPlugins, Feedback, Hint, Info, MarketItem, Plan, Receipt, Tab } from "./McpWidgets";
+import { Badge, Confirm, EmptyPlugins, Feedback, Hint, Info, MarketItem, Plan, Receipt } from "./McpWidgets";
+import { PageHeader, PageTab } from "../shell/WorkspacePage";
 import { McpSettings } from "./McpSettings";
 
 type CheckState = { loading: boolean; error: string; result?: McpCheckItem };
@@ -81,7 +83,7 @@ export function Mcp() {
   const updateTarget = signal<UpdateTarget | null>(null);
   const writeState = signal<WriteState | undefined>(undefined);
 
-  const active = () => !disposed && mcpOpen() && instance() === bootInstance;
+  const active = () => !disposed && page() === "mcp" && instance() === bootInstance;
   const isReadOnly = () => !!globalError() || globalData()?.writable !== true;
   const savingPolicy = signal(false);
   const pending = () => savingPolicy() || writeState()?.kind === "pending";
@@ -777,6 +779,7 @@ export function Mcp() {
   }
 
   const inDetail = () => !!settings() || currentDetail();
+  const motion = entrance("tab", () => settings() ? "settings" : currentDetail() ? "detail" : tab());
   const backLabel = () => settings() ? "返回已安装" : currentDetail() ? "返回插件市场" : "返回工作区";
   function goBack() {
     if (settings()) exitSettings(false);
@@ -785,20 +788,15 @@ export function Mcp() {
   }
   return (
     <View testID="mcp-workspace" style={{ flex: 1, backgroundColor: token("background") }}>
-      <View style={{ ...row, gap: 6, height: phone() ? 48 : 58, paddingHorizontal: phone() ? 8 : 20,
-        borderBottomWidth: 1, borderColor: token("border") }}>
-        <IconButton accessibilityLabel={backLabel()} tooltip={backLabel()} icon="chevron-left" iconSize={20}
-          tone="default" size={phone() ? 44 : 36} disabled={pending() && inDetail()} onPress={goBack} />
-        <Text role="header" style={{ color: token("foreground"), fontSize: 16, flex: 1 }}>
-          {settings() ? "插件配置" : currentDetail() ? "插件详情" : "MCP 插件"}
-        </Text>
+      <PageHeader title={settings() ? "插件配置" : currentDetail() ? "插件详情" : "MCP 插件"}
+        backLabel={backLabel()} disabled={pending() && inDetail()} onBack={goBack}>
         <If when={tab() === "installed" && !settings()}>
           <Text style={{ fontSize: 13, color: token("muted-foreground") }}>本机全局配置</Text>
           <IconButton accessibilityLabel="刷新已安装插件" icon="refresh-cw" tone="secondary" iconSize={16}
             tooltip="刷新已安装插件" size={phone() ? 44 : 36} disabled={pending() || globalLoading()}
             onPress={() => void reloadGlobal()} />
         </If>
-      </View>
+      </PageHeader>
       <View style={{ flex: 1, paddingHorizontal: phone() ? 16 : 32, paddingTop: phone() ? 6 : 22 }}>
         <View onLayout={(event) => contentWidth.set(event.bounds.size.width)}
           style={{ flex: 1, alignSelf: "center", width: "100%", maxWidth: inDetail() ? 760 : 980 }}>
@@ -806,9 +804,9 @@ export function Mcp() {
             <View style={{ gap: 6, flexDirection: roomy() ? "row" : "column", justifyContent: "space-between",
               alignItems: roomy() ? "center" : "stretch", borderBottomWidth: 1, borderColor: token("border") }}>
               <View style={{ ...row, gap: 12, height: roomy() ? 66 : 48 }}>
-                <Tab label="已安装" count={globalData()?.servers.length} selected={tab() === "installed"}
-                  disabled={pending()} on={() => chooseTab("installed")} />
-                <Tab label="插件市场" selected={tab() === "market"} disabled={pending()} on={() => chooseTab("market")} />
+                <PageTab label="已安装" count={globalData()?.servers.length} selected={tab() === "installed"}
+                  disabled={pending()} onPress={() => chooseTab("installed")} />
+                <PageTab label="插件市场" selected={tab() === "market"} disabled={pending()} onPress={() => chooseTab("market")} />
               </View>
               <If when={showMarket()}><MarketSearch /></If>
             </View>
@@ -817,7 +815,7 @@ export function Mcp() {
           <Scroll
             ref={(r) => { scroller = r; }}
             onScroll={(e) => { scrollPos = e.offset.y; }}
-            style={{ flex: 1 }}
+            style={{ flex: 1, ...motion }}
             contentStyle={{ paddingBottom: 32, paddingTop: phone() ? 14 : 22 }}
           >
             <If when={settings()}>

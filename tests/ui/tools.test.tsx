@@ -171,7 +171,7 @@ test("历史工具条目可回放，本地旧消息不再显示", async () => {
   });
   await a.press("更多");
   await a.press("Peri 会话");
-  await a.press("label:旧会话 >> nth=0");
+  await a.press("id:sessions-workspace >> label:打开会话 旧会话");
   await a.waitFor("工具 Read · 完成");
   expect(a.shows("读取文件")).toBe(true);
   expect(a.shows("file body")).toBe(false);

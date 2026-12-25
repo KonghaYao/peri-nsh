@@ -1,6 +1,7 @@
+import { Reveal, transition } from "../../ui/motion";
 import { Scroll, Text, View, batch, cleanup, computed, effect, keymap, signal, type InputRef, type ScrollRef, token } from "nsh";
 import { activeThread, busy, current, data, group, navigate, project } from "../../state/workspace";
-import { adding, chatCovered, fail, openMcp, phone, setSourceId, show, tell } from "../../state/shell";
+import { adding, chatCovered, fail, openPage, phone, setSourceId, show, tell } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
 import { attached, draft, draftKey, edit, model, queued, toggleDraftSource } from "../../state/drafts";
 import { thread } from "../../state/sessions";
@@ -31,12 +32,12 @@ type Choice = { id: string; label: string; detail: string; icon: Glyph; run: () 
 
 function commands(): Choice[] {
   const choices: Choice[] = [
-    { id: "help", label: "/help", detail: "快捷键与帮助", icon: "circle-help", run: () => show("help") },
+    { id: "help", label: "/help", detail: "快捷键与帮助", icon: "circle-help", run: () => openPage("help") },
     { id: "search", label: "/search", detail: "搜索聊天", icon: "search", run: () => show("search") },
     { id: "attach", label: "/attach", detail: "添加附件", icon: "paperclip", run: () => adding(true) },
     { id: "sources", label: "/sources", detail: "选择资料", icon: "files", run: () => show("files") },
     { id: "project", label: "/project", detail: "新建项目", icon: "folder-plus", run: newProject },
-    { id: "mcp", label: "/mcp", detail: "管理 MCP 服务", icon: "plug", run: openMcp },
+    { id: "mcp", label: "/mcp", detail: "管理 MCP 服务", icon: "plug", run: () => openPage("mcp") },
   ];
   if (current()) {
     choices.push({ id: "export", label: "/export", detail: "导出当前聊天", icon: "download", run: () => show("share") });
@@ -258,39 +259,41 @@ export function Composer(p: { home?: boolean }) {
     <View style={{ width: "100%", gap: 8 }} onLayout={(event) => narrow.set(event.bounds.size.width < 510)}>
       <If when={queued()}><PendingDraft /></If>
       <If when={menuOpen()}>
-        <View style={{ borderRadius: 18, borderWidth: 1, borderColor: token("border"), backgroundColor: token("popover"), padding: 8,
-          boxShadow: shadows.suggestions(), gap: 4 }}>
-          <View style={{ ...row, paddingLeft: 9, gap: 6 }}>
-            <Text style={{ color: token("secondary-foreground"), fontSize: 13, flex: 1 }}>
-              {mentions() ? "引用资料" : "会话命令"}
-            </Text>
-            <If when={!narrow()}><Text style={{ color: token("muted-foreground"), fontSize: 12 }}>↑ ↓ 选择　Enter 确认　Esc 关闭</Text></If>
-            <If when={mentions()}>
-              <Button label="多选资料" icon="files" size="sm" tone="secondary" onPress={() => select(() => show("files"))} />
+        <Reveal popup>
+          <View style={{ borderRadius: 18, borderWidth: 1, borderColor: token("border"), backgroundColor: token("popover"), padding: 8,
+            boxShadow: shadows.suggestions(), gap: 4 }}>
+            <View style={{ ...row, paddingLeft: 9, gap: 6 }}>
+              <Text style={{ color: token("secondary-foreground"), fontSize: 13, flex: 1 }}>
+                {mentions() ? "引用资料" : "会话命令"}
+              </Text>
+              <If when={!narrow()}><Text style={{ color: token("muted-foreground"), fontSize: 12 }}>↑ ↓ 选择　Enter 确认　Esc 关闭</Text></If>
+              <If when={mentions()}>
+                <Button label="多选资料" icon="files" size="sm" tone="secondary" onPress={() => select(() => show("files"))} />
+              </If>
+              <IconButton accessibilityLabel="关闭建议" icon="x" onPress={dismiss} iconSize={15} tone="muted" size={30} />
+            </View>
+            <If when={!choices().length}>
+              <Text style={{ color: token("muted-foreground"), fontSize: 14, margin: 9 }}>没有匹配项，请更换关键词</Text>
             </If>
-            <IconButton accessibilityLabel="关闭建议" icon="x" onPress={dismiss} iconSize={15} tone="muted" size={30} />
+            <Scroll style={{ maxHeight: narrow() ? 120 : 160 }} ref={(ref) => { list = ref; }}>
+              <Each of={choices()} key={(item) => item.id}>
+                {(c, i) => (
+                  <View role="button" accessibilityLabel={c().label} accessibilityState={{ selected: picked() === i() }}
+                    onPress={() => select(c().run)} class={hover}
+                    style={{ ...transition(), ...row, gap: 10, height: 40, borderRadius: 8, paddingHorizontal: 9,
+                      ...(picked() === i() ? { backgroundColor: token("accent") } : {}) }}>
+                    <Icon name={c().icon} size={16} tone={picked() === i() ? "primary" : "secondary"} />
+                    <Text style={{ fontSize: 14, color: token("foreground"), flex: 1, numberOfLines: 1 }}>{c().label}</Text>
+                    <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>{c().detail}</Text>
+                  </View>
+                )}
+              </Each>
+            </Scroll>
           </View>
-          <If when={!choices().length}>
-            <Text style={{ color: token("muted-foreground"), fontSize: 14, margin: 9 }}>没有匹配项，请更换关键词</Text>
-          </If>
-          <Scroll style={{ maxHeight: narrow() ? 120 : 160 }} ref={(ref) => { list = ref; }}>
-            <Each of={choices()} key={(item) => item.id}>
-              {(c, i) => (
-                <View role="button" accessibilityLabel={c().label} accessibilityState={{ selected: picked() === i() }}
-                  onPress={() => select(c().run)} class={hover}
-                  style={{ ...row, gap: 10, height: 40, borderRadius: 8, paddingHorizontal: 9,
-                    ...(picked() === i() ? { backgroundColor: token("accent") } : {}) }}>
-                  <Icon name={c().icon} size={16} tone={picked() === i() ? "primary" : "secondary"} />
-                  <Text style={{ fontSize: 14, color: token("foreground"), flex: 1, numberOfLines: 1 }}>{c().label}</Text>
-                  <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>{c().detail}</Text>
-                </View>
-              )}
-            </Each>
-          </Scroll>
-        </View>
+        </Reveal>
       </If>
       <View style={{
-        borderRadius: 22, backgroundColor: token("background"), borderWidth: 1, borderColor: focused() ? token("ring") : token("border"),
+        ...transition("border-color"), borderRadius: 22, backgroundColor: token("background"), borderWidth: 1, borderColor: focused() ? token("ring") : token("border"),
         boxShadow: shadows.composer(),
         paddingTop: phone() ? 14 : 17, paddingBottom: 9, paddingHorizontal: 9, gap: 8,
       }}>

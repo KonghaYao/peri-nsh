@@ -1,5 +1,6 @@
 """Use the packaged workbench with a fresh managed Mini, its database and a scripted chat provider."""
 import argparse
+import json
 from pathlib import Path
 import tempfile
 
@@ -10,6 +11,7 @@ from model import PROJECT_RULE, SUMMARY, provider
 
 
 PROJECT = "版本交付"
+PROFILE = "林川"
 SOURCE = "发布节奏"
 NOTE = "周三进行小范围试用，周五回访。"
 PRIVATE = "不应发送的内部备注"
@@ -28,6 +30,8 @@ def exercise(page, enter, model, screens):
     def capture(name):
         if screens:
             page.mouse.move(0, 0)
+            # NSH also drives native animated values outside the CSS timeline.
+            page.wait_for_timeout(250)
             page.screenshot(path=screens / (name + ".png"), animations="disabled",
                             mask=[page.locator('input[type="password"]')])
 
@@ -54,6 +58,14 @@ def exercise(page, enter, model, screens):
         history, send_button = transcript.bounding_box(), button("发送").bounding_box()
         assert history and send_button and send_button["y"] >= history["y"] + history["height"] - 1
 
+    def check_page(area):
+        expect(area).to_be_visible()
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        expect(field("消息")).to_be_hidden()
+        expect(sidebar).to_be_visible()
+        rail, content = sidebar.bounding_box(), area.bounding_box()
+        assert rail and content and content["x"] >= rail["x"] + rail["width"] - 1
+
     errors, sends = [], []
 
     def record_response(response):
@@ -72,15 +84,14 @@ def exercise(page, enter, model, screens):
     expect(page.get_by_text("本机托管")).to_be_visible()
     sidebar = page.get_by_test_id("sidebar")
     plugins = page.get_by_test_id("mcp-workspace")
-    with page.expect_response("**/api/mcp") as settings:
+    settings = page.get_by_test_id("settings-workspace")
+    sessions = page.get_by_test_id("sessions-workspace")
+    form = page.get_by_test_id("project-workspace-form")
+    with page.expect_response("**/api/mcp") as config:
         sidebar.get_by_role("button", name="MCP 插件", exact=True).click()
-    assert settings.value.ok and settings.value.json()["servers"] == []
+    assert config.value.ok and config.value.json()["servers"] == []
     expect(plugins.get_by_text("还没有安装插件", exact=True)).to_be_visible()
-    expect(page.get_by_role("dialog")).to_have_count(0)
-    expect(field("消息")).to_be_hidden()
-    expect(sidebar).to_be_visible()
-    rail, content = sidebar.bounding_box(), plugins.bounding_box()
-    assert rail and content and content["x"] >= rail["x"] + rail["width"] - 1
+    check_page(plugins)
     capture("mini-mcp")
     # Sidebar actions remain available. Esc closes the search dialog before leaving this page.
     sidebar.get_by_role("button", name="搜索会话", exact=True).click()
@@ -119,10 +130,19 @@ def exercise(page, enter, model, screens):
     ok("Opened MCP beside the sidebar, used search and returned to the same project draft on mobile")
     page.set_viewport_size({"width": 1440, "height": 960})
     button("新建项目").click()
+    check_page(form)
     field("项目名称").fill(PROJECT)
     field("项目说明").fill(PROJECT_RULE)
     button("创建项目").click()
+    expect(form).to_be_hidden()
     expect(button(PROJECT)).to_be_visible()
+    button("编辑项目说明与 Git 绑定").click()
+    check_page(form)
+    expect(field("项目名称")).to_have_value(PROJECT)
+    expect(field("项目说明")).to_have_value(PROJECT_RULE)
+    capture("mini-project-settings")
+    page.keyboard.press("Escape")
+    expect(form).to_be_hidden()
     button("添加项目资料").click()
     note(SOURCE, NOTE)
     button("项目来源").click()
@@ -162,13 +182,31 @@ def exercise(page, enter, model, screens):
     expect(plugins).to_be_hidden()
     expect(field("消息")).to_have_value("保留这条会话草稿")
     check_bubbles()
-    field("消息").fill("")
     ok("Returned from MCP with the same transcript and unsent chat draft")
+
+    sidebar.get_by_role("button", name="个人设置", exact=True).click()
+    check_page(settings)
+    expect(page.get_by_test_id("conversation")).to_be_hidden()
+    field("本地显示名").fill(PROFILE)
+    # A debounced chat draft save may already be in flight.
+    with page.expect_response(lambda r: r.url.endswith("/api/workspace/save")
+                              and r.request.post_data_json["workspace"]["profile"] == PROFILE) as profile:
+        button("保存").click()
+    assert profile.value.ok
+    expect(sidebar.get_by_text(PROFILE, exact=True)).to_be_visible()
+    expect(settings).to_be_visible()
+    button("返回工作区").click()
+    expect(field("消息")).to_have_value("保留这条会话草稿")
+    check_bubbles()
+    with page.expect_response("**/api/workspace/save") as cleared:
+        field("消息").fill("")
+    assert cleared.value.ok
 
     # Search an unopened session after clearing all in-memory transcript state.
     with page.expect_response("**/api/workspace") as restored:
         page.reload()
     workspace = restored.value.json()["workspace"]
+    assert workspace["profile"] == PROFILE
     project_id = next(p["id"] for p in workspace["projects"] if p["title"] == PROJECT)
     assert workspace["sessions"][sid]["project"] == project_id
     assert {s["body"] for s in workspace["sources"] if s["project"] == project_id} == {NOTE, PRIVATE}
@@ -176,6 +214,56 @@ def exercise(page, enter, model, screens):
     expect(row).to_have_count(1)
     title = row.get_attribute("aria-label")
     assert title and REPLY not in title
+    sidebar.get_by_role("button", name="个人设置", exact=True).click()
+    check_page(settings)
+    expect(field("本地显示名")).to_have_value(PROFILE)
+    capture("mini-settings")
+    button("本地数据").click()
+    expect(button("备份当前工作区")).to_be_visible()
+    capture("mini-settings-data")
+    with page.expect_download() as backup:
+        button("备份当前工作区").click()
+    contents = backup.value.path().read_text(encoding="utf-8")
+    snapshot = json.loads(contents)
+    assert snapshot["profile"] == PROFILE and snapshot["sessions"][sid]["project"] == project_id
+    assert REPLY not in contents and SUMMARY_REPLY not in contents
+    button("快捷键与帮助").click()
+    expect(settings.get_by_text("Enter", exact=False).first).to_be_visible()
+    capture("mini-settings-help")
+    sidebar.get_by_role("button", name="连接设置", exact=True).click()
+    expect(settings.get_by_role("button", name="重新连接", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(settings).to_be_hidden()
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    button("打开侧栏").click()
+    sidebar.get_by_role("button", name="个人设置", exact=True).click()
+    expect(sidebar).to_be_hidden()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(field("本地显示名")).to_have_value(PROFILE)
+    for item in (settings, field("本地显示名"), button("保存")):
+        box = item.bounding_box()
+        assert box and box["x"] >= 0 and box["x"] + box["width"] <= 391, box
+    capture("mini-settings-mobile")
+    button("返回工作区").click()
+    expect(settings).to_be_hidden()
+    page.set_viewport_size({"width": 1440, "height": 960})
+    expect(sidebar).to_be_visible()
+    ok("Saved and reloaded the local profile, backed up data and returned from desktop and mobile settings")
+
+    button("更多").click()
+    button("Peri 会话").click()
+    check_page(sessions)
+    with page.expect_response("**/api/list") as listing:
+        button("刷新 Peri 会话").click()
+    assert sid in {item["sessionId"] for item in listing.value.json()["sessions"]}
+    expect(button("刷新 Peri 会话")).to_be_enabled()
+    expect(sessions.get_by_role("button", name="打开会话 " + title, exact=True)).to_be_visible()
+    capture("mini-sessions")
+    button("已归档").click()
+    expect(sessions.get_by_text("暂无已归档的聊天", exact=True)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(sessions).to_be_hidden()
     page.keyboard.press("Control+k")
     field("搜索内容").fill(REPLY)
     with page.expect_response("**/api/contains") as match:
@@ -220,8 +308,13 @@ def exercise(page, enter, model, screens):
     page.reload()
     button("更多").click()
     button("已归档").click()
+    check_page(sessions)
+    archived = sessions.get_by_role("button", name=title, exact=True)
+    expect(archived).to_be_visible()
+    capture("mini-sessions-archive")
     with page.expect_response("**/api/load") as reopened:
-        page.get_by_role("dialog").get_by_role("button", name=title, exact=True).click()
+        archived.click()
+    expect(sessions).to_be_hidden()
     assert reopened.value.json()["sessionId"] == sid
     expect(page.get_by_text(SUMMARY_REPLY, exact=False).last).to_be_visible()
     expect(row).to_have_count(1)

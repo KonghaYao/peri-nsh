@@ -62,15 +62,21 @@ def exercise(page, env, head, proof):
 
     sends = []
     page.on("request", lambda r: sends.append(r.post_data_json["sessionId"]) if r.url.endswith("/api/send") else None)
+    form = page.get_by_test_id("project-workspace-form")
     button("新建项目").click()
+    expect(form).to_be_visible()
+    expect(page.get_by_role("dialog")).to_have_count(0)
     field("项目名称").fill("Git 文件核验")
     field("Git 仓库地址").fill(URL)
     with page.expect_response("**/api/git/clone") as clone:
         button("创建项目").click()
     project = clone.value.json()["projectId"]
+    expect(form).to_be_hidden()
     button("编辑项目说明与 Git 绑定").click()
-    expect(page.get_by_text("已克隆 mini-proof", exact=True)).to_be_visible(timeout=20000)
+    expect(form.get_by_text("已克隆 mini-proof", exact=True)).to_be_visible(timeout=20000)
+    expect(field("Git 仓库地址")).to_have_value(URL)
     page.keyboard.press("Escape")
+    expect(form).to_be_hidden()
     field("消息").fill(PROMPT)
     with page.expect_response("**/api/prepare") as prepared:
         button("发送").click()

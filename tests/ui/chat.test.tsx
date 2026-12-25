@@ -5,7 +5,7 @@ test("键盘命令打开本机帮助，保留非命令草稿，路径按原文�
   const a = await openWeb();
   await a.type("消息", "/help");
   await a.submit("消息");
-  expect(a.shows("快捷键与帮助")).toBe(true);
+  expect(a.accessibility("id:settings-workspace >> label:快捷键与帮助")?.selected).toBe(true);
   await a.keyboard.press("escape");
   expect(a.value("消息")).toBe("");
   expect(sent(a, "send")).toHaveLength(0);

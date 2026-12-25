@@ -1,4 +1,5 @@
-import { Scroll, Text, View, signal, effect, computed, token } from "nsh";
+import { DisclosureArrow, expandLayout, Reveal } from "../../ui/motion";
+import { Scroll, Text, View, type ViewRef, signal, effect, computed, token } from "nsh";
 import type { Message, ToolEntry, ToolTodo, Usage } from "../../domain";
 import { browse, copy } from "../../client/system";
 import { ask, recover } from "../../chat/turn";
@@ -46,17 +47,22 @@ function Elapsed() {
 
 function Thought(p: { text: string; live: boolean; owner?: Message }) {
   const open = signal(false);
+  let card: ViewRef | undefined;
+  function toggle() {
+    expandLayout(card);
+    open.update((v) => !v);
+  }
   // Historical cells can change owners without leaving the view.
   effect(() => {
     if (p.owner) open.set(false);
   });
   return (
-    <View style={{ gap: 5, borderLeftWidth: 2, borderLeftColor: token("border"), paddingLeft: 12 }}>
+    <View ref={(r) => { card = r; }} style={{ gap: 5, borderLeftWidth: 2, borderLeftColor: token("border"), paddingLeft: 12 }}>
       <View class={hover} role="button" accessibilityLabel={open() ? "收起思考" : "查看思考"}
         style={{ ...row, gap: 6, alignSelf: "flex-start", paddingVertical: 4, borderRadius: 4 }}
-        onPress={() => open.update((v) => !v)}>
+        accessibilityState={{ expanded: open() }} onPress={toggle}>
         <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>{p.live ? "正在思考" : "思考过程"}</Text>
-        <Icon name={open() ? "chevron-down" : "chevron-right"} tone="muted" size={14} />
+        <DisclosureArrow open={open()} size={14} />
       </View>
       <If when={open()} else={
         <If when={p.live}>
@@ -65,9 +71,11 @@ function Thought(p: { text: string; live: boolean; owner?: Message }) {
           </Text>
         </If>
       }>
-        <Scroll style={{ maxHeight: 280 }}>
-          <Text style={{ color: token("secondary-foreground"), fontSize: 14, lineHeight: 22, userSelect: "text" }}>{p.text}</Text>
-        </Scroll>
+        <Reveal>
+          <Scroll style={{ maxHeight: 280 }}>
+            <Text style={{ color: token("secondary-foreground"), fontSize: 14, lineHeight: 22, userSelect: "text" }}>{p.text}</Text>
+          </Scroll>
+        </Reveal>
       </If>
     </View>
   );
