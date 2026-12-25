@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createServer } from 'node:http'
+import http, { createServer } from 'node:http'
 import { once } from 'node:events'
 import test from 'node:test'
 import { createRegistryClient, listSources, selectSource } from '../../bridge/mcp/registry.mjs'
@@ -43,7 +43,15 @@ test('listSources defaults, dedupes disabled-first and rejects invalid URLs', ()
     source: 'https://mcp-market.netlify.app',
     sourceAlias: 'peri-market',
     disabled: false,
+  }, {
+    source: 'https://registry.modelcontextprotocol.io',
+    sourceAlias: 'MCP Registry',
+    disabled: false,
   }])
+  assert.equal(selectSource([]).selected.source, marketSource)
+  assert.equal(selectSource([], 'MCP Registry').selected.source, 'https://registry.modelcontextprotocol.io')
+  assert.throws(() => selectSource([{ alias: 'private', url: 'https://example.com' }], 'MCP Registry'),
+    { code: 'invalid_input' })
   assert.deepEqual(listSources([
     { alias: 'a', url: 'https://Example.com:443/', disabled: false },
     { alias: 'b', url: 'https://example.com', disabled: false },
@@ -235,7 +243,40 @@ test('connection failures map to market unavailable', async (t) => {
   await rejectsMcp(createRegistryClient().list({ source: origin }), 502, 'mcp_market_unavailable')
 })
 
-test('response URLs are never requested and proxy environment variables are ignored', async (t) => {
+function optIntoProxy(t, origin) {
+  const changes = {
+    NODE_USE_ENV_PROXY: '1', HTTP_PROXY: origin, http_proxy: origin,
+    HTTPS_PROXY: origin, https_proxy: origin, NO_PROXY: '', no_proxy: '',
+  }
+  for (const [key, value] of Object.entries(changes)) {
+    const previous = process.env[key]
+    t.after(() => {
+      if (previous === undefined) delete process.env[key]
+      else process.env[key] = previous
+    })
+    process.env[key] = value
+  }
+}
+
+test('explicit proxy opt-in tunnels external HTTPS without exposing search text to CONNECT', {
+  skip: typeof http.setGlobalProxyFromEnv !== 'function',
+}, async (t) => {
+  const destinations = []
+  const proxy = createServer()
+  proxy.on('connect', (request, socket) => {
+    destinations.push(request.url)
+    socket.end('HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n')
+  })
+  proxy.listen(0, '127.0.0.1')
+  await once(proxy, 'listening')
+  t.after(() => proxy.close())
+  optIntoProxy(t, 'http://127.0.0.1:' + proxy.address().port)
+  const client = createRegistryClient()
+  await rejectsMcp(client.list({ source: 'https://registry.example.invalid', q: 'sample' }), 502, 'mcp_market_unavailable')
+  assert.deepEqual(destinations, ['registry.example.invalid:443'])
+})
+
+test('loopback sources bypass an explicit proxy and response URLs are never requested', async (t) => {
   const spy = await httpServer(t, (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end('{"servers":[],"metadata":{}}')
@@ -255,21 +296,11 @@ test('response URLs are never requested and proxy environment variables are igno
     _meta: { [OFFICIAL_META]: { status: 'active', isLatest: true } },
   }]
   const fixture = await marketRegistry(t, { records })
-  const previousHttp = process.env.HTTP_PROXY
-  const previousHttps = process.env.HTTPS_PROXY
-  process.env.HTTP_PROXY = spy.origin
-  process.env.HTTPS_PROXY = spy.origin
-  try {
-    const client = createRegistryClient()
-    await client.list({ source: fixture.origin, q: '' })
-    await client.detail({ source: fixture.origin, name: 'demo/remote', version: '1.0.0' })
-    assert.equal(spy.state.requests.length, 0)
-  } finally {
-    if (previousHttp === undefined) delete process.env.HTTP_PROXY
-    else process.env.HTTP_PROXY = previousHttp
-    if (previousHttps === undefined) delete process.env.HTTPS_PROXY
-    else process.env.HTTPS_PROXY = previousHttps
-  }
+  optIntoProxy(t, spy.origin)
+  const client = createRegistryClient()
+  await client.list({ source: fixture.origin, q: '' })
+  await client.detail({ source: fixture.origin, name: 'demo/remote', version: '1.0.0' })
+  assert.equal(spy.state.requests.length, 0)
 })
 
 test('detail rejects mismatched response version or name and default source constant matches', async (t) => {

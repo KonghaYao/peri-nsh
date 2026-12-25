@@ -802,7 +802,9 @@ test("带 Git 绑定的新会话在 prepare 传项目标识，消息保留项目
   await a.press("发送");
   await a.waitFor("复制回复");
   expect(payload(a, "prepare")).toEqual({ title: "查看仓库文件", projectId: "super" });
-  expect(payload(a, "send").text).toBe("项目说明\n先查看测试\n\n查看仓库文件");
+  const sentInput = payload(a, "send");
+  expect(sentInput.text).toContain("查看仓库文件\n\n");
+  expect(sentInput.text).toContain(JSON.stringify({ 项目说明: "先查看测试" }));
   expect(sent(a, "git/status")).toHaveLength(before);
   expect(a.shows("查看仓库文件")).toBe(true);
 });
@@ -883,35 +885,6 @@ test("切换项目后 prepare 传当前项目标识", async () => {
   await a.waitFor("复制回复");
   expect(payload(a, "prepare").projectId).toBe("math");
   expect(payload(a, "send").text).toBe("数学问题");
-});
-
-test("dot 会话的 prepare 不传 projectId", async () => {
-  const states: Record<string, CloneState> = { super: readyClone("/tmp/repos/super/demo") };
-  const dotId = "dot-git";
-  const a = await openWeb({
-    network: network({
-      ...statusFixture(states),
-      [route + "dot"]: { body: { sessionId: dotId, recovered: false } },
-      [route + "load"]: {
-        body: { sessionId: dotId, status: "idle", messages: [{ role: "user", text: "dot 历史" }] },
-      },
-      [route + "prepare"]: { body: { model: "alpha", sessionId: dotId } },
-      [route + "send"]: {
-        body: frame({ type: "session", sessionId: dotId }) +
-          frame({ type: "done", sessionId: dotId, stopReason: "end_turn", text: "dot 完成" }),
-      },
-    }, workspaceServer(workspaceWithGit())),
-  });
-  await a.waitUntil(() => sent(a, "git/status").length === 1);
-  await a.wait(100);
-  expect(a.shows("已克隆")).toBe(false);
-  await a.press("dot");
-  await a.waitFor("dot 历史");
-  await a.type("消息", "dot 消息");
-  await a.press("发送");
-  await a.waitFor("dot 完成");
-  expect(payload(a, "prepare")).toEqual({ sessionId: dotId });
-  expect(payload(a, "send").text).toBe("dot 消息");
 });
 
 test("克隆状态查询失败不影响发送或 prepare 中的项目标识", async () => {

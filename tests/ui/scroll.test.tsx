@@ -123,7 +123,7 @@ function y(a: App, selector: string) {
 }
 
 function firstVisible(a: App) {
-  const found = a.texts().find(t => t.includes(" 条") && a.layout("text:" + t)?.clipped === false);
+  const found = a.texts().find(t => /^工作日志 第 \d+ 条/.test(t) && a.layout("text:" + t)?.clipped === false);
   if (!found) throw Error("没有可见的消息");
   return found;
 }

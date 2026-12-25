@@ -6,7 +6,7 @@ import {
 } from '../../shared/mcp-limits.mjs'
 import {
   convertDetail, entryFingerprint, installFingerprint, installKindOf, mergeManagedUpdate,
-  officialStatus, parseManagedConfig,
+  officialStatus, parseManagedConfig, httpInvocationProblem, npmInvocationProblem,
 } from './convert.mjs'
 import { buildDoctor } from './doctor.mjs'
 import { listSources, selectSource } from './registry.mjs'
@@ -37,16 +37,18 @@ function receiptFor(operation, result, localName) {
   return receipt
 }
 
-function sourceAliasMap(registries) {
+function localSources(registries) {
+  // Bad registry settings must not block access to the installed list.
   try {
-    const map = new Map()
-    for (const item of listSources(registries)) {
-      if (!map.has(item.source)) map.set(item.source, item.sourceAlias)
-    }
-    return map
+    return listSources(registries)
   } catch {
-    return new Map()
+    return []
   }
+}
+
+function marketChoices(enabled) {
+  if (enabled.length < 2) return {}
+  return { sources: enabled.map(({ source, sourceAlias }) => ({ source, sourceAlias })) }
 }
 
 function registryRef(source, aliases, name, version) {
@@ -120,7 +122,8 @@ export function createMcpService({
   async function installed(signal) {
     const settings = await store.read()
     signal?.throwIfAborted?.()
-    const aliases = sourceAliasMap(settings.registries)
+    const sources = localSources(settings.registries)
+    const aliases = new Map(sources.map(item => [item.source, item.sourceAlias]))
     const servers = Object.entries(settings.effectiveServers).map(([name, config]) => {
       const kind = installKindOf(config)
       const transport = kind === 'http' ? 'streamable-http' : kind === 'npm' ? 'stdio' : 'unknown'
@@ -143,7 +146,8 @@ export function createMcpService({
       }
       return row
     })
-    return { writable: settings.writable, servers }
+    // The source picker must work even if the first registry is offline.
+    return { writable: settings.writable, servers, ...marketChoices(sources.filter(item => !item.disabled)) }
   }
 
   async function session() {
@@ -180,14 +184,7 @@ export function createMcpService({
     const response = {
       source: selected.source,
       ...(selected.sourceAlias !== undefined ? { sourceAlias: selected.sourceAlias } : {}),
-      ...(enabled.length > 1
-        ? {
-            sources: enabled.map((item) => ({
-              source: item.source,
-              ...(item.sourceAlias !== undefined ? { sourceAlias: item.sourceAlias } : {}),
-            })),
-          }
-        : {}),
+      ...marketChoices(enabled),
       items,
     }
     if (result.nextCursor !== undefined) {
@@ -434,6 +431,54 @@ export function createMcpService({
     return receiptFor('install', result, localName)
   }
 
+  // Never expose raw command lines, headers, secrets or arbitrary config
+  // fields. The settings tag cannot be used to delete a server, or vice versa.
+  function policy(servers, name) {
+    if (mcpLocalNameProblem(name)) throw mcpError('invalid_input')
+    if (!hasOwn(servers, name)) throw mcpError('mcp_server_not_found')
+    const config = servers[name]
+    const meta = parseManagedConfig(config)
+    if (!meta) throw mcpError('mcp_not_registry_managed')
+    const unsafe = meta.kind === 'npm' ? npmInvocationProblem(config, meta) : httpInvocationProblem(config, meta)
+    const invalidPolicy = ['disabled', 'defer_loading', 'deferLoading'].some(key =>
+      hasOwn(config, key) && typeof config[key] !== 'boolean')
+    if (unsafe || invalidPolicy || installKindOf(config) !== meta.kind || config.system_mcp || config.systemMcp || config.dynamic ||
+        (hasOwn(config, 'defer_loading') && hasOwn(config, 'deferLoading'))) {
+      throw new HttpError(409, '此插件的启动方式或策略已自定义，请在 Peri 设置中修改。', 'mcp_custom_policy')
+    }
+    return {
+      name,
+      disabled: config.disabled === true,
+      direct: (config.defer_loading ?? config.deferLoading) === false,
+      configTag: tags.entryTagFor({ localName: name, fingerprint: entryFingerprint(config), operation: 'configure' }),
+    }
+  }
+
+  async function settings({ localName }, signal) {
+    const snapshot = await store.read()
+    signal?.throwIfAborted()
+    return policy(snapshot.effectiveServers, localName)
+  }
+
+  async function configure({ localName, disabled, direct, configTag }) {
+    if (typeof disabled !== 'boolean' || typeof direct !== 'boolean') throw mcpError('invalid_input')
+    const result = await store.mutate(({ servers }) => {
+      const previous = policy(servers, localName)
+      const config = servers[localName]
+      if (!tags.verifyEntryTag(configTag, {
+        localName, fingerprint: entryFingerprint(config), operation: 'configure',
+      })) throw mcpError('mcp_config_conflict')
+      if (previous.disabled === disabled && previous.direct === direct) return { changed: false }
+      if (previous.disabled !== disabled) config.disabled = disabled
+      if (previous.direct !== direct) {
+        // Mini rejects a document containing both spellings.
+        config[hasOwn(config, 'deferLoading') ? 'deferLoading' : 'defer_loading'] = !direct
+      }
+      return { changed: true }
+    })
+    return policy(result.after, localName)
+  }
+
   async function uninstall({ localName, entryTag }) {
     if (mcpLocalNameProblem(localName) !== '') throw mcpError('invalid_input')
     const result = await store.mutate((ctx) => {
@@ -525,5 +570,5 @@ export function createMcpService({
     tags.close?.()
   }
 
-  return { installed, session, marketList, marketDetail, check, install, uninstall, update, doctor, close }
+  return { installed, session, marketList, marketDetail, check, install, uninstall, update, doctor, settings, configure, close }
 }

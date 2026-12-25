@@ -1,5 +1,6 @@
 {
   "extends": "./.nsh/tsconfig.json",
   "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": ["web"],
   "compilerOptions": { "noUnusedLocals": true, "noUnusedParameters": true }
 }

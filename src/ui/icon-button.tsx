@@ -1,3 +1,4 @@
+import { transition } from "./motion";
 import { token, type ViewStyle } from "nsh";
 import { BaseButton } from "./base";
 import { Icon, type Glyph, type IconTone } from "./icon";
@@ -33,6 +34,7 @@ export function IconButton(p: IconButtonProps) {
       class={p.disabled ? "" : p.variant === "primary" ? buttonHover.solid : buttonHover.tint}
       onPress={p.onPress}
       style={{
+        ...transition(),
         ...centered,
         gap: 7,
         borderRadius: p.shape === "pill" ? (p.size ?? 36) / 2 : 10,

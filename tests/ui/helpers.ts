@@ -198,6 +198,17 @@ export function network(extra: Fixtures = {}, server: WorkspaceServer = workspac
       if (server.corrupt !== undefined) return corrupt();
       return { body: { revision: server.revision, workspace: server.workspace } };
     },
+    [key + "templates"]: { body: { templates: [
+      { id: "01-software", title: "软件研发", instructions: "核对实现和验证结果。", members: [
+        { name: "项目负责人", role: "明确范围与验收条件。", lead: true },
+        { name: "全栈工程师", role: "交付实现和测试。" },
+        { name: "质量与发布工程师", role: "独立核对发布条件。" },
+      ] },
+      { id: "02-research", title: "调研分析", instructions: "给出来源和日期。", members: [
+        { name: "调研负责人", role: "确定范围。", lead: true },
+        { name: "资料研究员", role: "整理来源。" },
+      ] },
+    ] } },
     [key + "git/status"]: { body: { states: {} } },
     [key + "git/github"]: {
       body: {

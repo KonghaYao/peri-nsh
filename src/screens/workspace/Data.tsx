@@ -1,15 +1,25 @@
 import { Text, View, signal, token } from "nsh";
-import { close, show } from "../../state/shell";
-import { data, flush, ready, storageError, unreadable } from "../../state/workspace";
+import { phone, show } from "../../state/shell";
+import { visibleProjects, data, flush, ready, storageError, unreadable } from "../../state/workspace";
 import { exportText } from "../../storage/export";
 import { autoConnect, web } from "../../client/api";
+import { row } from "../../ui/controls";
 import { Explain } from "../../ui/form";
 import { Button, ListItem, Separator } from "../../ui/index";
+
+function DataRow(p: { label: string; value: string }) {
+  return (
+    <View style={{ ...row, height: 52, gap: 12, borderBottomWidth: 1, borderColor: token("border") }}>
+      <Text style={{ flex: 1, fontSize: 15, color: token("foreground") }}>{p.label}</Text>
+      <Text style={{ fontSize: 14, color: token("secondary-foreground") }}>{p.value}</Text>
+    </View>
+  );
+}
 
 export function LocalData() {
   const status = signal("");
   const bytes = ready() ? new TextEncoder().encode(JSON.stringify(data())).length : 0;
-  const projectThreads = () => Object.values(data().sessions).filter((s) => !!s.project).length;
+  const projectThreads = () => Object.values(data().sessions).filter((s) => !!s.project || s.chief).length;
   const label = () => (ready() ? "备份当前工作区" : "导出未读取的记录");
   const save = async () => {
     try {
@@ -20,35 +30,33 @@ export function LocalData() {
     }
   };
   async function retry() {
-    if (ready()) {
-      if (!(await flush())) return;
-      close();
-      return;
-    }
-    if (web) {
-      await autoConnect();
-      if (ready()) close();
-    } else {
-      close();
-      show("connect");
-    }
+    if (ready()) await flush();
+    else if (web) await autoConnect();
+    else show("connect");
   }
   return (
     <View>
       <If when={storageError()}>
         <Explain>{storageError()}</Explain>
       </If>
-      <If when={ready()}>
-        <Text style={{ fontSize: 15, color: token("foreground"), margin: 10 }}>
-          {projectThreads()} 条聊天 · {data().sources.length} 份资料 · {(bytes / 1048576).toFixed(2)} MiB
-        </Text>
-        <Explain>
-          本地只保存项目、来源、草稿、显示名和会话归属；消息与工具历史只从 Peri
-          读取，刷新或重开后重新拉取。
-        </Explain>
+      <If when={ready()} else={
+        <Explain>原始记录可能含有私人资料，导出后请妥善保管。</Explain>
+      }>
+        <View style={{ marginHorizontal: 8 }}>
+          <Text style={{ fontSize: 17, lineHeight: 27, color: token("foreground"), marginBottom: 6 }}>当前工作区</Text>
+          <DataRow label="本地项目" value={visibleProjects().length + " 个"} />
+          <DataRow label="已关联聊天" value={projectThreads() + " 条"} />
+          <DataRow label="项目来源" value={data().sources.length + " 份"} />
+          <DataRow label="工作区数据大小" value={bytes < 1048576
+            ? (bytes / 1024).toFixed(1) + " KiB" : (bytes / 1048576).toFixed(2) + " MiB"} />
+          <Text style={{ fontSize: 17, lineHeight: 27, color: token("foreground"), marginTop: 32 }}>导出备份</Text>
+          <Text style={{ fontSize: 14, lineHeight: 23, color: token("secondary-foreground"), marginVertical: 10 }}>
+            JSON 备份包含本地设置、项目、来源正文、草稿、聊天归属、成员职责和任务关联。聊天消息、工具记录和配对码不在备份中。请妥善保管文件。
+          </Text>
+        </View>
       </If>
-      <Explain>备份只包含本地设置、草稿和附件正文，不含聊天消息、工具记录和本机配对码。请妥善保管。</Explain>
-      <Button variant="primary" label={label()} onPress={() => void save()} style={{ marginHorizontal: 8, marginTop: 10 }} />
+      <Button variant="primary" label={label()} icon="download" iconSize={16} paddingX={18} onPress={() => void save()}
+        style={{ marginHorizontal: 8, marginTop: 10, alignSelf: !ready() || phone() ? "stretch" : "flex-start" }} />
       <If when={status()}>
         <Text style={{ fontSize: 13, margin: 10, color: token("foreground"), userSelect: "text" }}>{status()}</Text>
       </If>

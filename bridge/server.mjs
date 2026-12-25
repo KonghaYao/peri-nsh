@@ -4,15 +4,18 @@ import { once } from 'node:events'
 import { realpath, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { HttpError, messageOf, errorBody } from './errors.mjs'
 import { authorize, readBody, validate } from './http/input.mjs'
 import { staticFile } from './http/static.mjs'
 import { connectMini, failStartup } from './mini.mjs'
+import { createTaskStore } from './task-store.mjs'
+import { createCoordinator } from './coordination.mjs'
 import { createTurns } from './http/turn.mjs'
-import { createDot, defaultConfigFile } from './dot.mjs'
 import { createWorkspaceStore, defaultWorkspaceFile } from './workspace.mjs'
+import { readTemplates } from './templates.mjs'
 import { createGitService, defaultReposDir } from './git.mjs'
 import { resolveSettingsSource, createSettingsStore } from './mcp/settings.mjs'
 import { createRegistryClient } from './mcp/registry.mjs'
@@ -25,8 +28,8 @@ const WORKSPACE_WRITE_LIMIT = WORKSPACE_LIMIT_BYTES + 64 * 1024
 
 const DEFAULT_PORT = 49168
 const DEFAULT_DIST = fileURLToPath(new URL('../.nsh/out/Peri/', import.meta.url))
-const MCP_READ = new Set(['mcp', 'mcp/market/list', 'mcp/market/detail', 'mcp/check', 'mcp/doctor'])
-const MCP_WRITE = new Set(['mcp/install', 'mcp/uninstall', 'mcp/update'])
+const MCP_READ = new Set(['mcp', 'mcp/market/list', 'mcp/market/detail', 'mcp/check', 'mcp/doctor', 'mcp/settings'])
+const MCP_WRITE = new Set(['mcp/install', 'mcp/uninstall', 'mcp/update', 'mcp/configure'])
 
 function json(res, data, status = 200) {
   const body = JSON.stringify(data)
@@ -80,17 +83,11 @@ function launcher(desktop, env, onExit) {
   }
 }
 
-function createApi({ cwd, desktop, transport, turns, dots, workspaces, git, instanceId, webSession, launch, mini, consumeLaunch }) {
-  let busy = false
-  let reading = false
-  let dotTask
-
+function createApi({ cwd, desktop, transport, turns, workspaces, tasks, git, instanceId, webSession, launch, mini, consumeLaunch }) {
   async function prepareProjectWorktree(projectId, { sessionId, sessionCwd }, signal) {
-    const workspace = await workspaces.read().then((record) => record.workspace, () => null)
+    const { workspace } = await workspaces.read()
     const url = workspace?.projects.find((project) => project.id === projectId)?.git?.url
     if (!url) return
-    const { dotSessionId, dotUnavailable } = await dots.mapping()
-    if (dotUnavailable || sessionId === dotSessionId) return
     signal.throwIfAborted()
     try {
       await mini.verify?.()
@@ -100,14 +97,27 @@ function createApi({ cwd, desktop, transport, turns, dots, workspaces, git, inst
     return await git.prepareWorktree({ projectId, url, workspaceRoot: mini.workspaceRoot, sessionId, sessionCwd, signal })
   }
 
+  function preparation(projectId, signal, creationId) {
+    return {
+      signal, creationId,
+      ...(projectId && mini?.mode === 'managed' && mini.workspaceRoot && {
+        prepareWorktree: (session) => prepareProjectWorktree(projectId, session, signal),
+      }),
+    }
+  }
+  if (tasks) {
+    tasks.service = createCoordinator({
+      store: tasks.store, workspaces, turns, transport,
+      // The dispatcher already owns this session while preparing and posting.
+      prepare: (id, project, signal) => transport.prepare(id, undefined, undefined, preparation(project, signal)),
+    })
+    tasks.service.start()
+  }
   return async (req, res, auth = {}) => {
     const method = req.url.slice('/api/'.length)
-    const reserve = method === 'send' || method === 'resume'
-    if (reserve && (busy || reading)) throw new HttpError(409, '已有请求执行中，请稍后重试')
-    if (reserve) reading = true
     let body
     try {
-      const limit = method === 'send'
+      const limit = method === 'send' || method === 'tasks/create'
         ? 2 * 1024 * 1024
         : method === 'workspace/save'
           ? WORKSPACE_WRITE_LIMIT
@@ -119,14 +129,19 @@ function createApi({ cwd, desktop, transport, turns, dots, workspaces, git, inst
         throw new HttpError(400, error.message, 'invalid_input', { cause: error })
       }
       throw error
-    } finally {
-      if (reserve) reading = false
     }
     if (res.destroyed && !MCP_WRITE.has(method)) return
     validate(method, body)
     switch (method) {
       case 'info': {
-        const data = { cwd, version: '1', backend: 'mini', miniMode: mini?.mode ?? 'external', desktop: Boolean(desktop), instanceId, ...await dots.mapping() }
+        const data = { cwd, version: '1', backend: 'mini', miniMode: mini?.mode ?? 'external', desktop: Boolean(desktop), instanceId }
+        if (tasks) Object.assign(data, { coordination: true, taskReview: true })
+        if (auth.launch) {
+          // The request body can finish before the poll phase sees its peer's
+          // FIN. Give pending socket events a full turn before consuming the URL.
+          await setImmediate()
+          await setImmediate()
+        }
         if (res.destroyed || res.writableEnded || req.aborted || req.socket?.destroyed) return
         if (auth.launch && !consumeLaunch()) throw new HttpError(401, '请核对本次启动时终端显示的配对码')
         // Only an authenticated tab can resume after reload, without storing the pairing code.
@@ -134,10 +149,21 @@ function createApi({ cwd, desktop, transport, turns, dots, workspaces, git, inst
         return json(res, data)
       }
       case 'list':
-        // Resolve the mapping after fetching the page, including on refresh.
-        return json(res, { ...await transport.list(body), ...await dots.mapping() })
+        return json(res, await transport.list(body))
+      case 'tasks/list':
+      case 'tasks/create':
+      case 'tasks/read':
+      case 'tasks/resume':
+      case 'tasks/cancel': {
+        if (!tasks) throw new HttpError(503, '当前服务没有启用团队调度')
+        const result = await tasks.service[method.slice('tasks/'.length)](body)
+        if (!res.destroyed) json(res, result)
+        return
+      }
       case 'workspace':
         return json(res, await workspaces.read())
+      case 'templates':
+        return json(res, await readTemplates())
       case 'workspace/save':
         return json(res, await workspaces.save(body.baseRevision, body.workspace))
       case 'git/github':
@@ -158,6 +184,9 @@ function createApi({ cwd, desktop, transport, turns, dots, workspaces, git, inst
         return whileOpen(res, (signal) => transport.mcp.check(body, signal))
       case 'mcp/doctor':
         return whileOpen(res, (signal) => transport.mcp.doctor(body, signal))
+      case 'mcp/settings':
+        return whileOpen(res, (signal) => transport.mcp.settings(body, signal))
+      case 'mcp/configure':
       case 'mcp/install':
       case 'mcp/uninstall':
       case 'mcp/update': {
@@ -177,38 +206,12 @@ function createApi({ cwd, desktop, transport, turns, dots, workspaces, git, inst
       case 'permission':
       case 'answer':
         return json(res, await turns.control(method, body))
-    }
-    // dot resolves one session per working directory. Concurrent opens wait on
-    // the same task instead of creating a second session or failing each other.
-    if (method === 'dot') {
-      if (!dotTask) {
-        if (busy || reading) throw new HttpError(409, 'Peri 正在处理其他请求，请稍后重试')
-        busy = true
-        dotTask = dots.get().finally(() => {
-          busy = false
-          dotTask = undefined
-        })
-      }
-      return json(res, await dotTask)
-    }
-    // Reads are independent. Only session creation and foreground turns share this slot.
-    if (busy || reading) throw new HttpError(409, 'Peri 正在处理其他请求，请稍后重试')
-    busy = true
-    try {
-      switch (method) {
-        case 'send':
-        case 'resume':
-          return await turns[method](body, res)
-        case 'prepare':
-          return await whileOpen(res, (signal) => transport.prepare(body.sessionId, body.title, body.model, {
-            signal, creationId: req.headers['idempotency-key'],
-            ...(body.projectId && mini?.mode === 'managed' && mini.workspaceRoot && {
-              prepareWorktree: (session) => prepareProjectWorktree(body.projectId, session, signal),
-            }),
-          }))
-      }
-    } finally {
-      busy = false
+      case 'send':
+      case 'resume':
+        return turns[method](body, res)
+      case 'prepare':
+        return whileOpen(res, (signal) =>
+          turns.prepare(body, preparation(body.projectId, signal, req.headers['idempotency-key'])))
     }
   }
 }
@@ -222,7 +225,6 @@ export async function startBridge({
   signal,
   onDesktopExit,
   desktop,
-  dotFile,
   workspaceFile,
   mcpSettingsFile,
   mcpService,
@@ -247,7 +249,7 @@ export async function startBridge({
   const webSession = randomBytes(32).toString('base64url')
   const instanceId = randomUUID()
   const launch = launcher(desktop, env, onDesktopExit)
-  let host, origin, shutdown, mini, turns, api, localMcpService, git
+  let host, origin, shutdown, mini, turns, api, localMcpService, git, tasks
 
   const server = createServer(
     {
@@ -294,7 +296,7 @@ export async function startBridge({
     const stopped = new Promise((resolve) => server.close(resolve))
     server.closeAllConnections()
     try {
-      await Promise.all([stopped, transport?.close(), git?.close()])
+      await Promise.all([stopped, tasks?.service?.close(), transport?.close(), git?.close()])
       localMcpService?.close()
     } finally {
       await mini?.close()
@@ -328,11 +330,9 @@ export async function startBridge({
     }
     signal?.throwIfAborted()
     turns = createTurns(transport)
-    const dots = createDot({ cwd, transport, file: dotFile ?? defaultConfigFile(env) })
-    const workspaces = createWorkspaceStore({
-      cwd,
-      file: workspaceFile ?? defaultWorkspaceFile(cwd, env),
-    })
+    const file = workspaceFile ?? defaultWorkspaceFile(cwd, env)
+    const workspaces = createWorkspaceStore({ cwd, file })
+    if (transport.submit && transport.inspect) tasks = { store: createTaskStore(file + '.tasks.json') }
     // gitOptions lets tests inject a fake process runner without touching PATH.
     git = createGitService({
       cwd,
@@ -341,7 +341,7 @@ export async function startBridge({
       ...gitOptions,
     })
     await git.init()
-    api = createApi({ cwd, desktop, transport, turns, dots, workspaces, git, instanceId, webSession, launch, mini, consumeLaunch })
+    api = createApi({ cwd, desktop, transport, turns, workspaces, tasks, git, instanceId, webSession, launch, mini, consumeLaunch })
     mini?.exited?.then(() => {
       if (shutdown) return
       console.error('托管的 Mini 已退出，请检查 mise -E mini run mini logs 后重新启动工作台')

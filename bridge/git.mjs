@@ -707,6 +707,9 @@ export function createGitService({
       const record = stateOf(id)
       if (record) states[id] = record
     }
+    // A clone may have settled during the disk and repository checks. Drain
+    // writes for this snapshot before a caller uses it to prepare a worktree.
+    await writing
     return { states }
   }
 

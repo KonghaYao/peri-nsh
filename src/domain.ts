@@ -1,29 +1,20 @@
+import type { AvatarId, TaskLink, WorkspaceSessionLink as SessionLink } from "../shared/workspace.mjs";
+
+export type { AvatarId, TaskLink, SessionLink };
+export type { WorkspaceMember as Member } from "../shared/workspace.mjs";
 type ToolStatus = "pending" | "in_progress" | "completed" | "failed" | "cancelled";
-type ToolChange = { path: string; added: number; removed: number; oldLines?: number; newLines?: number };
 export type ToolTodo = { content: string; status: string; activeForm?: string };
 export type ToolEntry = {
   id: string;
   name: string;
-  title?: string;
-  kind?: string;
   status: ToolStatus;
   rawInput?: unknown;
   inputTruncated?: boolean;
   output?: string;
   outputTruncated?: boolean;
   isError?: boolean;
-  images?: number;
-  imagesOmitted?: number;
-  changes?: ToolChange[];
   todos?: ToolTodo[];
-  locations?: { path: string; line?: number }[];
-  executionStatus?: string;
-  exitCode?: number;
-  outputRef?: string;
-  executionOutputTruncated?: boolean;
-  taskId?: string;
-  startedAt?: number;
-  durationMs?: number;
+  locations?: { path: string }[];
 };
 export type Usage = { used: number; size: number };
 export type Message = {
@@ -44,14 +35,13 @@ export type Thread = {
   id: string;
   project: string;
   title: string;
+  preview?: string;
   updated: number;
   messages: Message[];
   sessionId: string;
   archived?: boolean;
   loading?: boolean;
   error?: string;
-  // dot is a standalone session owned by the bridge config, not a local link.
-  dot?: boolean;
 };
 export type Source = {
   id: string;
@@ -69,10 +59,10 @@ export type Draft = {
   model?: string;
   unconfirmed?: { turnId: string; digest: string };
 };
-type SessionLink = { project: string; archived?: boolean; position?: number };
 export type SessionInfo = { sessionId: string; title: string; updatedAt?: string };
 export type ThreadState = {
   older?: string;
+  preview?: string;
   title?: string;
   messages: Message[];
   model?: string;
@@ -81,8 +71,8 @@ export type ThreadState = {
   error?: string;
   updated?: number;
 };
-// Local persistence holds no conversation text, tool entries or titles.
-// `sessions` is only the session-to-project ownership map.
+// Member settings and task links live here. The messages and tool results
+// themselves stay in Mini, including the contents of delegated tasks.
 export type Workspace = {
   version: 2;
   projects: Project[];
@@ -91,7 +81,9 @@ export type Workspace = {
   queued?: Record<string, Draft>;
   project: string;
   profile: string;
+  avatar?: AvatarId;
   sessions: Record<string, SessionLink>;
+  tasks?: TaskLink[];
   lastProject?: string | null;
   sidebarWidth?: number;
   collapsed?: boolean;

@@ -53,7 +53,7 @@ async function occupied(lock, label) {
   return true
 }
 
-export async function withDirectoryLock(file, lock, wait, task, { label = 'dot', onError = (e) => e } = {}) {
+export async function withDirectoryLock(file, lock, wait, task, { label, onError = (e) => e }) {
   const owner = process.pid + '-' + randomBytes(16).toString('hex')
   const staging = lock + '.' + owner
   const deadline = performance.now() + wait
@@ -69,7 +69,9 @@ export async function withDirectoryLock(file, lock, wait, task, { label = 'dot',
         break
       } catch (error) {
         if (!['EEXIST', 'ENOTEMPTY', 'EPERM'].includes(error.code)) throw error
-        if (performance.now() >= deadline) throw new Error('等待 ' + label + ' 写入锁超时')
+        if (performance.now() >= deadline) {
+          throw Object.assign(new Error('等待 ' + label + ' 写入锁超时'), { code: 'LOCK_BUSY' })
+        }
         if (await occupied(lock, label) || error.code === 'EPERM') {
           await new Promise((resolve) => setTimeout(resolve, 25))
         }

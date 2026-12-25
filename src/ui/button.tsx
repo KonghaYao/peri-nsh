@@ -1,3 +1,4 @@
+import { transition } from "./motion";
 import { Text, token, type JSX, type ViewStyle } from "nsh";
 import { BaseButton } from "./base";
 import { Icon, resolveTone, type Glyph, type IconTone } from "./icon";
@@ -74,6 +75,7 @@ export function Button(p: ButtonProps) {
         : p.variant === "primary" || p.variant === "danger" ? buttonHover.solid : buttonHover.tint}
       onPress={p.onPress}
       style={{
+        ...transition(),
         ...centered,
         gap: 7,
         borderRadius: p.shape === "pill" ? heightOf(p) / 2 : 10,

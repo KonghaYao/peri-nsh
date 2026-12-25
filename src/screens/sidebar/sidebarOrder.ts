@@ -1,5 +1,7 @@
 import type { Project, Thread } from "../../domain";
 
+export const memberLimit = 6;
+
 // A single scroll coordinate space for headers, sessions and page controls.
 // The same rows determine both the rendered height and drag hit testing.
 export type SidebarRow = {
@@ -8,6 +10,8 @@ export type SidebarRow = {
   id: string;
   project: string;
   title: string;
+  preview?: string;
+  updated?: number;
   top: number;
   height: number;
   next?: string;
@@ -28,7 +32,7 @@ export function sidebarRows(
   expanded: Set<string>,
   compact: boolean,
 ) {
-  const height = compact ? 44 : 40;
+  const height = 44;
   const rows: SidebarRow[] = [];
   let top = 0;
   const push = (item: Omit<SidebarRow, "top" | "key">) => {
@@ -44,15 +48,16 @@ export function sidebarRows(
       count: threads.length, next: projects[index + 1]?.id,
     });
     if (closed) continue;
-    const visible = expanded.has(id) ? threads.length : Math.min(threads.length, 6);
+    const visible = expanded.has(id) ? threads.length : Math.min(threads.length, memberLimit);
     for (let i = 0; i < visible; i++) {
       const t = threads[i];
       push({
-        kind: "thread", id: t.id, title: t.title || "新会话", project: id, height,
+        kind: "thread", id: t.id, title: t.title || "新会话", project: id, height: compact ? 62 : 56,
+        preview: t.preview, updated: t.updated,
         next: threads[i + 1]?.id,
       });
     }
-    if (threads.length > 6) {
+    if (threads.length > memberLimit) {
       push({
         kind: "more", project: id, id, height,
         title: visible < threads.length ? "另有 " + (threads.length - visible) + " 个会话" : "收起列表",

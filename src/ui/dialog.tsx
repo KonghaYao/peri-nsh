@@ -1,5 +1,6 @@
 import { Scroll, Text, View, windowSize, token, type JSX } from "nsh";
 import { BaseDialog, type DialogChangeReason } from "./base";
+import { entrance } from "./motion";
 import { IconButton } from "./icon-button";
 import { row, shadows } from "./controls";
 
@@ -15,6 +16,7 @@ export interface DialogProps {
 }
 
 export function Dialog(p: DialogProps) {
+  const backdrop = entrance("popup");
   return (
     <BaseDialog
       open={p.open ?? true}
@@ -23,7 +25,7 @@ export function Dialog(p: DialogProps) {
       accessibilityLabel={p.accessibilityLabel}
       accessibilityDescription={p.accessibilityDescription}
       onOpenChange={p.onOpenChange}
-      backdropStyle={{ backgroundColor: token("overlay") }}
+      backdropStyle={{ backgroundColor: token("overlay"), opacity: backdrop.opacity }}
       style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: windowSize().width < 560 ? 12 : 24 }}
     >
       <View style={{ width: "100%", alignItems: "center", justifyContent: "center" }}>
@@ -43,10 +45,12 @@ export interface DialogCardProps {
 }
 
 export function DialogCard(p: DialogCardProps) {
+  const motion = entrance("popup");
   return (
     <View
       accessibilityElementsHidden={p.hidden}
       style={{
+        ...motion,
         display: p.hidden ? "none" : undefined,
         width: "100%",
         maxWidth: p.width ?? 476,
@@ -58,7 +62,7 @@ export function DialogCard(p: DialogCardProps) {
       }}
     >
       <View style={{ ...row, height: 46, paddingLeft: 12, paddingRight: 3, marginBottom: 4 }}>
-        <Text style={{ flex: 1, color: token("foreground"), fontSize: 19, fontWeight: 600 }}>{p.title}</Text>
+        <Text style={{ flex: 1, color: token("foreground"), fontSize: 19, fontWeight: 500 }}>{p.title}</Text>
         <IconButton accessibilityLabel="关闭" icon="x" onPress={p.onClose} iconSize={20} />
       </View>
       <Scroll style={{ flexShrink: 1 }} contentStyle={{ paddingBottom: 9 }}>

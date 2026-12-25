@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
+import { validate } from '../../bridge/http/input.mjs'
 import { createTransport } from '../../bridge/managed/transport.mjs'
 import { createActions } from '../../bridge/managed/actions.mjs'
+import { chatInput } from '../../shared/chat-input.mjs'
 
 const baseUrl = 'http://127.0.0.1:8008'
 const sessions = '/v1/agents/sessions'
@@ -69,11 +71,12 @@ async function setup(t) {
         if (!body) return state.stream(endpoint.searchParams, options.signal)
         state.events.push({ key: options.headers['Idempotency-Key'], body })
         if (body.events[0].type === 'agent.session.input.cancel') return state.cancel(state.events.at(-1))
+        if (state.receipt) return state.receipt()
         return json({ inputId: state.token, accepted: true, mode: 'turn', disposition: 'inserted', lastItemSeq: 1 }, 202)
       }
       if (path === pathBase + '/items') return state.items(endpoint.searchParams, options.signal)
       if (path === pathBase + '/turns') return state.turns?.(endpoint.searchParams) ?? page([state.turn])
-      if (path === pathBase + '/turns/' + state.turnId) return json(state.turn)
+      if (path === pathBase + '/turns/' + state.turnId) return state.lookup?.() ?? json(state.turn)
       throw new Error('unexpected managed route')
     },
   })
@@ -89,6 +92,113 @@ async function setup(t) {
   }
   return { api, state, sessionId, send }
 }
+
+test('background submission needs no SSE reader and only a definite busy conflict stays queued', async (t) => {
+  const { api, state, send } = await setup(t)
+  const prompt = { ...send, text: 'review' }
+  const receipt = { inputId: send.turnId, accepted: true, mode: 'turn', disposition: 'existing' }
+  assert.deepEqual(await api.submit(prompt), { turnId: state.turnId, existing: false })
+  state.receipt = () => json(receipt, 202)
+  assert.deepEqual(await api.submit(prompt), { turnId: state.turnId, existing: true })
+  assert.deepEqual(state.events[1], state.events[0])
+  assert.equal(state.events[0].key, send.turnId)
+  assert.equal(state.events[0].body.events[0].input[0].content[0].text, 'review')
+  assert.ok(!state.calls.some((path) => path.startsWith('GET ') && path.endsWith('/events')))
+  state.receipt = () => json({ error: { code: 'turn_in_progress' } }, 409)
+  assert.deepEqual(await api.submit(prompt), { busy: true })
+  for (const code of ['input_conflict', 'session_conflict']) {
+    state.receipt = () => json({ error: { code } }, 409)
+    await assert.rejects(api.submit(prompt), { code: 'INPUT_REJECTED', status: 409 })
+  }
+  for (const response of [
+    () => json({ ...receipt, inputId: randomUUID() }, 202),
+    () => json({ ...receipt, mode: 'steer' }, 202),
+    () => json({ ...receipt, disposition: 'unknown' }, 202),
+    () => json({ error: { code: 'queue_unavailable' } }, 503),
+    () => Response.json({ error: { code: 'turn_in_progress' } }, { status: 409 }),
+    () => { throw new TypeError('lost receipt') },
+  ]) {
+    state.receipt = response
+    await assert.rejects(api.submit(prompt), { code: 'INPUT_UNCONFIRMED' })
+  }
+  const submitted = state.events.length
+  await assert.rejects(api.submit({ ...prompt, turnId: state.turnId }), { code: 'INPUT_REJECTED' })
+  await assert.rejects(api.submit({ ...prompt, signal: AbortSignal.abort() }), { name: 'AbortError' })
+  state.session.metadata.nsh_workspace = 'moved'
+  await assert.rejects(api.submit(prompt), { code: 'INPUT_UNCONFIRMED' })
+  assert.equal(state.events.length, submitted)
+})
+
+test('inspect only reports missing for a verified turn lookup with an intact session', async (t) => {
+  const { api, state, sessionId } = await setup(t)
+  const inspect = () => api.inspect({ sessionId, turnId: state.turnId })
+  state.lookup = () => json({ error: { code: 'unknown_agent' } }, 404)
+  assert.deepEqual(await inspect(), { status: 'missing' })
+  state.lookup = () => json({ error: { code: 'other' } }, 404)
+  await assert.rejects(inspect(), { status: 502 })
+  state.lookup = () => json({ error: { code: 'unknown_agent' } }, 503)
+  await assert.rejects(inspect(), { status: 502 })
+  state.lookup = () => json({ ...state.turn, session_id: 'elsewhere' })
+  await assert.rejects(inspect(), { status: 502 })
+  state.lookup = () => {
+    state.session.metadata.nsh_workspace = 'moved'
+    return json({ error: { code: 'unknown_agent' } }, 404)
+  }
+  await assert.rejects(inspect(), { code: 'PERI_SCOPE' })
+  await assert.rejects(inspect(), { code: 'PERI_SCOPE' })
+})
+
+test('inspect addresses the opener and only returns completed public text for the requested turn', async (t) => {
+  const { api, state, sessionId } = await setup(t)
+  const turnId = state.turnId
+  const target = { sessionId, turnId }
+  const opener = user(turnId, chatInput(state.token, 'review', [{ title: 'doc', body: 'private' }], 'private'))
+  const reply = {
+    turn_id: turnId, type: 'message', role: 'assistant', phase: 'final_answer', status: 'completed',
+    content: [{ text: 'report' }],
+  }
+  const rows = [
+    { ...reply, turn_id: 'later' }, reply,
+    { ...reply, phase: 'commentary', content: [{ text: 'progress' }] },
+    { ...reply, status: 'incomplete', content: [{ text: 'draft' }] },
+    { turn_id: turnId, type: 'reasoning', summary: [{ text: 'private' }] },
+    { turn_id: turnId, type: 'function_call_output', call_id: 'tool', output: 'private' },
+    { ...user(turnId, 'steer'), id: 'itim_steer' }, opener, user('earlier', 'other'),
+  ]
+  assert.deepEqual(await api.inspect({ ...target, statusOnly: true }), { status: 'completed' })
+  state.items = () => page(rows, { logicalId: sessionId })
+  assert.deepEqual(await api.inspect(target), { status: 'completed', input: 'review', result: 'report' })
+  for (const status of ['waiting', 'in_progress', 'failed', 'cancelled']) {
+    state.turn.status = status
+    assert.deepEqual(await api.inspect(target), { status, input: 'review' })
+  }
+  rows.splice(rows.indexOf(opener), 1)
+  assert.deepEqual(await api.inspect(target), { status: 'cancelled' })
+})
+
+test('turns without a chat opener remain inspectable, including cancellation before execution', async (t) => {
+  const { api, state, sessionId, send } = await setup(t)
+  const turnId = state.turnId
+  state.items = () => page([user('other', 'other')], { logicalId: sessionId, items: [] })
+  for (const status of ['queued', 'cancelled', 'failed']) {
+    state.turn.status = status
+    assert.deepEqual(await api.inspect({ sessionId, turnId }), { status })
+    const detail = await api.load(sessionId, { taskTurn: turnId })
+    assert.deepEqual(detail.messages, [])
+    assert.equal(detail.taskStatus, status === 'queued' ? 'active' : status)
+  }
+  await assert.rejects(api.resume({ ...send, turnId }), { code: 'TURN_FAILED' })
+  state.turn.status = 'queued'
+  state.session.lastItemSeq = 14
+  state.stream = (query) => {
+    assert.equal(query.get('afterSeq'), '14')
+    state.turn.status = 'cancelled'
+    return stream([])
+  }
+  const done = await api.resume({ ...send, turnId })
+  assert.deepEqual(done, { sessionId, text: '', stopReason: 'cancelled' })
+  assert.equal(state.events.length, 0)
+})
 
 test('create and list preserve server metadata, model, paging and workspace scope', async (t) => {
   const { api, state, sessionId } = await setup(t)
@@ -528,6 +638,71 @@ function timeline(state) {
   }
   return { reads, items, turns, add }
 }
+
+test('task lookups accept only a complete Mini turn id and exclude history cursors', () => {
+  const sessionId = 's'
+  const taskTurn = 'turn_input_' + randomUUID()
+  validate('load', { sessionId, taskTurn })
+  assert.throws(() => validate('load', { sessionId, taskTurn, cursor: 'older' }), { status: 400 })
+  for (const bad of [null, [taskTurn], '', 'turn_input_x', randomUUID(), taskTurn + '/items']) {
+    assert.throws(() => validate('load', { sessionId, taskTurn: bad }), { status: 400 })
+  }
+})
+
+test('task detail projects only the requested turn, joining split pages and stopping early', async (t) => {
+  const { api, state, sessionId } = await setup(t)
+  const { add, turns, reads } = timeline(state)
+  for (let i = 0; i < 160; i++) add()
+  add(40, true)
+  add()
+  state.turn = turns[160]
+  state.turnId = state.turn.id
+  const taskTurn = state.turnId
+  const detail = await api.load(sessionId, { taskTurn })
+  assert.equal(detail.taskStatus, 'completed')
+  assert.equal(detail.sessionId, sessionId)
+  assert.equal(detail.turnId, taskTurn)
+  assert.deepEqual(detail.messages.map((message) => message.text), ['q160', 'steer160', 'a160'])
+  assert.ok(detail.messages.every((message) => message.turnId === taskTurn))
+  assert.equal(detail.messages.at(-1).tools.length, 40)
+  assert.equal(detail.messages.at(-1).tools[0].output, '回读 160/0')
+  assert.equal(reads.length, 2)
+  assert.ok(reads.every(([resource, order, limit]) => resource === 'items' && order === 'desc' && limit <= 64))
+  state.turn.session_id = 'other-session'
+  await assert.rejects(api.load(sessionId, { taskTurn }), { status: 502 })
+  state.session.metadata.nsh_workspace = 'moved'
+  await assert.rejects(api.load(sessionId, { taskTurn }), { code: 'PERI_SCOPE' })
+  assert.equal(reads.length, 2)
+})
+
+test('task status comes from that turn, with no raw or partial reply leakage or fallback to another turn', async (t) => {
+  const { api, state, sessionId } = await setup(t)
+  const taskTurn = state.turnId
+  const rows = [
+    { type: 'message', role: 'assistant', turn_id: taskTurn, content: [{ text: 'draft' }] },
+    user(taskTurn, 'review'),
+    user('turn_input_' + randomUUID(), 'other'),
+  ]
+  state.items = () => page(rows, { logicalId: sessionId, items: [{ payload: 'PRIVATE' }] })
+  for (const status of ['queued', 'in_progress', 'waiting']) {
+    state.turn.status = status
+    assert.deepEqual(await api.load(sessionId, { taskTurn }), {
+      sessionId, turnId: taskTurn, taskStatus: 'active',
+      messages: [{ role: 'user', turnId: taskTurn, text: 'review' }],
+    })
+  }
+  for (const status of ['cancelled', 'failed']) {
+    state.turn.status = status
+    const result = await api.load(sessionId, { taskTurn })
+    assert.equal(result.taskStatus, status)
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE|other/)
+  }
+  state.turn.status = 'unexpected'
+  await assert.rejects(api.load(sessionId, { taskTurn }), { status: 502 })
+  state.turn.status = 'completed'
+  rows.splice(0, 2)
+  await assert.rejects(api.load(sessionId, { taskTurn }), { status: 404 })
+})
 
 test('first paint reads the tail only, both page directions preserve whole turns without gaps or duplicates', async (t) => {
   const { api, state, sessionId } = await setup(t)

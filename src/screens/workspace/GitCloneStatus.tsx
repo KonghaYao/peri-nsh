@@ -118,7 +118,7 @@ export function GitCloneStatus(props: { projectId: string; url?: string; poll?: 
               size={18}
             />
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: 500, color: token("foreground"), numberOfLines: 1 }}>
+              <Text style={{ fontSize: 14, lineHeight: 20, color: token("foreground"), numberOfLines: 1 }}>
                 {title()}
               </Text>
               <Text

@@ -4,3 +4,5 @@ out-linux/
 __pycache__/
 !tests/e2e/*.py
 .peri/
+web/node_modules/
+verification/

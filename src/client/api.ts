@@ -1,3 +1,5 @@
+import { connectDispatch } from "../state/dispatch";
+import { hasActivity } from "../state/live";
 import { batch, UrlScheme, signal } from "nsh";
 import {
   desktopAvailable,
@@ -15,13 +17,10 @@ export { ApiError, origin, post, api, web } from "./http";
 import {
   switchWorkspace,
   busy,
-  activeThread,
   ready,
-  dotUnavailable,
   setBusy,
   setCursor,
   setRemote,
-  type DotMapping,
 } from "../state/workspace";
 import { tell, fail, visit } from "../state/shell";
 import { discover } from "../state/sessions";
@@ -59,7 +58,7 @@ export type McpGlobalServer = {
   canUninstall: boolean;
   entryTag?: string;
 };
-export type McpGlobalResult = { writable: boolean; servers: McpGlobalServer[] };
+export type McpGlobalResult = { writable: boolean; servers: McpGlobalServer[]; sources?: McpSourceOption[] };
 export type McpSourceOption = { source: string; sourceAlias?: string };
 export type McpMarketItem = {
   name: string;
@@ -107,12 +106,6 @@ export type McpMarketDetail = {
   status: string;
   install: McpMarketInstall;
 };
-export type McpRuntime = {
-  status: "applied" | "skipped" | "failed" | "pending";
-  logicalId?: string;
-  reason?: string;
-  result?: string;
-};
 export type McpReceipt = {
   config: "committed" | "unchanged";
   outcome:
@@ -124,7 +117,7 @@ export type McpReceipt = {
     | "already_up_to_date";
   name: string;
   appliesTo: "new_host_assemblies";
-  runtime: McpRuntime;
+  runtime: { status: "skipped"; reason?: string };
   fromVersion?: string;
   toVersion?: string;
 };
@@ -142,13 +135,13 @@ export type McpCheckItem = {
   checkedAt?: string;
 };
 export type McpCheckResult = { observedAt: string; items: McpCheckItem[] };
-export type HistoryPage = DotMapping & { sessions: SessionInfo[]; nextCursor?: string };
+export type HistoryPage = { sessions: SessionInfo[]; nextCursor?: string };
 export async function launchDesktop() {
   if (!desktopAvailable() || !instance()) throw Error("本机服务未配置桌面应用");
   return api("desktop");
 }
 export async function guarded(f: () => Promise<void>) {
-  if (activeThread() || busy()) {
+  if (hasActivity() || busy()) {
     tell("请先等待当前操作完成，或停止生成");
     return;
   }
@@ -169,13 +162,15 @@ async function attach(newPort: string, secret: string, page: number) {
   const next = { port: newPort.trim(), pairing: secret.trim(), instance: "" };
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(next.pairing)) throw Error("请输入终端显示的配对码");
   const response = await post("info", {}, undefined, next);
-  const info = (await response.json()) as DotMapping & {
+  const info = (await response.json()) as {
     cwd: string;
     version: string;
     instanceId: string;
     backend: string;
     desktop: boolean;
     miniMode: "managed" | "external";
+    coordination?: boolean;
+    taskReview?: boolean;
   };
   if (
     info.version !== "1" || !info.cwd || !info.instanceId ||
@@ -197,9 +192,10 @@ async function attach(newPort: string, secret: string, page: number) {
     setPort(next.port);
     setPairing(next.pairing);
     setInstance(next.instance);
-    discover(history.sessions, history.dotSessionId !== undefined || history.dotUnavailable ? history : info);
+    discover(history.sessions);
     setRemote(history.sessions);
     setCursor(history.nextCursor || "");
+    connectDispatch(info.coordination === true, info.taskReview === true);
   });
   return true;
 }
@@ -208,7 +204,7 @@ export async function connect(newPort = port(), secret = pairing()) {
   await guarded(async () => {
     const page = visit();
     if (await attach(newPort, secret, page)) {
-      if (!dotUnavailable()) tell("已连接 Peri");
+      tell("已连接 Peri");
     } else throw Error("连接已取消，请重试");
   });
   if (!busy() && !ready() && pending()) setConnectError(pending());
@@ -272,6 +268,13 @@ async function writeMcp<T>(method: string, body: object): Promise<T> {
 }
 export function mcpGlobal(signal?: AbortSignal) {
   return readMcp<McpGlobalResult>("mcp", {}, signal);
+}
+export type McpSettingsData = { name: string; disabled: boolean; direct: boolean; configTag: string };
+export function mcpSettings(localName: string, signal?: AbortSignal) {
+  return readMcp<McpSettingsData>("mcp/settings", { localName }, signal);
+}
+export function mcpConfigure({ name, disabled, direct, configTag }: McpSettingsData) {
+  return writeMcp<McpSettingsData>("mcp/configure", { localName: name, disabled, direct, configTag });
 }
 export function mcpMarketList(
   input: { q?: string; cursor?: string; source?: string } = {},

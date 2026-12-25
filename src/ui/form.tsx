@@ -2,7 +2,7 @@ import { Text, type JSX, token } from "nsh";
 export function Section(p: { title: string }) {
   return (
     <Text
-      style={{ fontSize: 12, fontWeight: 500, color: token("muted-foreground"), paddingLeft: 12, marginTop: 15, marginBottom: 5 }}
+      style={{ fontSize: 12, color: token("muted-foreground"), paddingLeft: 12, marginTop: 15, marginBottom: 5 }}
     >
       {p.title}
     </Text>

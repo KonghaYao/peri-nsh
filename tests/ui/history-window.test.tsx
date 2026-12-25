@@ -7,6 +7,28 @@ const title = "Peri登录对接问题";
 const tail = { turnId: "turn_input_saved", role: "assistant", text: "末条记录" };
 const page = { sessionId, status: "idle", older: "previous", messages: [tail] };
 
+test("关键词超长时只提示修改，读取失败才可重试", async () => {
+  let attempts = 0;
+  const a = await openWeb({ network: network({
+    [route + "search"]: () => attempts++ === 0
+      ? { status: 503, body: { error: "搜索暂不可用" } }
+      : { body: { sessionId, total: 0, index: 0, focus: -1, messages: [] } },
+  }) });
+  await a.press("打开 " + title);
+  await a.waitFor("先检查本地回调。");
+  await a.press("查找当前聊天");
+  await a.type("查找聊天内容", "长".repeat(4097));
+  await a.waitFor("关键词过长，请缩短到 4096 个字符以内。");
+  expect(a.shows("重试本次读取")).toBe(false);
+  expect(sent(a, "search")).toHaveLength(0);
+  await a.clear("查找聊天内容");
+  await a.type("查找聊天内容", "本地");
+  await a.waitFor("搜索暂不可用");
+  await a.press("重试本次读取");
+  await a.waitFor("无结果");
+  expect(sent(a, "search")).toHaveLength(2);
+});
+
 test("工作台搜索跳转后的慢历史响应不覆盖新关键词", async () => {
   const a = await openWeb({ network: network({
     [route + "load"]: { delay: 2200, body: page },

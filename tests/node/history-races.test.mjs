@@ -62,6 +62,37 @@ test('a lagging session snapshot never marks a terminal or empty result as resum
   assert.equal(none.turnId, undefined)
 })
 
+test('a newer queued reservation cannot take the live turn’s controls during recovery', async () => {
+  const queued = { id: 'turn_input_' + randomUUID(), status: 'queued' }
+  for (const status of ['waiting', 'in_progress']) {
+    const history = createHistory({
+      async get(id) { return { id, status: status === 'waiting' ? 'requires_action' : status } },
+      async *pages(id, resource) {
+        if (resource === 'items') {
+          yield { data: [], has_more: false }
+          return
+        }
+        yield { data: [queued], has_more: true }
+        yield { data: [{ id: turnId, status }], has_more: false }
+      },
+    })
+    assert.equal((await history.load('session')).turnId, turnId)
+  }
+})
+
+test('a queued item alone never appears as a running conversation', async () => {
+  const history = createHistory({
+    async get(id) { return { id, status: 'in_progress' } },
+    async *pages(id, resource) {
+      const data = resource === 'items' ? [user] : [{ id: turnId, status: 'queued' }]
+      yield { data, has_more: false }
+    },
+  })
+  const page = await history.load('session')
+  assert.equal(page.turnId, undefined)
+  assert.equal(page.status, 'idle')
+})
+
 test('a live turn remains resumable when its truncated opener is absent from the official projection', async () => {
   const history = createHistory({
     async get(id) { return { id, status: 'in_progress' } },

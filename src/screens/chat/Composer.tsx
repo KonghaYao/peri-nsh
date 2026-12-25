@@ -1,8 +1,11 @@
-import { Scroll, Text, View, cleanup, computed, effect, keymap, signal, type InputRef, type ScrollRef, token } from "nsh";
-import { activeThread, busy, current, data, navigate, project } from "../../state/workspace";
-import { adding, drawer, fail, panel, phone, show, tell } from "../../state/shell";
+import { running } from "../../state/live";
+import { exchangeFor } from "../../state/dispatch";
+import { Reveal, transition } from "../../ui/motion";
+import { Scroll, Text, View, batch, cleanup, computed, effect, keymap, signal, type InputRef, type ScrollRef, token } from "nsh";
+import { busy, current, data, group, navigate, project } from "../../state/workspace";
+import { adding, chatCovered, fail, openPage, phone, setSourceId, show, tell } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
-import { attached, draft, draftKey, edit, model, queued, sourceGroup, toggleDraftSource } from "../../state/drafts";
+import { attached, draft, draftKey, edit, model, queued, toggleDraftSource } from "../../state/drafts";
 import { thread } from "../../state/sessions";
 import { hover, row, shadows } from "../../ui/controls";
 import { Button, Icon, IconButton, type Glyph } from "../../ui/index";
@@ -31,12 +34,12 @@ type Choice = { id: string; label: string; detail: string; icon: Glyph; run: () 
 
 function commands(): Choice[] {
   const choices: Choice[] = [
-    { id: "help", label: "/help", detail: "快捷键与帮助", icon: "circle-help", run: () => show("help") },
+    { id: "help", label: "/help", detail: "快捷键与帮助", icon: "circle-help", run: () => openPage("help") },
     { id: "search", label: "/search", detail: "搜索聊天", icon: "search", run: () => show("search") },
     { id: "attach", label: "/attach", detail: "添加附件", icon: "paperclip", run: () => adding(true) },
     { id: "sources", label: "/sources", detail: "选择资料", icon: "files", run: () => show("files") },
     { id: "project", label: "/project", detail: "新建项目", icon: "folder-plus", run: newProject },
-    { id: "mcp", label: "/mcp", detail: "管理 MCP 服务", icon: "plug", run: () => show("mcp") },
+    { id: "mcp", label: "/mcp", detail: "管理 MCP 服务", icon: "plug", run: () => openPage("mcp") },
   ];
   if (current()) {
     choices.push({ id: "export", label: "/export", detail: "导出当前聊天", icon: "download", run: () => show("share") });
@@ -62,7 +65,7 @@ function PendingDraft() {
       <View style={{ flex: 1, gap: 3 }}>
         <View style={{ ...row, gap: 6 }}>
           <Icon name="clock-3" size={14} tone="primary" />
-          <Text style={{ color: token("foreground"), fontWeight: 550, fontSize: 13 }}>
+          <Text style={{ color: token("foreground"), fontSize: 13 }}>
             {willAutoSend() ? "本轮完成后发送" : "待发 · 取回后发送"}
           </Text>
           <If when={fileCount()}>
@@ -90,10 +93,10 @@ export function Composer(p: { home?: boolean }) {
   const composing = signal(false);
   const focused = signal(false);
   const picked = signal(0);
-  const manual = signal(false);
+  const narrow = signal(phone());
+  const manual = signal<{ kind: "@" | "/"; prefix: string } | null>(null);
   const dismissed = signal(false);
-  const running = () => !!activeThread() && activeThread() === current();
-  const elsewhere = () => !!activeThread() && !running();
+  const generating = () => running(current());
   // Draft edits can rebuild the thread projection without changing its transcript.
   const transcript = computed(() => thread()?.messages);
   const history = computed(() => {
@@ -101,7 +104,8 @@ export function Composer(p: { home?: boolean }) {
     const messages = transcript() ?? [];
     for (let i = messages.length - 1; i >= 0 && entries.length < 1000; i--) {
       const m = messages[i];
-      if (m.role === "user" && m.text.trim() && entries[entries.length - 1] !== m.text) entries.push(m.text);
+      if (m.role === "user" && !exchangeFor(m.turnId) && m.text.trim() && entries[entries.length - 1] !== m.text)
+        entries.push(m.text);
     }
     return entries;
   });
@@ -115,19 +119,29 @@ export function Composer(p: { home?: boolean }) {
       previous = key;
       dismissed.set(true);
       picked.set(0);
-      manual.set(false);
+      manual.set(null);
       recalled = -1;
     }
   });
 
   // A leading slash opens commands, a standalone @-token references local
   // sources. Paths, e-mail addresses and ordinary prose remain editable.
-  const trigger = computed(() => {
-    if (dismissed() || composing() || panel() || drawer() || ask()) return "";
-    if (manual()) return "/";
-    const text = draft().text;
+  function typedToken(text: string) {
     if (/^\/[a-zA-Z\u4e00-\u9fff]*$/.test(text)) return text;
     return text.match(/(?:^|\s)(@[^\s@]*)$/)?.[1] ?? "";
+  }
+  // Closing the modal or applying a starter must not turn an unrelated
+  // draft into a search term. Only changes from this editor extend a query.
+  let queryText = "";
+  effect(() => {
+    if (!manual()) queryText = "";
+    else if (chatCovered() || ask() || draft().text !== queryText) manual.set(null);
+  });
+  const trigger = computed(() => {
+    if (dismissed() || composing() || chatCovered() || ask()) return "";
+    const menu = manual();
+    const text = draft().text;
+    return menu ? menu.kind + text.slice(menu.prefix.length) : typedToken(text);
   });
   const choices = computed<Choice[]>(() => {
     const token = trigger();
@@ -136,7 +150,7 @@ export function Composer(p: { home?: boolean }) {
     if (token.startsWith("/")) {
       return commands().filter((c) => c.id.startsWith(query) || c.detail.includes(query));
     }
-    const files = data().sources.filter((s) => s.project === sourceGroup() &&
+    const files = data().sources.filter((s) => s.project === group() &&
       s.title.toLowerCase().includes(query) && !draft().sources.includes(s.id));
     if (!files.length && !query) {
       return [{ id: "add", label: "添加资料", detail: "文件、链接或笔记", icon: "plus", run: () => adding(true) }];
@@ -147,9 +161,11 @@ export function Composer(p: { home?: boolean }) {
       run: () => toggleDraftSource(s.id),
     }));
   });
+  const menuOpen = () => !!trigger() && (!!choices().length || !!manual());
+  const mentions = () => trigger().startsWith("@");
   function dismiss() {
     if (!choices().length && !manual()) return false;
-    manual.set(false);
+    manual.set(null);
     picked.set(0);
     dismissed.set(true);
     return true;
@@ -160,26 +176,37 @@ export function Composer(p: { home?: boolean }) {
     if (dismissMenu === dismiss) dismissMenu = undefined;
   });
 
-  function openCommands() {
-    if (manual() || (choices().length && trigger().startsWith("/"))) {
+  function openMenu(kind: "@" | "/") {
+    if (menuOpen() && trigger().startsWith(kind)) {
       dismiss();
     } else {
+      // A toolbar click alone never mutates the draft. If the user then
+      // types a query, selecting a result removes only that new suffix.
+      queryText = draft().text;
+      manual.set({ kind, prefix: queryText });
       dismissed.set(false);
       picked.set(0);
-      manual.set(true);
+      list?.scrollTo({ y: 0, animated: false });
     }
     focusDraft();
+    editor?.setSelection(draft().text.length);
   }
-  function select(item: Choice) {
-    const remove = manual() ? 0 : trigger().length;
-    dismiss();
-    if (remove) edit({ text: draft().text.slice(0, -remove) });
-    item.run();
-    if (!panel()) focusDraft();
+  function select(run: () => void) {
+    const remove = trigger().length - (manual() ? 1 : 0);
+    batch(() => {
+      dismiss();
+      if (remove > 0) edit({ text: draft().text.slice(0, -remove) });
+      run();
+    });
+    if (!chatCovered()) focusDraft();
   }
   function change(text: string) {
+    const menu = manual();
+    if (menu) {
+      if (!text.startsWith(menu.prefix) || /[\s@/]/.test(text.slice(menu.prefix.length))) manual.set(null);
+      else queryText = text;
+    }
     dismissed.set(false);
-    manual.set(false);
     picked.set(0);
     list?.scrollTo({ y: 0, animated: false });
     recalled = -1;
@@ -189,7 +216,7 @@ export function Composer(p: { home?: boolean }) {
     if (choices().length) {
       const length = choices().length;
       picked.update((v) => (v + length + delta) % length);
-      list?.scrollTo({ y: Math.max(0, picked() - 2) * 36, animated: false });
+      list?.scrollTo({ y: Math.max(0, picked() - 1) * 40, animated: false });
       return;
     }
     // Never take the arrows away from an edited draft or multiline selection.
@@ -205,7 +232,7 @@ export function Composer(p: { home?: boolean }) {
     editor?.setSelection(draft().text.length);
   }
   effect(() => {
-    if (!focused() || composing() || panel() || drawer() || ask()) return;
+    if (!focused() || composing() || chatCovered() || ask()) return;
     if (!choices().length) {
       if (draft().text && (recalled < 0 || draft().text !== history()[recalled])) return;
       if (!history().length) return;
@@ -215,105 +242,137 @@ export function Composer(p: { home?: boolean }) {
     return () => { up(); down(); };
   });
   const hasInput = () => !!draft().text.trim() || !!attached().length;
-  const canQueue = () => running() && !queued() && hasInput() && !choices().length;
-  const blocked = () => !!activeThread() || busy() || !hasInput();
+  const canQueue = () => generating() && !queued() && hasInput() && !menuOpen();
+  const blocked = () => generating() || busy() || !hasInput();
   function submit() {
-    if (drawer() || panel() || composing() || ask()) return;
+    if (chatCovered() || composing() || ask()) return;
     if (rejectRemovedTools(draft().text)) return;
     const choice = choices()[picked()];
-    if (choice) return select(choice);
-    if (running() && hasInput()) {
+    if (choice) return select(choice.run);
+    if (menuOpen()) return tell("未找到匹配项，按 Esc 退出选择");
+    if (generating() && hasInput()) {
       return tell(queued() ? "已有待发消息，当前草稿已保留" : "当前回复尚未结束，可点击“加入队列”稍后发送");
     }
-    if (elsewhere()) return tell("另一会话仍在运行，草稿已保留");
     if (!blocked()) void send().catch(fail);
   }
   keymap.bind("mod+enter", submit, { when: "always" });
   return (
-    <View style={{ width: "100%", gap: 8 }}>
+    <View style={{ width: "100%", gap: 8 }} onLayout={(event) => narrow.set(event.bounds.size.width < 510)}>
       <If when={queued()}><PendingDraft /></If>
-      <If when={choices().length}>
-        <View style={{ borderRadius: 18, borderWidth: 1, borderColor: token("border"), backgroundColor: token("popover"), padding: 8,
-          boxShadow: shadows.suggestions(), gap: 4 }}>
-          <View style={{ ...row, paddingHorizontal: 8 }}>
-            <Text style={{ color: token("muted-foreground"), fontSize: 12, flex: 1 }}>{trigger().startsWith("@") ? "引用资料" : "会话命令"}</Text>
-            <If when={!phone()}><Text style={{ color: token("muted-foreground"), fontSize: 12 }}>↑ ↓ 选择　Enter 确认　Esc 关闭</Text></If>
-            <IconButton accessibilityLabel="关闭建议" icon="x" onPress={dismiss} iconSize={14} tone="muted" size={26} />
+      <If when={menuOpen()}>
+        <Reveal popup>
+          <View style={{ borderRadius: 18, borderWidth: 1, borderColor: token("border"), backgroundColor: token("popover"), padding: 8,
+            boxShadow: shadows.suggestions(), gap: 4 }}>
+            <View style={{ ...row, paddingLeft: 9, gap: 6 }}>
+              <Text style={{ color: token("secondary-foreground"), fontSize: 13, flex: 1 }}>
+                {mentions() ? "引用资料" : "会话命令"}
+              </Text>
+              <If when={!narrow()}><Text style={{ color: token("muted-foreground"), fontSize: 12 }}>↑ ↓ 选择　Enter 确认　Esc 关闭</Text></If>
+              <If when={mentions()}>
+                <Button label="多选资料" icon="files" size="sm" tone="secondary" onPress={() => select(() => show("files"))} />
+              </If>
+              <IconButton accessibilityLabel="关闭建议" icon="x" onPress={dismiss} iconSize={15} tone="muted" size={30} />
+            </View>
+            <If when={!choices().length}>
+              <Text style={{ color: token("muted-foreground"), fontSize: 14, margin: 9 }}>没有匹配项，请更换关键词</Text>
+            </If>
+            <Scroll style={{ maxHeight: narrow() ? 120 : 160 }} ref={(ref) => { list = ref; }}>
+              <Each of={choices()} key={(item) => item.id}>
+                {(c, i) => (
+                  <View role="button" accessibilityLabel={c().label} accessibilityState={{ selected: picked() === i() }}
+                    onPress={() => select(c().run)} class={hover}
+                    style={{ ...transition(), ...row, gap: 10, height: 40, borderRadius: 8, paddingHorizontal: 9,
+                      ...(picked() === i() ? { backgroundColor: token("accent") } : {}) }}>
+                    <Icon name={c().icon} size={16} tone={picked() === i() ? "primary" : "secondary"} />
+                    <Text style={{ fontSize: 14, color: token("foreground"), flex: 1, numberOfLines: 1 }}>{c().label}</Text>
+                    <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>{c().detail}</Text>
+                  </View>
+                )}
+              </Each>
+            </Scroll>
           </View>
-          <Scroll style={{ maxHeight: 180 }} ref={(ref) => { list = ref; }}>
-            <Each of={choices()} key={(item) => item.id}>
-              {(c, i) => (
-                <View role="button" accessibilityLabel={c().label} onPress={() => select(c())} class={hover}
-                  style={{ ...row, gap: 10, height: 36, borderRadius: 7, paddingHorizontal: 9,
-                    ...(picked() === i() ? { backgroundColor: token("accent") } : {}) }}>
-                  <Icon name={c().icon} size={16} tone={picked() === i() ? "primary" : "secondary"} />
-                  <Text style={{ fontSize: 14, color: token("foreground"), flex: 1, numberOfLines: 1 }}>{c().label}</Text>
-                  <Text style={{ fontSize: 13, color: token("secondary-foreground") }}>{c().detail}</Text>
-                </View>
-              )}
-            </Each>
-          </Scroll>
-        </View>
+        </Reveal>
       </If>
       <View style={{
-        borderRadius: 26, backgroundColor: token("background"), borderWidth: 1, borderColor: focused() ? token("ring") : token("border"),
+        ...transition("border-color"), borderRadius: 22, backgroundColor: token("background"), borderWidth: 1, borderColor: focused() ? token("ring") : token("border"),
         boxShadow: shadows.composer(),
-        paddingTop: phone() ? 14 : 17, paddingBottom: 9, paddingHorizontal: 9, gap: 8,
+        paddingTop: p.home ? phone() ? 14 : 17 : 6, paddingBottom: p.home ? 9 : 6, paddingHorizontal: p.home ? 9 : 6, gap: 8,
       }}>
         <If when={attached().length}>
           <Scroll horizontal scrollbar={false} style={{ height: 32 }}
             contentStyle={{ ...row, gap: 7, paddingHorizontal: 6 }}>
             <Each of={attached()} key={(s) => s.id}>
               {(s) => (
-                <View class={hover} role="button" accessibilityLabel={s().title}
-                  onPress={() => toggleDraftSource(s().id)}
-                  style={{ ...row, gap: 7, borderRadius: 15, backgroundColor: token("accent"), height: 31, paddingHorizontal: 11 }}>
-                  <Icon name={s().kind === "link" ? "link" : "file-text"} tone="primary" size={15} />
-                  <Text style={{ color: token("foreground"), maxWidth: 170, fontSize: 13, numberOfLines: 1 }}>{s().title}</Text>
-                  <Icon name="x" tone="muted" size={13} />
+                <View style={{ ...row, borderRadius: 10, backgroundColor: token("muted"),
+                  borderWidth: 1, borderColor: token("border"), height: 32 }}>
+                  <View class={hover} role="button" accessibilityLabel={s().title} accessibilityHint="预览已引用的资料"
+                    style={{ ...row, gap: 6, height: 30, borderRadius: 9, paddingLeft: 9, paddingRight: 4 }}
+                    onPress={() => { dismiss(); setSourceId(s().id); show("source"); }}>
+                    <Icon name={s().kind === "link" ? "link" : s().kind === "note" ? "text-quote" : "file-text"} tone="secondary" size={15} />
+                    <Text style={{ color: token("foreground"), maxWidth: narrow() ? 138 : 180, fontSize: 13, numberOfLines: 1 }}>{s().title}</Text>
+                  </View>
+                  <IconButton accessibilityLabel={"移除引用 " + s().title} tooltip="移除引用" icon="x" tone="muted" size={30}
+                    iconSize={14} onPress={() => { toggleDraftSource(s().id); focusDraft(); }} />
                 </View>
               )}
             </Each>
           </Scroll>
         </If>
-        <RichDraft home={p.home} register={(r) => { editor = r; field = r; }}
-          focus={(v) => focused.set(v)} composing={(v) => composing.set(v)}
-          change={change} submit={submit} />
-        <View style={{ ...row, height: 40 }}>
-          <IconButton accessibilityLabel="添加附件" icon="plus" tone="default" iconSize={25} size={40}
-            shape="pill" onPress={() => adding(true)} />
-          <IconButton accessibilityLabel="文件" icon="at-sign" tone="secondary" iconSize={18}
-            shape="pill" style={{ height: 40 }} onPress={() => show("files")} />
-          <IconButton accessibilityLabel="会话命令" icon="slash" tone="secondary" iconSize={15} shape="pill"
-            selected={trigger().startsWith("/") && !!choices().length} style={{ height: 40 }} onPress={openCommands} />
-          <View style={{ flex: 1 }} />
-          <If when={!canQueue() || !phone()}>
-            <If when={preparing() || elsewhere()} else={
-              <Button accessibilityLabel={current() ? "会话模型" : "选择模型"} height={40} paddingX={9} shape="pill"
-                onPress={() => show("model")}
-                style={{ flexShrink: 1, gap: 5, marginRight: 5 }}>
-                <If when={!phone()}><Icon name="bolt" tone="default" size={16} /></If>
-                <Text style={{ color: token("foreground"), fontSize: phone() ? 14 : 15, fontWeight: 500, flexShrink: 1, numberOfLines: 1 }}>
-                  {model() || "默认模型"}
-                </Text>
-                <If when={!current()}><Icon name="chevron-down" tone="muted" size={14} /></If>
-              </Button>
-            }>
-              <Text style={{ fontSize: 12, flexShrink: 1, numberOfLines: 1, color: token("secondary-foreground"), marginRight: 6 }}>
-                {preparing() ? "正在准备会话…" : "其他会话正在运行"}
-              </Text>
+        <View style={p.home ? { gap: 8 } : { ...row, gap: 2 }}>
+          <If when={!p.home}>
+            <IconButton accessibilityLabel="添加附件" tooltip="添加附件" icon="plus" tone="default" iconSize={20} size={35}
+              shape="pill" variant="outline" style={{ marginLeft: 2 }} onPress={() => adding(true)} />
+          </If>
+          <View style={p.home ? {} : { flex: 1 }}>
+            <RichDraft home={p.home} register={(r) => { editor = r; field = r; }}
+              focus={(v) => focused.set(v)} composing={(v) => composing.set(v)}
+              change={change} submit={submit} />
+          </View>
+          <View style={{ ...row, height: 40 }}>
+            <If when={p.home}>
+              <IconButton accessibilityLabel="添加附件" tooltip="添加附件" icon="plus" tone="default" iconSize={20} size={34}
+                shape="pill" variant="outline" style={{ marginHorizontal: 5 }} onPress={() => adding(true)} />
             </If>
-          </If>
-          <If when={canQueue()}>
-            <Button accessibilityLabel="加入队列" label="加入队列" icon="clock-3" iconSize={15} tone="primary" textSize={13}
-              variant="accent" shape="pill" style={{ marginRight: 6 }} disabled={composing()}
-              onPress={() => { if (!composing() && canQueue()) enqueue(); }} />
-          </If>
-          <IconButton accessibilityLabel={preparing() ? "取消发送" : running() ? "停止生成" : "发送"}
-            icon={running() || preparing() ? "square" : "arrow-up"} variant="primary" size={40}
-            iconSize={running() || preparing() ? 15 : 24} stroke={1.8}
-            disabled={!running() && !preparing() && blocked() && !choices().length}
-            shape="pill" onPress={() => preparing() ? cancelPreparation() : running() ? stop() : submit()} />
+            <Button accessibilityLabel="文件" label={!p.home || narrow() ? undefined : "引用"} tooltip="引用资料" icon="at-sign"
+              tone="secondary" iconSize={17} shape="pill" height={40} selected={menuOpen() && mentions()} onPress={() => openMenu("@")} />
+            <Button accessibilityLabel="会话命令" label={!p.home || narrow() ? undefined : "指令"} tooltip="会话命令" icon="slash"
+              tone="secondary" iconSize={15} shape="pill" height={40} selected={menuOpen() && !mentions()} onPress={() => openMenu("/")} />
+            <If when={p.home}><View style={{ flex: 1 }} /></If>
+            <If when={!narrow() || (p.home && !canQueue())}>
+              <If when={preparing()} else={
+                <If when={!current()} else={
+                  <If when={model()}>
+                    <Text style={{ color: token("secondary-foreground"), fontSize: 13, flexShrink: 1, maxWidth: 116, numberOfLines: 1, marginHorizontal: 8 }}>
+                      {model()}
+                    </Text>
+                  </If>
+                }>
+                  <Button accessibilityLabel="选择模型" height={40} paddingX={9} shape="pill"
+                    onPress={() => show("model")} style={{ flexShrink: 1, gap: 5, marginRight: 5 }}>
+                    <If when={!phone()}><Icon name="bolt" tone="default" size={16} /></If>
+                    <Text style={{ color: token("foreground"), fontSize: phone() ? 14 : 15, flexShrink: 1, numberOfLines: 1 }}>
+                      {model() || "默认模型"}
+                    </Text>
+                    <Icon name="chevron-down" tone="muted" size={14} />
+                  </Button>
+                </If>
+              }>
+                <Text style={{ fontSize: 12, flexShrink: 1, numberOfLines: 1, color: token("secondary-foreground"), marginRight: 6 }}>
+                  正在准备会话…
+                </Text>
+              </If>
+            </If>
+            <If when={canQueue()}>
+              <Button accessibilityLabel="加入队列" label={narrow() ? undefined : "加入队列"} icon="clock-3" iconSize={15} tone="primary" textSize={13}
+                variant="accent" shape="pill" style={{ marginRight: 6 }} disabled={composing()}
+                onPress={() => { if (!composing() && canQueue()) enqueue(); }} />
+            </If>
+            <IconButton accessibilityLabel={preparing() ? "取消发送" : generating() ? "停止生成" : "发送"}
+              icon={generating() || preparing() ? "square" : "arrow-up"} variant="primary" size={40}
+              iconSize={generating() || preparing() ? 15 : 24} stroke={1.8}
+              disabled={!generating() && !preparing() && blocked() && !choices().length}
+              shape="pill" onPress={() => preparing() ? cancelPreparation() : generating() ? stop() : submit()} />
+          </View>
         </View>
       </View>
     </View>

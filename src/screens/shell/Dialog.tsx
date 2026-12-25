@@ -2,61 +2,41 @@ import { LocalData } from "../workspace/Data";
 import { Text, View, token } from "nsh";
 import { toast, close, panel, type Sheet } from "../../state/shell";
 import { ask, answer, reply } from "../../chat/turn";
-import { Dialog as UiDialog, DialogCard, Separator } from "../../ui/index";
-import { Explain } from "../../ui/form";
+import { Dialog as UiDialog, DialogCard } from "../../ui/index";
 import { Add, Files, Note, SourceView } from "../workspace/Sources";
 import { Restore, Approval } from "../chat/Approval";
-import { Connect, Desktop, Models } from "../connection/Connection";
-import { Mcp } from "../workspace/Mcp";
-import { Archive, History, ThreadPanel } from "../workspace/Sessions";
-import { Delete, ProjectForm, ProjectMenu } from "../workspace/ProjectSettings";
+import { Connect, Models } from "../connection/Connection";
+import { ThreadPanel } from "../workspace/Sessions";
+import { Delete, ProjectMenu } from "../workspace/ProjectSettings";
 import { GitHubPicker } from "../workspace/GitHubPicker";
-import { More, Profile } from "../workspace/Profile";
+import { More } from "../workspace/Profile";
 import { Search } from "../workspace/Search";
 import { Share } from "../workspace/Share";
 
-function Help() {
-  return (
-    <View>
-      <Explain>Ctrl / ⌘ + K　搜索聊天和资料</Explain>
-      <Explain>Ctrl / ⌘ + F　在当前聊天内查找</Explain>
-      <Explain>Ctrl / ⌘ + Shift + O　新建会话</Explain>
-      <Separator />
-      <Explain>输入 / 选择命令，输入 @ 引用来源。</Explain>
-      <Explain>Enter 发送，Shift + Enter 换行。</Explain>
-      <Explain>Esc 关闭最上层菜单或停止当前生成。关闭授权窗口会拒绝请求。</Explain>
-      <Separator />
-      <Explain>拖动侧栏里的项目或聊天可重新排序。只有选中的来源会随消息发送。</Explain>
-    </View>
-  );
-}
+import { MemberForm, AssignmentForm } from "../workspace/Team";
+import { TaskDetail } from "../chat/TaskChain";
+
 const sheets = {
+  member: ["新建成员", MemberForm],
+  editMember: ["成员设置", MemberForm],
+  assign: ["分派任务", AssignmentForm],
+  task: ["任务详情", TaskDetail],
   manage: ["管理项目来源", Files],
-  collect: ["从资料空间添加", Files],
   storage: ["本地数据", LocalData],
   restore: ["恢复输入", Restore],
-  profile: ["个人设置", Profile],
   connect: ["连接 Peri", Connect],
   search: ["搜索", Search],
-  project: ["新建项目", ProjectForm],
-  settings: ["项目设置", ProjectForm],
   github: ["选择 GitHub 仓库", GitHubPicker],
   more: ["更多", More],
   share: ["分享", Share],
   files: ["选择文件和来源", Files],
-  mcp: ["MCP 管理", Mcp],
   add: ["添加", Add],
   model: ["会话模型", Models],
   options: ["项目选项", ProjectMenu],
   source: ["来源详情", SourceView],
   note: ["编辑来源", Note],
-  desktop: ["打开桌面应用", Desktop],
-  archive: ["已归档", Archive],
   thread: ["聊天选项", ThreadPanel],
-  help: ["快捷键与帮助", Help],
   delete: ["移除项目", Delete],
-  libraries: ["资料空间", Files],
-  history: ["Peri 会话", History],
   permission: ["Peri 请求你的授权", Approval],
 } as const;
 export function dismiss() {
@@ -71,7 +51,7 @@ function Card(p: { which: Exclude<Sheet, ""> | "permission" }) {
   return (
     <DialogCard
       title={p.which === "permission" && ask()?.type === "question" ? "需要你的选择" : title}
-      width={p.which === "search" ? 610 : p.which === "mcp" || p.which === "github" ? 560 : 476}
+      width={p.which === "search" ? 610 : p.which === "github" ? 560 : 476}
       hidden={hidden()}
       onClose={dismiss}
     >

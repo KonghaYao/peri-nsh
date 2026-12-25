@@ -1,15 +1,16 @@
 import { Text, View, signal, token } from "nsh";
-import { activeThread } from "../../state/workspace";
+import { current } from "../../state/workspace";
+import { workFor } from "../../state/dispatch";
 import { close } from "../../state/shell";
 import { threads } from "../../state/sessions";
-import { ask, answer, answering, reply, confirmRecovery, type Question } from "../../chat/turn";
+import { activeTurn, ask, answer, answering, reply, confirmRecovery, type Question } from "../../chat/turn";
 import { Explain, Section } from "../../ui/form";
 import { Button, Field, ListItem } from "../../ui/index";
 
 export function Restore() {
   return (
     <View>
-      <Explain>输入框里已有草稿。恢复失败消息会替换当前文字、附件和模型选择。</Explain>
+      <Explain>输入框里已有草稿。继续会替换当前文字、附件和模型选择。</Explain>
       <Button variant="primary" label="替换当前草稿" onPress={confirmRecovery} style={{ marginHorizontal: 8, marginTop: 10 }} />
       <ListItem label="保留现有草稿" onPress={close} />
     </View>
@@ -42,7 +43,7 @@ function Choices(p: { request: Question }) {
           <View>
             <Section title={q().title + (q().multiple ? " · 可多选" : "")} />
             <If when={q().description}>
-              <Text style={{ color: token("foreground"), fontSize: 16, lineHeight: 24, fontWeight: 550, margin: 10 }}>
+              <Text style={{ color: token("foreground"), fontSize: 16, lineHeight: 24, margin: 10 }}>
                 {q().description}
               </Text>
             </If>
@@ -87,12 +88,28 @@ function Choices(p: { request: Question }) {
 export function Approval() {
   const request = ask();
   if (!request) return <View />;
-  if (request.type === "question") return <Choices request={request} />;
-  const title = () => threads().find((t) => t.id === activeThread())?.title || "Peri";
+  if (request.type === "question") {
+    const pending = workFor(activeTurn(current()))?.ask;
+    if (pending?.phase !== "manual" || pending.requestId !== request.requestId || request.questions.length !== 1)
+      return <Choices request={request} />;
+    const value = signal("");
+    const submit = () => void answer("accept", { [request.questions[0].id]: value().trim() }, request.requestId);
+    return (
+      <View>
+        <Section title="成员追问" />
+        <Explain>{request.questions[0].description || pending.question}</Explain>
+        <Field label="回答成员追问" multiline value={value()} onChange={value.set} />
+        <Button variant="primary" label="提交回答" disabled={!value().trim() || answering()} onPress={submit}
+          style={{ marginHorizontal: 8, marginTop: 10 }} />
+        <ListItem label="跳过问题" disabled={answering()} onPress={() => void answer("decline", undefined, request.requestId)} />
+      </View>
+    );
+  }
+  const title = () => threads().find((t) => t.id === current())?.title || "Peri";
   return (
     <View>
       <Explain>{"发起会话 · " + title()}</Explain>
-      <Text style={{ color: token("foreground"), fontSize: 16, fontWeight: 550, margin: 10 }}>{request.title}</Text>
+      <Text style={{ color: token("foreground"), fontSize: 16, margin: 10 }}>{request.title}</Text>
       <If when={request.input != null}>
         <Text style={{ color: token("secondary-foreground"), fontSize: 13, margin: 10, lineHeight: 21, userSelect: "text" }}>
           {JSON.stringify(request.input, null, 2)}
