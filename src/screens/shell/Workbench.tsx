@@ -1,7 +1,7 @@
 import { cleanup, createAnimatedValue, effect, keymap, reduceMotion, signal, Text, token, untracked, View, type ViewRef } from "nsh";
-import { observe, activeThread, collapsed, current, ready, storageError } from "../../state/workspace";
+import { observe, busy, epoch, activeThread, collapsed, current, ready, storageError } from "../../state/workspace";
 import { closeDrawer, compact, drawer, openPage, page, settingsOpen, returnToWorkspace, panel, show, close, toast, clearToast } from "../../state/shell";
-import { threads } from "../../state/sessions";
+import { isChief, threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { row, fill, maxWidth } from "../../ui/controls";
 import { easeOut, entrance, expandLayout } from "../../ui/motion";
@@ -15,8 +15,8 @@ import { SessionsWorkspace } from "../workspace/Sessions";
 import { ProjectForm } from "../workspace/ProjectSettings";
 import { Mcp } from "../workspace/Mcp";
 import { Dialog, dismiss } from "./Dialog";
-import { autoConnect, web } from "../../client/api";
-import { ask, stop } from "../../chat/turn";
+import { autoConnect, connecting, web } from "../../client/api";
+import { ask, loadHistory, stop, waitingFor } from "../../chat/turn";
 
 function Drawer() {
   const mounted = signal(false);
@@ -66,6 +66,17 @@ export function Workbench() {
     observe();
     if (web) void autoConnect();
   });
+  let restored = 0;
+  effect(() => {
+    // Workspace state is installed before attach() switches credentials.
+    if (epoch() === restored || connecting() || busy()) return;
+    restored = epoch();
+    untracked(() => {
+      // Restore the pinned conversation once per connection, without
+      // creating a session or re-sending a pending task on launch.
+      if (isChief()) void loadHistory(current());
+    });
+  });
   keymap.bind(
     "mod+k",
     () => {
@@ -106,7 +117,7 @@ export function Workbench() {
               >
                 <Button
                   accessibilityLabel="返回运行中的聊天"
-                  label={"生成中 · " + (threads().find((t) => t.id === activeThread())?.title || "Peri")}
+                  label={(waitingFor() || "生成中") + " · " + (threads().find((t) => t.id === activeThread())?.title || "Peri")}
                   onPress={() => openThread(activeThread())}
                   style={{ flex: 1 }}
                 />

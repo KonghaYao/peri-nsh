@@ -2,7 +2,7 @@ import { type Project, type Thread, uid } from "../domain";
 import { busy, activeThread, change, data, navigate, flush, flushAndNotify } from "../state/workspace";
 import { close, tell } from "../state/shell";
 import { requestClone } from "../state/git";
-import { thread, archiveSession, linkSession, unlinkSession } from "../state/sessions";
+import { thread, nameConflict, archiveSession, linkSession, unlinkSession } from "../state/sessions";
 import { gitUrlProblem, normalizeGitUrl, sameGitUrl } from "../../shared/git-url.mjs";
 
 export async function saveProject(
@@ -66,12 +66,13 @@ export function discardProject() {
   const sessions = Object.fromEntries(
     Object.entries(data().sessions).map(([session, link]) => [
       session,
-      link.project === id ? { ...link, project: "" } : link,
+      link.project === id ? { project: "" } : link,
     ]),
   );
   change({
     projects: data().projects.filter((p) => p.id !== id),
     sessions,
+    tasks: data().tasks?.filter((t) => data().sessions[t.from]?.project !== id && data().sessions[t.to]?.project !== id),
     sources: data().sources.map((s) => (s.project === id ? { ...s, project: "" } : s)),
     drafts,
   });
@@ -85,6 +86,10 @@ export function updateThread(t: Thread, fields: Partial<Pick<Thread, "project" |
   }
   if (fields.project !== undefined && fields.project !== t.project && data().queued?.["t:" + t.id]) {
     tell("请先取回待发消息，再移动会话");
+    return false;
+  }
+  if (fields.project !== undefined && nameConflict(fields.project, t.id)) {
+    tell("目标项目已有同名成员，请先修改名称");
     return false;
   }
   if (fields.project !== undefined) linkSession(t.id, fields.project);

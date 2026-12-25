@@ -4,7 +4,7 @@ import { done, endpoint, frame, network, openWeb, payload, sent, started } from 
 // 可观察性边界（NSH 0.11 测试 API）：
 // - viewStyle 解析 backgroundColor / opacity / effectiveOpacity，并可读取 cornerRadii / borderWidths / borderColors / boxShadow；
 // - 选择器只能按 testID、accessibilityLabel、文本、role 定位，无法选中没有标签的容器 View。
-// 因此 Dialog 卡片底色、toast 容器底色、用户气泡底色与代码块容器底色无法用公开测试 API 稳定钉住，
+// 因此 Dialog 卡片底色、toast 容器底色与代码块容器底色无法用公开测试 API 稳定钉住，
 // 未写成断言；对应的可观察文本色、背景色与几何在下面各自钉住。
 
 const inDialog = (dialog: string, label: string) => `role:dialog[${dialog}] >> label:${label}`;
@@ -105,8 +105,10 @@ test("用户气泡、链接、行内代码与代码块的解析样式", async ()
   await a.submit("消息");
   await a.waitFor("复制回复");
 
-  expect(a.spanStyle("id:conversation >> text:气泡文字")).toMatchObject({
-    color: "#171717ff",
+  expect(a.viewStyle("id:user-bubble")?.backgroundColor).toBe("#111111ff");
+  expect(a.viewStyle("id:reply-bubble")?.backgroundColor).toBe("#f3f3f3ff");
+  expect(a.spanStyle("id:user-bubble >> text:气泡文字")).toMatchObject({
+    color: "#ffffffff",
     fontSize: 16,
     lineHeight: 27,
   });
@@ -191,14 +193,16 @@ test("关键布局几何：侧栏、输入区、对话框、转录列与消息�
     x: 302,
     y: 58,
     width: 1041,
-    height: 820,
+    height: 878,
   });
   const reply = box(a, "id:conversation >> text:依赖检查完毕。");
   const user = box(a, "id:conversation >> text:请检查模块依赖");
-  expect(reply).toMatchObject({ x: 431, width: 784, height: 29 });
+  const header = box(a, "id:quest-header");
+  expect(header).toMatchObject({ x: 302, width: 1041, clipped: false });
+  expect(reply).toMatchObject({ x: header.x + 16, height: 29 });
   expect(user.height).toBe(27);
-  // 用户内容右对齐，气泡水平内边距 17。
-  expect(user.x + user.width).toBe(reply.x + reply.width - 17);
+  // 同一个 Quest 下，用户右对齐、回复左对齐，两侧内边距均为 16。
+  expect(user.x + user.width).toBe(header.x + header.width - 16);
 });
 
 test("Accessibility 角色、名称、禁用与选中状态", async () => {

@@ -113,6 +113,22 @@ async function windowOf(client, id, signal, cursor) {
   return { groups: [] }
 }
 
+// Scope-check the session and read the turn state first. An in-flight turn
+// stays active for this read even if its final items arrive during paging.
+async function taskDetail(client, sessionId, turnId, signal) {
+  await client.get(sessionId, signal)
+  const turn = await client.turn(sessionId, turnId, signal)
+  if (!isActive(turn) && !['completed', 'cancelled', 'failed'].includes(turn.status)) throw protocolError()
+  const taskStatus = isActive(turn) ? 'active' : turn.status
+  for await (const { ready } of batches(client, sessionId, signal, { order: 'desc' }, pageSize)) {
+    const group = ready.find((entry) => entry.id === turnId)
+    if (!group) continue
+    const messages = projectTurn(group.items.reverse(), turn)
+    return { sessionId, turnId, taskStatus, messages }
+  }
+  throw new HttpError(404, '未在这个会话中找到任务记录')
+}
+
 function searchable(message) {
   const fields = [message.text, message.thought, ...(message.files ?? [])]
   for (const step of message.plan ?? []) fields.push(step.content)
@@ -356,6 +372,7 @@ export function createHistory(client) {
 
   return {
     async load(id, options = {}, signal) {
+      if (options.taskTurn !== undefined) return taskDetail(client, id, options.taskTurn, signal)
       const start = cursor.decode(id, options.cursor)
       let session = await client.get(id, signal)
       let page = await windowOf(client, id, signal, start)

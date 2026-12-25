@@ -295,7 +295,7 @@ export function Composer(p: { home?: boolean }) {
       <View style={{
         ...transition("border-color"), borderRadius: 22, backgroundColor: token("background"), borderWidth: 1, borderColor: focused() ? token("ring") : token("border"),
         boxShadow: shadows.composer(),
-        paddingTop: phone() ? 14 : 17, paddingBottom: 9, paddingHorizontal: 9, gap: 8,
+        paddingTop: p.home ? phone() ? 14 : 17 : 6, paddingBottom: p.home ? 9 : 6, paddingHorizontal: p.home ? 9 : 6, gap: 8,
       }}>
         <If when={attached().length}>
           <Scroll horizontal scrollbar={false} style={{ height: 32 }}
@@ -317,51 +317,61 @@ export function Composer(p: { home?: boolean }) {
             </Each>
           </Scroll>
         </If>
-        <RichDraft home={p.home} register={(r) => { editor = r; field = r; }}
-          focus={(v) => focused.set(v)} composing={(v) => composing.set(v)}
-          change={change} submit={submit} />
-        <View style={{ ...row, height: 40 }}>
-          <IconButton accessibilityLabel="添加附件" tooltip="添加附件" icon="plus" tone="default" iconSize={20} size={34}
-            shape="pill" variant="outline" style={{ marginHorizontal: 5 }} onPress={() => adding(true)} />
-          <Button accessibilityLabel="文件" label={narrow() ? undefined : "引用"} tooltip="引用资料" icon="at-sign"
-            tone="secondary" iconSize={17} shape="pill" height={40} selected={menuOpen() && mentions()} onPress={() => openMenu("@")} />
-          <Button accessibilityLabel="会话命令" label={narrow() ? undefined : "指令"} tooltip="会话命令" icon="slash"
-            tone="secondary" iconSize={15} shape="pill" height={40} selected={menuOpen() && !mentions()} onPress={() => openMenu("/")} />
-          <View style={{ flex: 1 }} />
-          <If when={!canQueue() || !narrow()}>
-            <If when={preparing() || elsewhere()} else={
-              <If when={!current()} else={
-                <If when={model()}>
-                  <Text style={{ color: token("secondary-foreground"), fontSize: 13, flexShrink: 1, numberOfLines: 1, marginRight: 10 }}>
-                    {model()}
-                  </Text>
+        <View style={p.home ? { gap: 8 } : { ...row, gap: 2 }}>
+          <If when={!p.home}>
+            <IconButton accessibilityLabel="添加附件" tooltip="添加附件" icon="plus" tone="default" iconSize={20} size={35}
+              shape="pill" variant="outline" style={{ marginLeft: 2 }} onPress={() => adding(true)} />
+          </If>
+          <View style={p.home ? {} : { flex: 1 }}>
+            <RichDraft home={p.home} register={(r) => { editor = r; field = r; }}
+              focus={(v) => focused.set(v)} composing={(v) => composing.set(v)}
+              change={change} submit={submit} />
+          </View>
+          <View style={{ ...row, height: 40 }}>
+            <If when={p.home}>
+              <IconButton accessibilityLabel="添加附件" tooltip="添加附件" icon="plus" tone="default" iconSize={20} size={34}
+                shape="pill" variant="outline" style={{ marginHorizontal: 5 }} onPress={() => adding(true)} />
+            </If>
+            <Button accessibilityLabel="文件" label={!p.home || narrow() ? undefined : "引用"} tooltip="引用资料" icon="at-sign"
+              tone="secondary" iconSize={17} shape="pill" height={40} selected={menuOpen() && mentions()} onPress={() => openMenu("@")} />
+            <Button accessibilityLabel="会话命令" label={!p.home || narrow() ? undefined : "指令"} tooltip="会话命令" icon="slash"
+              tone="secondary" iconSize={15} shape="pill" height={40} selected={menuOpen() && !mentions()} onPress={() => openMenu("/")} />
+            <If when={p.home}><View style={{ flex: 1 }} /></If>
+            <If when={!narrow() || (p.home && !canQueue())}>
+              <If when={preparing() || elsewhere()} else={
+                <If when={!current()} else={
+                  <If when={model()}>
+                    <Text style={{ color: token("secondary-foreground"), fontSize: 13, flexShrink: 1, maxWidth: 116, numberOfLines: 1, marginHorizontal: 8 }}>
+                      {model()}
+                    </Text>
+                  </If>
+                }>
+                  <Button accessibilityLabel="选择模型" height={40} paddingX={9} shape="pill"
+                    onPress={() => show("model")} style={{ flexShrink: 1, gap: 5, marginRight: 5 }}>
+                    <If when={!phone()}><Icon name="bolt" tone="default" size={16} /></If>
+                    <Text style={{ color: token("foreground"), fontSize: phone() ? 14 : 15, flexShrink: 1, numberOfLines: 1 }}>
+                      {model() || "默认模型"}
+                    </Text>
+                    <Icon name="chevron-down" tone="muted" size={14} />
+                  </Button>
                 </If>
               }>
-                <Button accessibilityLabel="选择模型" height={40} paddingX={9} shape="pill"
-                  onPress={() => show("model")} style={{ flexShrink: 1, gap: 5, marginRight: 5 }}>
-                  <If when={!phone()}><Icon name="bolt" tone="default" size={16} /></If>
-                  <Text style={{ color: token("foreground"), fontSize: phone() ? 14 : 15, flexShrink: 1, numberOfLines: 1 }}>
-                    {model() || "默认模型"}
-                  </Text>
-                  <Icon name="chevron-down" tone="muted" size={14} />
-                </Button>
+                <Text style={{ fontSize: 12, flexShrink: 1, numberOfLines: 1, color: token("secondary-foreground"), marginRight: 6 }}>
+                  {preparing() ? "正在准备会话…" : "其他会话正在运行"}
+                </Text>
               </If>
-            }>
-              <Text style={{ fontSize: 12, flexShrink: 1, numberOfLines: 1, color: token("secondary-foreground"), marginRight: 6 }}>
-                {preparing() ? "正在准备会话…" : "其他会话正在运行"}
-              </Text>
             </If>
-          </If>
-          <If when={canQueue()}>
-            <Button accessibilityLabel="加入队列" label="加入队列" icon="clock-3" iconSize={15} tone="primary" textSize={13}
-              variant="accent" shape="pill" style={{ marginRight: 6 }} disabled={composing()}
-              onPress={() => { if (!composing() && canQueue()) enqueue(); }} />
-          </If>
-          <IconButton accessibilityLabel={preparing() ? "取消发送" : running() ? "停止生成" : "发送"}
-            icon={running() || preparing() ? "square" : "arrow-up"} variant="primary" size={40}
-            iconSize={running() || preparing() ? 15 : 24} stroke={1.8}
-            disabled={!running() && !preparing() && blocked() && !choices().length}
-            shape="pill" onPress={() => preparing() ? cancelPreparation() : running() ? stop() : submit()} />
+            <If when={canQueue()}>
+              <Button accessibilityLabel="加入队列" label={narrow() ? undefined : "加入队列"} icon="clock-3" iconSize={15} tone="primary" textSize={13}
+                variant="accent" shape="pill" style={{ marginRight: 6 }} disabled={composing()}
+                onPress={() => { if (!composing() && canQueue()) enqueue(); }} />
+            </If>
+            <IconButton accessibilityLabel={preparing() ? "取消发送" : running() ? "停止生成" : "发送"}
+              icon={running() || preparing() ? "square" : "arrow-up"} variant="primary" size={40}
+              iconSize={running() || preparing() ? 15 : 24} stroke={1.8}
+              disabled={!running() && !preparing() && blocked() && !choices().length}
+              shape="pill" onPress={() => preparing() ? cancelPreparation() : running() ? stop() : submit()} />
+          </View>
         </View>
       </View>
     </View>

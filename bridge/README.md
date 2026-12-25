@@ -74,7 +74,7 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | `/api/info` | 返回 `cwd`、`version`、`instanceId`、`desktop`、`backend: "mini"` 和 `miniMode`。后者为 `managed`（含复用）或 `external`。 |
 | `/api/list` | 可传 `cursor`，列出当前工作目录分区内的会话。 |
 | `/api/prepare` | 新建可传 `title` 和 `model`，后者为至多 256 字节的提供方模型 ID。省略即用默认模型。重试新建时沿用 `Idempotency-Key` 请求头（13 位毫秒时间戳、连字符和小写 UUID）。恢复传 `sessionId`，不接受标题、模型或创建标识。两者均可传 `projectId`，格式与 `/api/git/clone` 一致，仅供 bridge 准备项目工作树，不转发给 Mini。返回 `{sessionId, model?}`，不返回 cwd。 |
-| `/api/load` | 只传 `sessionId` 读取最新一页及活动回合。用返回的 `older` 或 `newer` 作为下一次的 `cursor`，读取相邻完整回合。消息按时间正序返回，消息中的 `turnId` 标识所属回合，用于翻页时对齐实时消息。没有该方向的游标即到边界。 |
+| `/api/load` | 只传 `sessionId` 读取最新一页及活动回合。用返回的 `older` 或 `newer` 作为下一次的 `cursor`，读取相邻完整回合。消息按时间正序返回，消息中的 `turnId` 标识所属回合，用于翻页时对齐实时消息。没有该方向的游标即到边界。另可传 `{sessionId, taskTurn}` 精确读取一项分派，`taskTurn` 为 `turn_input_<UUID>`，与 `cursor` 互斥。返回 `sessionId`、`turnId`、`taskStatus` 和该回合的 `messages`，活动回合不暴露未完成的回复。 |
 | `/api/search` | 传 `sessionId`、`query` 和从零开始的 `index`。按消息统计，不区分大小写。返回目标页、命中总数 `total`、实际序号 `index`、页内行号 `focus`。无结果时消息为空且 `focus = -1`。若仅工具预览外有匹配，会附上最多 180 个字符的 `excerpt`。 |
 | `/api/contains` | 传 `sessionId` 和 `query`，返回 `sessionId` 和布尔值 `matched`，用于跨会话查找。 |
 | `/api/export` | 传 `sessionId`，按需返回完整的消息投影，保留工具预览的长度上限。 |

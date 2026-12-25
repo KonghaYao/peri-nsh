@@ -1,0 +1,104 @@
+import { cleanup, computed, signal, Text, token, View } from "nsh";
+import { delegate } from "../../chat/turn";
+import { questId } from "../../chat/quest";
+import { activeThread, allProjects, busy, data } from "../../state/workspace";
+import { assignment, memberEditor, memberProblem, newMember, saveMember } from "../../state/team";
+import { proposedWork, recipients, taskLinks } from "../../state/tasks";
+import { newProject } from "../../state/projectDraft";
+import { Explain, Section } from "../../ui/form";
+import { Button, Field, ListItem, Separator } from "../../ui/index";
+import { row } from "../../ui/controls";
+
+export function MemberForm() {
+  const { project, id } = memberEditor();
+  const existing = data().sessions[id]?.member;
+  const name = signal(existing?.name ?? "");
+  const role = signal(existing?.role ?? "");
+  const lead = signal(existing?.lead ?? false);
+  const problem = () => memberProblem(project, id, name(), role());
+  const save = () => void saveMember({ name: name(), role: role(), ...(lead() ? { lead: true } : {}) });
+  return (
+    <View>
+      <Explain>{allProjects().find((p) => p.id === project)?.title + (id ? " · 保留现有会话与历史" : " · 每位成员拥有独立会话")}</Explain>
+      <Field label="成员名称" placeholder="例如，质量与发布工程师" value={name()} onChange={name.set} autoFocus />
+      <Field label="职责说明" placeholder="说明这个岗位负责什么、如何交付（可选）" multiline value={role()} onChange={role.set} />
+      <ListItem label="设为项目首席" detail="可以向同一项目的其他会话分派任务" icon="git-branch"
+        selected={lead()} onPress={() => lead.update((v) => !v)} />
+      <If when={!!name() && problem()}><Explain>{problem()}</Explain></If>
+      <Button variant="primary" label={id ? "保存成员" : "创建成员"} disabled={!!problem() || busy() || !!activeThread()}
+        onPress={save} style={{ marginHorizontal: 8, marginTop: 12 }} />
+    </View>
+  );
+}
+
+export function AssignmentForm() {
+  const { from, input, answer, to } = assignment()!;
+  cleanup(() => assignment.set(undefined));
+  const choices = computed(() => recipients(from));
+  const selected = signal(to ?? "");
+  const filter = signal("");
+  const edits = signal<Record<string, string>>({});
+  const title = (id: string) => allProjects().find((p) => p.id === id)?.title ?? "";
+  const options = computed(() => {
+    const names = new Map<string, number>(), sent = new Map<string, number>();
+    for (const t of choices()) names.set(t.title, (names.get(t.title) ?? 0) + 1);
+    for (const task of taskLinks()) {
+      if (task.from === from && task.quest === input.turnId) sent.set(task.to, (sent.get(task.to) ?? 0) + 1);
+    }
+    return choices().map((t) => ({
+      id: t.id, name: t.title, project: title(t.project),
+      proposal: names.get(t.title) === 1 ? proposedWork(answer, t.title) : "",
+      existing: sent.get(t.id) ?? 0,
+    }));
+  });
+  const target = computed(() => options().find((t) => t.id === selected()));
+  const results = computed(() => options().filter((t) => (t.project + " " + t.name).toLowerCase().includes(filter().trim().toLowerCase())));
+  const text = () => edits()[selected()] ?? (target()?.proposal || input.text);
+  const submit = () => void delegate(from, input.turnId!, selected(), text());
+  return (
+    <View>
+      <View style={{ marginHorizontal: 10, marginBottom: 7, gap: 4 }}>
+        <Text style={{ color: token("muted-foreground"), fontSize: 12 }}>{"Quest · " + questId(input.turnId!)}</Text>
+        <Text style={{ color: token("foreground"), fontSize: 15, lineHeight: 23, numberOfLines: 2 }}>
+          {input.text || input.files?.join("、")}
+        </Text>
+      </View>
+      <Separator />
+      <If when={!target()} else={
+        <View>
+          <View style={{ ...row, paddingHorizontal: 9, gap: 8, marginVertical: 10 }}>
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={{ color: token("foreground"), fontSize: 15, numberOfLines: 1 }}>{target()?.name}</Text>
+              <Text style={{ color: token("muted-foreground"), fontSize: 13, numberOfLines: 1 }}>{target()?.project}</Text>
+            </View>
+            <Button label="更换成员" disabled={busy()} icon="undo-2" iconSize={14} onPress={() => selected.set("")} />
+          </View>
+          <Field label="任务内容" multiline value={text()} onChange={(v) => !busy() && edits.update((old) => ({ ...old, [selected()]: v }))}
+            description="只发送上面的文字。成员使用自己的项目说明和会话历史。" />
+          <If when={target()?.existing}><Explain>这个 Quest 已派给该成员，再次确认会新建一项任务。</Explain></If>
+          <Button label="确认分派" variant="primary" onPress={submit} disabled={!text().trim() || !!activeThread() || busy()}
+            style={{ marginHorizontal: 8, marginTop: 10 }} />
+        </View>
+      }>
+        <If when={options().length > 6}>
+          <Field label="搜索成员" value={filter()} onChange={filter.set} placeholder="输入项目或成员名称" />
+        </If>
+        <Section title="选择接收任务的会话" />
+        <Each of={results()} key={(t) => t.id}>
+          {(t) => <ListItem label={t().name} icon="message-square"
+            detail={[t().project, t().existing ? "已分派 " + t().existing + " 项" : "", t().proposal].filter(Boolean).join(" · ")}
+            onPress={() => selected.set(t().id)} />}
+        </Each>
+        <If when={!results().length && options().length}><Explain>没有匹配的成员。</Explain></If>
+        <If when={!options().length}>
+          <Explain>先在项目下创建成员，再从这条 Quest 分派任务。</Explain>
+          <Each of={allProjects().filter((p) => data().sessions[from]?.chief || p.id === data().sessions[from]?.project)}>
+            {(p) => <ListItem label={"在 " + p().title + " 新建成员"} icon="plus" onPress={() => newMember(p().id)} />}
+          </Each>
+          <If when={!allProjects().length}><ListItem label="新建项目" icon="folder-plus" onPress={newProject} /></If>
+        </If>
+      </If>
+      <If when={busy() || activeThread()}><Explain>{busy() ? "正在准备会话…" : "请等待当前回合结束后再分派。"}</Explain></If>
+    </View>
+  );
+}

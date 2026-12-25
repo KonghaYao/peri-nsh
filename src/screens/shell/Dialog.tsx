@@ -13,7 +13,14 @@ import { More } from "../workspace/Profile";
 import { Search } from "../workspace/Search";
 import { Share } from "../workspace/Share";
 
+import { MemberForm, AssignmentForm } from "../workspace/Team";
+import { TaskDetail } from "../chat/TaskChain";
+
 const sheets = {
+  member: ["新建成员", MemberForm],
+  editMember: ["成员设置", MemberForm],
+  assign: ["分派任务", AssignmentForm],
+  task: ["任务详情", TaskDetail],
   manage: ["管理项目来源", Files],
   storage: ["本地数据", LocalData],
   restore: ["恢复输入", Restore],

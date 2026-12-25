@@ -19,6 +19,7 @@
     "client:dev": "node scripts/desktop.mjs",
     "desktop": "node scripts/desktop.mjs",
     "dogfood": "python3 tests/e2e/dogfood.py",
+    "test:mini-team": "python3 tests/e2e/mini_team.py",
     "test:mini-workspace": "python3 tests/e2e/mini_workspace.py",
     "test:mini-mcp": "python3 tests/e2e/mini_mcp.py",
     "test:mini-git": "python3 tests/e2e/mini_git.py",

@@ -1,3 +1,4 @@
+import { newMember } from "../../state/team";
 import { signal, View, Text, token, windowSize } from "nsh";
 import { collapsed, data, navigate, project } from "../../state/workspace";
 import { compact, phone, show } from "../../state/shell";
@@ -96,6 +97,7 @@ export function ProjectForm() {
 export function ProjectMenu() {
   return (
     <View>
+      <ListItem label="新建成员" icon="plus" onPress={() => newMember(data().project)} />
       <ListItem label="在项目中新建聊天" icon="square-pen" onPress={() => navigate(data().project)} />
       <ListItem label="项目设置" icon="settings-2" detail="编辑名称、说明和 Git 绑定" onPress={editProjectSettings} />
       <ListItem label="管理项目来源" icon="files" onPress={() => show("manage")} />

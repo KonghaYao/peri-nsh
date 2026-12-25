@@ -1,6 +1,8 @@
 import { computed, platform, signal, Text, View, type InputRef, token } from "nsh";
 import { addFiles } from "../../workspace/sources";
 import { browse } from "../../client/system";
+import { current, data } from "../../state/workspace";
+import { thread } from "../../state/sessions";
 import { draft } from "../../state/drafts";
 import { chatCovered, fail, phone, tell } from "../../state/shell";
 import { hover, row } from "../../ui/controls";
@@ -16,6 +18,10 @@ export function RichDraft(p: {
   change: (text: string) => void;
   submit: () => void;
 }) {
+  const recipient = computed(() => {
+    const link = data().sessions[current()];
+    return link?.member || link?.chief ? thread()?.title : "";
+  });
   const h = signal(0);
   const editing = signal(false);
   // Chromium can stop accepting input if a textarea is cleared while its
@@ -25,7 +31,7 @@ export function RichDraft(p: {
     const text = draft().text;
     return platform.os === "web" && !text && chatCovered() ? previous ?? "" : text;
   });
-  const height = () => Math.min(p.home ? 204 : 164, Math.max(p.home && !phone() ? 52 : 36, h() + 2));
+  const height = () => Math.min(p.home ? 204 : 164, Math.max(p.home ? phone() ? 36 : 52 : 26, h() + 2));
   const link = () => {
     const text = draft().text;
     if (editing() || text.length > 1024) return "";
@@ -41,7 +47,7 @@ export function RichDraft(p: {
         variant="editor"
         multiline
         value={editorText()}
-        placeholder={phone() ? "发消息给 Peri" : "发消息给 Peri，输入 / 查看命令，@ 引用资料"}
+        placeholder={recipient() ? "给 " + recipient() + " 发消息" : phone() ? "发消息给 Peri" : "发消息给 Peri，输入 / 查看命令，@ 引用资料"}
         ref={(ref) => p.register(ref)}
         accessibilityLabel="消息"
         autoCorrect={false}

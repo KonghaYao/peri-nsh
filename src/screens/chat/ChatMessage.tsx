@@ -18,7 +18,7 @@ function MessageBody(p: { text: string; live?: boolean; literal?: boolean }) {
   const markdown = computed(() => !p.literal && rich(p.text));
   return (
     <View>
-      <Text style={{ ...(p.literal ? body : reading), color: token("foreground"), userSelect: "text", display: markdown() ? "none" : "flex" }}>
+      <Text style={{ ...(p.literal ? body : reading), color: p.literal ? token("primary-foreground") : token("foreground"), userSelect: "text", display: markdown() ? "none" : "flex" }}>
         {markdown() ? "" : p.text}
         <If when={p.live}><Text style={{ color: token("primary") }}>▍</Text></If>
       </Text>
@@ -122,13 +122,15 @@ function MessageTools(p: { tools?: ToolEntry[]; plan?: ToolTodo[]; live?: boolea
 export function ChatMessage(p: { message: () => Message; live?: boolean; retry?: () => void }) {
   const m = () => p.message();
   const user = () => m().role === "user";
+  // Keep rich surfaces wide enough to measure embedded diagrams and tables.
+  const block = computed(() => !user() && rich(m().text));
   function reuse() {
     recover({ text: m().text, sources: [] });
     if (!panel()) focusDraft();
   }
   const state = () => ask() ? "等待你的确认" : status() || (m().text ? "正在回复" : "处理中");
   return (
-    <View style={{ gap: user() ? 4 : 10, alignItems: user() ? "flex-end" : "stretch" }}>
+    <View style={{ gap: user() ? 3 : 7, paddingBottom: user() ? 6 : 14, alignItems: user() ? "flex-end" : "stretch" }}>
       <If when={p.live}>
         <View style={{ ...row, gap: 8 }}>
           <Text style={{ fontSize: 14, color: token("secondary-foreground"), flexShrink: 1, numberOfLines: 2 }}>{state()}</Text>
@@ -139,18 +141,19 @@ export function ChatMessage(p: { message: () => Message; live?: boolean; retry?:
         <Thought owner={p.live ? undefined : m()} text={m().thought ?? ""} live={!!p.live && !m().text && !ask()} />
       </If>
       <MessageTools live={p.live} tools={m().tools} plan={m().plan} />
-      <View style={{
+      <View testID={user() ? "user-bubble" : "reply-bubble"} style={{
         display: user() || m().text ? "flex" : "none", flexDirection: "column",
-        backgroundColor: user() ? token("user-surface") : "transparent",
-        paddingVertical: user() ? 10 : 0, paddingHorizontal: user() ? 17 : 0,
-        borderRadius: user() ? 18 : 0, borderBottomRightRadius: user() ? 5 : 0, maxWidth: user() ? phone() ? "93%" : "78%" : "100%",
+        backgroundColor: user() ? token("primary") : token("user-surface"),
+        paddingVertical: 9, paddingHorizontal: phone() ? 13 : 16, borderRadius: 14,
+        maxWidth: user() ? phone() ? "93%" : "78%" : phone() ? "100%" : "84%",
+        alignSelf: user() ? "flex-end" : block() ? "stretch" : "flex-start",
         gap: user() ? 5 : 0,
       }}>
         <Each of={m().files ?? []}>
           {(file) => (
             <View style={{ ...row, gap: 6 }}>
-              <Icon name="paperclip" size={14} tone="primary" />
-              <Text style={{ fontSize: 13, color: token("primary"), flexShrink: 1, userSelect: "text" }}>{file()}</Text>
+              <Icon name="paperclip" size={14} tone={user() ? "inverse" : "primary"} />
+              <Text style={{ fontSize: 13, color: user() ? token("primary-foreground") : token("primary"), flexShrink: 1, userSelect: "text" }}>{file()}</Text>
             </View>
           )}
         </Each>

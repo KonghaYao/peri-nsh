@@ -3,14 +3,17 @@ import { historyWindow } from "./historyWindow";
 import { activeThread, current, group, histories, navigate, project } from "../../state/workspace";
 import { compact, chatCovered, page, phone, show } from "../../state/shell";
 import { thread } from "../../state/sessions";
+import { taskSource, isChief } from "../../state/team";
 import { ask, recover, loadHistory } from "../../chat/turn";
 import { entrance } from "../../ui/motion";
-import { fill, maxWidth, row, shadows } from "../../ui/controls";
+import { Brand, fill, conversationWidth, row, shadows } from "../../ui/controls";
 import { Illustration } from "../../ui/illustration";
 import { Button, Icon, IconButton, Input } from "../../ui/index";
 import { focusDraft } from "./Composer";
 import { Project } from "../workspace/Project";
 import { ChatMessage, LiveReply } from "./ChatMessage";
+import { QuestTasks } from "./TaskChain";
+import { QuestHeader, questWindow } from "./Quest";
 
 let closeSearch: (() => boolean) | undefined;
 export const dismissThreadSearch = () => closeSearch?.() ?? false;
@@ -18,6 +21,8 @@ export const dismissThreadSearch = () => closeSearch?.() ?? false;
 function Conversation() {
   const view = historyWindow();
   const { messages, following, searching, query, total, hit, marked, move, pending } = view;
+  const quests = questWindow(messages, marked);
+  const last = () => messages().at(-1);
   const isActive = () => !!current() && activeThread() === current();
   // An empty viewport while fetching history or restoring a turn is transient.
   const empty = () => !!current() && !messages().length && histories()[current()]?.loaded &&
@@ -41,7 +46,7 @@ function Conversation() {
   function retryAction(index: number) {
     if (!view.live() || index !== messages().length - 1) return;
     const message = messages()[index];
-    if (!message?.failed) return;
+    if (!message?.failed || taskSource(message)) return;
     const previous = messages()[index - 1];
     const input = message.retry ?? (previous?.role === "user" && previous.text &&
       (!message.turnId || previous.turnId === message.turnId) ? { text: previous.text, sources: [] } : undefined);
@@ -54,29 +59,39 @@ function Conversation() {
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ ...row, height: phone() ? 46 : 58, gap: 6, borderBottomWidth: 1, borderBottomColor: token("border") }}>
-        <If when={project()}>
-          <IconButton accessibilityLabel="返回项目" icon="folder" iconSize={21} tone="default" tooltip="返回项目"
-            style={{ width: 30 }} onPress={() => navigate(project()!.id)} />
-        </If>
-        <If when={project() && !compact()}>
-          <Text style={{ fontSize: 14, maxWidth: 156, numberOfLines: 1, color: token("muted-foreground") }}>
-            {project()?.title}
+      <View style={{ ...row, height: phone() ? 46 : 58, gap: 5 }}>
+        <View style={{ ...row, flex: 1, minWidth: project() ? 30 : 0, gap: 5 }}>
+          <If when={project()}>
+            <IconButton accessibilityLabel="返回项目" icon="folder" iconSize={19} tone="secondary" tooltip="返回项目"
+              style={{ width: 30 }} onPress={() => navigate(project()!.id)} />
+            <If when={!compact()}>
+              <Text style={{ fontSize: 14, flexShrink: 1, numberOfLines: 1, color: token("muted-foreground") }}>
+                {project()?.title}
+              </Text>
+            </If>
+          </If>
+        </View>
+        <View testID="conversation-title" style={{ ...row, flexShrink: 1, maxWidth: phone() ? "48%" : "46%", gap: 7,
+          backgroundColor: token("background"), borderRadius: 20, paddingHorizontal: phone() ? 10 : 14, height: phone() ? 33 : 37,
+          borderWidth: 1, borderColor: token("border"), boxShadow: shadows.floating() }}>
+          <If when={isChief()}><Brand size={19} /></If>
+          <Text style={{ fontSize: phone() ? 14 : 15, flexShrink: 1, color: token("foreground"), numberOfLines: 1 }}>
+            {thread()?.title}
           </Text>
-          <Icon name="chevron-right" tone="muted" size={14} />
-        </If>
-        <Text style={{ fontSize: 15, flex: 1, color: token("foreground"), numberOfLines: 1 }}>
-          {thread()?.title}
-        </Text>
-        <IconButton accessibilityLabel="查找当前聊天" icon="search" iconSize={19} tone="default" tooltip="查找当前聊天"
-          selected={searching()} onPress={() => searching() ? dismiss() : find()} />
-        <IconButton accessibilityLabel="分享聊天" icon="upload" iconSize={19} tone="default" tooltip="分享聊天"
-          onPress={() => show("share")} />
-        <IconButton accessibilityLabel="聊天选项" icon="ellipsis" iconSize={21} tone="default" tooltip="聊天选项"
-          onPress={() => show("thread")} />
+        </View>
+        <View style={{ ...row, flex: 1, minWidth: isChief() ? 72 : 108, justifyContent: "flex-end" }}>
+          <IconButton accessibilityLabel="查找当前聊天" icon="search" iconSize={19} tone="default" tooltip="查找当前聊天"
+            selected={searching()} onPress={() => searching() ? dismiss() : find()} />
+          <IconButton accessibilityLabel="分享聊天" icon="upload" iconSize={19} tone="default" tooltip="分享聊天"
+            onPress={() => show("share")} />
+          <If when={!isChief()}>
+            <IconButton accessibilityLabel="聊天选项" icon="ellipsis" iconSize={21} tone="default" tooltip="聊天选项"
+              onPress={() => show("thread")} />
+          </If>
+        </View>
       </View>
       <If when={searching()}>
-        <View style={{ ...row, ...maxWidth, paddingLeft: 12, gap: 5, borderColor: token("border"), borderWidth: 1, borderRadius: 11, height: 42 }}>
+        <View style={{ ...row, ...conversationWidth, paddingLeft: 12, gap: 5, borderColor: token("border"), borderWidth: 1, borderRadius: 11, height: 42 }}>
           <Icon name="search" tone="muted" size={16} />
           <Input variant="inline" accessibilityLabel="查找聊天内容" placeholder="查找消息和工具输出" value={query()}
             ref={(ref) => { findField = ref; }} autoFocus autoCorrect={false} style={{ flex: 1 }}
@@ -93,17 +108,17 @@ function Conversation() {
         </View>
       </If>
       <If when={searching() && view.excerpt()}>
-        <View style={{ ...maxWidth, paddingTop: 8 }}>
+        <View style={{ ...conversationWidth, paddingTop: 8 }}>
           <Text style={{ width: "88%", color: token("secondary-foreground"), fontSize: 14, lineHeight: 21, userSelect: "text" }}>
             {"工具预览外的匹配 · " + view.excerpt()}
           </Text>
         </View>
       </If>
       <If when={thread()?.loading}>
-        <Text style={{ ...maxWidth, color: token("secondary-foreground"), fontSize: 14, paddingVertical: 10 }}>正在从 Peri 读取历史…</Text>
+        <Text style={{ ...conversationWidth, color: token("secondary-foreground"), fontSize: 14, paddingVertical: 10 }}>正在从 Peri 读取历史…</Text>
       </If>
       <If when={thread()?.error}>
-        <View style={{ ...row, ...maxWidth, gap: 10 }}>
+        <View style={{ ...row, ...conversationWidth, gap: 10 }}>
           <Text style={{ color: token("destructive"), fontSize: 14, flex: 1 }}>{thread()!.error}</Text>
           <Button accessibilityLabel="重试读取历史" label="重试" icon="refresh-cw" onPress={() => {
             const item = thread();
@@ -112,7 +127,7 @@ function Conversation() {
         </View>
       </If>
       <If when={view.error()}>
-        <View style={{ ...row, ...maxWidth, gap: 10 }}>
+        <View style={{ ...row, ...conversationWidth, gap: 10 }}>
           <Text style={{ color: token("destructive"), fontSize: 14, flex: 1 }}>{view.error()?.message}</Text>
           <If when={view.error()?.retry}>
             {(retry) => <Button accessibilityLabel="重试本次读取" label="重试" icon="refresh-cw" onPress={retry()} />}
@@ -123,12 +138,14 @@ function Conversation() {
         <View style={{ ...fill, top: phone() ? 46 : 58, alignItems: "center", justifyContent: "center",
           gap: 12, overflow: "hidden", pointerEvents: "none" }}>
           <Illustration scene="birds" width={phone() ? 136 : 176} />
-          <Text style={{ fontSize: 14, lineHeight: 22, color: token("muted-foreground") }}>发送第一条消息，开始对话。</Text>
+          <Text style={{ fontSize: 14, lineHeight: 22, color: token("muted-foreground") }}>
+            {isChief() ? "说说你的目标，再从 Quest 分派任务。" : "发送第一条消息，开始对话。"}
+          </Text>
         </View>
       </If>
       <List testID="conversation" each={messages()} ref={view.attach}
-        style={{ flex: 1 }} contentStyle={{ paddingTop: 20 + view.topSpace(), paddingBottom: 14, gap: 20 }}
-        estimatedItemSize={124} initialScrollAtEnd
+        style={{ flex: 1 }} contentStyle={{ paddingTop: 12 + view.topSpace(), paddingBottom: 6 }}
+        estimatedItemSize={140} initialScrollAtEnd
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 72 }}
         onScroll={(e) => {
           if (page() === "chat" && e.size.height > 0) view.scroll(e.offset.y, e.size.height, e.contentSize.height);
@@ -149,13 +166,23 @@ function Conversation() {
                   icon="chevron-down" disabled={!!pending()} onPress={() => view.more("newer")} />
               </View>
             </If>
-            <If when={view.live() && isActive()}><View style={maxWidth}><LiveReply /></View></If>
+            <If when={view.live() && isActive() && !quests.folded(last())}>
+              <View style={conversationWidth}><LiveReply /></View>
+            </If>
           </View>
         )}>
         {(item, index) => (
-          <View ref={view.cell(item)} style={{ ...maxWidth, backgroundColor: marked() === item() ? token("marked") : token("background"), borderRadius: 10 }}>
-            <If when={messages().length}>
+          <View ref={view.cell(item)} style={{ ...conversationWidth, backgroundColor: marked() === item() ? token("marked") : token("background"), borderRadius: 10 }}>
+            <If when={item()?.role === "user"}>
+              <QuestHeader input={item()} reply={quests.reply(item())}
+                active={isActive() && view.live() && last() === item()}
+                folded={quests.folded(item())} toggle={() => quests.toggle(item())} />
+            </If>
+            <If when={messages().length && !quests.folded(item())}>
               <ChatMessage message={item} retry={retryAction(index())} />
+              <If when={item()?.role === "assistant" && !!quests.input(item())?.turnId}>
+                <QuestTasks input={quests.input(item())!} reply={item()} />
+              </If>
             </If>
           </View>
         )}

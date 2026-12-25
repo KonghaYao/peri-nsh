@@ -11,15 +11,13 @@ import {
 } from "../../state/workspace";
 import { compact, page, openPage, settingsOpen, show } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
+import { chiefId, isChief } from "../../state/sessions";
+import { openChief } from "../../state/team";
 import { miniMode } from "../../state/connection";
-import {
-  Brand,
-  hover,
-  row,
-} from "../../ui/controls";
+import { Brand, hover, row } from "../../ui/controls";
 import { Avatar, defaultAvatar } from "../../ui/avatar";
 import { Button, Icon, IconButton, type Glyph, type IconTone } from "../../ui/index";
-import { SidebarTree } from "./SidebarTree";
+import { SidebarTree, SidebarStatus } from "./SidebarTree";
 import { SidebarResize } from "./SidebarResize";
 import { railWidth } from "./sidebarOrder";
 
@@ -31,7 +29,7 @@ export function shortcut() {
   else newProject();
 }
 
-function Link(p: { icon: Glyph; title: string; label: string; selected?: boolean; click: () => void }) {
+function Link(p: { icon: Glyph; label: string; selected?: boolean; click: () => void }) {
   return (
     <View
       role="button"
@@ -40,62 +38,76 @@ function Link(p: { icon: Glyph; title: string; label: string; selected?: boolean
       onPress={p.click}
       class={hover}
       style={{
-        ...transition(), ...row, height: compact() ? 44 : 40, gap: 10, backgroundColor: p.selected ? token("accent") : undefined, borderRadius: 9, paddingHorizontal: 11,
+        ...transition(), ...row, height: compact() ? 44 : 40, gap: 9, backgroundColor: p.selected ? token("accent") : undefined, borderRadius: 9, paddingHorizontal: 11,
       }}
     >
-      <Icon name={p.icon} size={18} tone={p.selected ? "primary" : "secondary"} />
-      <Text style={{ color: token("foreground"), fontSize: 15, flex: 1 }}>
-        {p.title}
+      <Icon name={p.icon} size={17} tone={p.selected ? "primary" : "muted"} />
+      <Text style={{ color: p.selected ? token("foreground") : token("secondary-foreground"), fontSize: 14, flex: 1 }}>
+        {p.label}
       </Text>
     </View>
   );
 }
 
-function SearchLink() {
-  const shortcutLabel = keymap.label("mod+k");
+function Chief() {
+  const selected = () => page() === "chat" && isChief();
   return (
-    <View role="button" accessibilityLabel="搜索会话" accessibilityHint={shortcutLabel}
-      class={hover} onPress={() => show("search")} style={{
-        ...row, height: compact() ? 44 : 36, gap: 10, marginHorizontal: 3, marginBottom: 6,
-        paddingHorizontal: 9, borderWidth: 1, borderColor: token("border"), borderRadius: 9,
-        backgroundColor: token("background"),
-      }}>
-      <Icon name="search" size={17} tone="muted" />
-      <Text style={{ flex: 1, fontSize: 14, color: token("secondary-foreground") }}>搜索</Text>
-      <If when={!compact()}>
-        <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{shortcutLabel}</Text>
-      </If>
+    <View
+      role="button"
+      testID="sidebar-chief"
+      accessibilityLabel="首席执行官"
+      accessibilityState={{ selected: selected() }}
+      onPress={openChief}
+      class={hover}
+      style={{
+        ...transition(), ...row, gap: 13, height: 74, marginVertical: 8, paddingHorizontal: 14, borderRadius: 16,
+        backgroundColor: selected() ? token("accent-active") : token("user-surface"),
+      }}
+    >
+      <Brand size={35} />
+      <View style={{ flex: 1, gap: 5 }}>
+        <Text style={{ color: token("foreground"), fontSize: 16, fontWeight: 500, numberOfLines: 1 }}>首席执行官</Text>
+        <View style={{ ...row, gap: 6 }}>
+          <Text style={{ color: token("muted-foreground"), fontSize: 12, flexShrink: 1, numberOfLines: 1 }}>跨项目分派任务</Text>
+          <If when={chiefId()}>
+            <SidebarStatus draftKey={"t:" + chiefId()} session={chiefId()} />
+          </If>
+        </View>
+      </View>
     </View>
   );
 }
 
-function RailButton(p: { name: string; icon: Glyph; tone?: IconTone; size?: number; selected?: boolean; click: () => void }) {
+function RailButton(p: { name: string; icon: Glyph; tone?: IconTone; size?: number; selected?: boolean; hint?: string; click: () => void }) {
   const side = () => compact() ? 44 : 36;
   return <IconButton accessibilityLabel={p.name} icon={p.icon} tone={p.tone ?? "muted"} iconSize={p.size ?? 20}
-    size={side()} selected={p.selected} tooltip={p.name} onPress={p.click} />;
+    size={side()} selected={p.selected} tooltip={p.hint ? p.name + " · " + p.hint : p.name} onPress={p.click} />;
 }
 
 function Footer() {
   const label = () => !ready() ? "服务未连接" : miniMode() === "managed" ? "本机托管" : miniMode() === "external" ? "外部服务" : "已连接";
   const name = computed(() => data().profile.trim() || "本地用户");
   return (
-    <View style={{ ...row, paddingHorizontal: 8, paddingVertical: 7, gap: 3, borderTopWidth: 1, borderColor: token("border") }}>
-      <View
-        role="button"
-        accessibilityLabel="个人设置"
-        accessibilityState={{ selected: settingsOpen() && page() !== "connect" }}
-        onPress={() => openPage("profile")}
-        class={hover}
-        style={{ ...transition(), ...row, height: 54, paddingHorizontal: 10, gap: 10, flex: 1, borderRadius: 10,
-          backgroundColor: settingsOpen() && page() !== "connect" ? token("accent") : undefined }}
-      >
-        <Avatar avatar={data().avatar ?? defaultAvatar} name={name()} size={30} />
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ fontSize: 14, color: token("foreground"), numberOfLines: 1 }}>{name()}</Text>
-          <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>Mini · {label()}</Text>
+    <View style={{ paddingHorizontal: 8, paddingTop: 5, paddingBottom: 7, borderTopWidth: 1, borderColor: token("border") }}>
+      <Link label="MCP 插件" icon="plug" selected={page() === "mcp"} click={() => openPage("mcp")} />
+      <View style={{ ...row, gap: 3 }}>
+        <View
+          role="button"
+          accessibilityLabel="个人设置"
+          accessibilityState={{ selected: settingsOpen() && page() !== "connect" }}
+          onPress={() => openPage("profile")}
+          class={hover}
+          style={{ ...transition(), ...row, height: 54, paddingHorizontal: 10, gap: 10, flex: 1, borderRadius: 10,
+            backgroundColor: settingsOpen() && page() !== "connect" ? token("accent") : undefined }}
+        >
+          <Avatar avatar={data().avatar ?? defaultAvatar} name={name()} size={30} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ fontSize: 14, color: token("foreground"), numberOfLines: 1 }}>{name()}</Text>
+            <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>Mini · {label()}</Text>
+          </View>
         </View>
+        <RailButton name="连接设置" selected={page() === "connect"} click={() => openPage("connect")} icon="settings" size={19} tone="secondary" />
       </View>
-      <RailButton name="连接设置" selected={page() === "connect"} click={() => openPage("connect")} icon="settings" size={19} tone="secondary" />
     </View>
   );
 }
@@ -112,24 +124,24 @@ export function Sidebar() {
       accessibilityLabel="工作台侧栏"
       style={{ backgroundColor: token("muted"), width: width(), height: "100%", borderRightWidth: 1, borderColor: token("border") }}
     >
-      <View style={{ ...row, height: 58, paddingHorizontal: 9, gap: 3 }}>
-        <Button accessibilityLabel="更多" onPress={() => show("more")} height={compact() ? 44 : 40} style={{ paddingHorizontal: 7, gap: 8 }}>
-          <Brand size={24} />
-          <Text style={{ fontSize: 19, fontWeight: 500, color: token("foreground"), letterSpacing: -0.5 }}>Peri</Text>
-          <Icon name="chevron-down" size={14} tone="muted" />
+      <View style={{ ...row, height: 52, paddingHorizontal: 8 }}>
+        <Button accessibilityLabel="更多" onPress={() => show("more")} height={compact() ? 44 : 40} style={{ paddingHorizontal: 7, gap: 6 }}>
+          <Brand size={22} />
+          <If when={width() >= (compact() ? 296 : 264)}>
+            <Text style={{ fontSize: 17, fontWeight: 500, color: token("foreground"), letterSpacing: -0.5 }}>Peri</Text>
+          </If>
+          <Icon name="chevron-down" size={13} tone="muted" />
         </Button>
         <View style={{ flex: 1 }} />
-        <RailButton name="收起侧栏" icon="panel-left" click={toggleSide} />
+        <RailButton name="搜索会话" icon="search" size={17} hint={keymap.label("mod+k")} click={() => show("search")} />
+        <RailButton name="会话管理" icon="archive" size={17} selected={page() === "history" || page() === "archive"}
+          click={() => openPage("history")} />
+        <RailButton name="新建会话" icon="plus" hint={keymap.label("mod+shift+o")} click={shortcut} />
+        <RailButton name="收起侧栏" icon="panel-left" size={17} click={toggleSide} />
       </View>
-      <View style={{ paddingHorizontal: 8 }}>
-        <SearchLink />
-        <Link title="新聊天" label="新建会话" icon="square-pen" click={shortcut} />
-        <Link title="MCP 插件" label="MCP 插件" icon="plug" selected={page() === "mcp"} click={() => openPage("mcp")} />
-      </View>
-      <View style={{ height: 1, backgroundColor: token("border"), marginTop: 6, marginHorizontal: 12 }} />
-      <View style={{ ...row, paddingLeft: 19, paddingRight: 10, height: 44, marginTop: 6 }}>
-        <Text role="header" style={{ flex: 1, fontSize: 13, color: token("muted-foreground") }}>项目</Text>
-        <RailButton name="新建项目" icon="folder-plus" size={18} click={newProject} />
+      <View style={{ paddingHorizontal: 10 }}>
+        <Chief />
+        <Link label="新建项目" icon="folder-plus" selected={page() === "newProject"} click={newProject} />
       </View>
       <SidebarTree />
       <Footer />

@@ -3,6 +3,7 @@ import { computed, signal, Text, View, token, windowSize } from "nsh";
 import type { Thread } from "../../domain";
 import { openPage, page, phone } from "../../state/shell";
 import { activeThread, allProjects, busy, data, navigate, cursor } from "../../state/workspace";
+import { editMember } from "../../state/team";
 import { recents, thread, threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { refreshSessions } from "../../chat/history";
@@ -18,7 +19,8 @@ export function ThreadPanel() {
   const removing = signal(false);
   return (
     <View>
-      <Explain>会话标题和消息保存在 Peri。这里只调整本地归属与归档状态。</Explain>
+      <ListItem label="成员设置" icon="settings-2" detail="设置名称、职责和项目首席身份" onPress={editMember} />
+      <Separator />
       <Section title="移动聊天" />
       <Each of={data().projects}>
         {(p) => (

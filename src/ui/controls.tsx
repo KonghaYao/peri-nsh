@@ -16,6 +16,8 @@ export const centered: ViewStyle = { ...row, justifyContent: "center" };
 export const fill: ViewStyle = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 };
 export const maxWidth: ViewStyle = { width: "100%", maxWidth: 784, alignSelf: "center" };
 
+export const conversationWidth: ViewStyle = { ...maxWidth, maxWidth: 1160 };
+
 export function Brand(p: { size: number }) {
   return (
     <View accessibilityElementsHidden style={{ width: p.size, height: p.size, flexShrink: 0,

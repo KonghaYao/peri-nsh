@@ -19,7 +19,7 @@ function DataRow(p: { label: string; value: string }) {
 export function LocalData() {
   const status = signal("");
   const bytes = ready() ? new TextEncoder().encode(JSON.stringify(data())).length : 0;
-  const projectThreads = () => Object.values(data().sessions).filter((s) => !!s.project).length;
+  const projectThreads = () => Object.values(data().sessions).filter((s) => !!s.project || s.chief).length;
   const label = () => (ready() ? "备份当前工作区" : "导出未读取的记录");
   const save = async () => {
     try {
@@ -51,7 +51,7 @@ export function LocalData() {
             ? (bytes / 1024).toFixed(1) + " KiB" : (bytes / 1048576).toFixed(2) + " MiB"} />
           <Text style={{ fontSize: 17, lineHeight: 27, color: token("foreground"), marginTop: 32 }}>导出备份</Text>
           <Text style={{ fontSize: 14, lineHeight: 23, color: token("secondary-foreground"), marginVertical: 10 }}>
-            JSON 备份包含本地设置、项目、来源正文、草稿和聊天归属。聊天消息、工具记录和配对码不在备份中。请妥善保管文件。
+            JSON 备份包含本地设置、项目、来源正文、草稿、聊天归属、成员职责和任务关联。聊天消息、工具记录和配对码不在备份中。请妥善保管文件。
           </Text>
         </View>
       </If>

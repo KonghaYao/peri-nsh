@@ -1,6 +1,7 @@
-import type { AvatarId } from "../shared/workspace.mjs";
+import type { AvatarId, TaskLink, WorkspaceSessionLink as SessionLink } from "../shared/workspace.mjs";
 
-export type { AvatarId };
+export type { AvatarId, TaskLink, SessionLink };
+export type { WorkspaceMember as Member } from "../shared/workspace.mjs";
 type ToolStatus = "pending" | "in_progress" | "completed" | "failed" | "cancelled";
 export type ToolTodo = { content: string; status: string; activeForm?: string };
 export type ToolEntry = {
@@ -34,6 +35,7 @@ export type Thread = {
   id: string;
   project: string;
   title: string;
+  preview?: string;
   updated: number;
   messages: Message[];
   sessionId: string;
@@ -57,10 +59,10 @@ export type Draft = {
   model?: string;
   unconfirmed?: { turnId: string; digest: string };
 };
-type SessionLink = { project: string; archived?: boolean; position?: number };
 export type SessionInfo = { sessionId: string; title: string; updatedAt?: string };
 export type ThreadState = {
   older?: string;
+  preview?: string;
   title?: string;
   messages: Message[];
   model?: string;
@@ -69,8 +71,8 @@ export type ThreadState = {
   error?: string;
   updated?: number;
 };
-// Local persistence holds no conversation text, tool entries or titles.
-// `sessions` is only the session-to-project ownership map.
+// Member settings and task links live here. The messages and tool results
+// themselves stay in Mini, including the contents of delegated tasks.
 export type Workspace = {
   version: 2;
   projects: Project[];
@@ -81,6 +83,7 @@ export type Workspace = {
   profile: string;
   avatar?: AvatarId;
   sessions: Record<string, SessionLink>;
+  tasks?: TaskLink[];
   lastProject?: string | null;
   sidebarWidth?: number;
   collapsed?: boolean;

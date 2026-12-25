@@ -88,7 +88,7 @@ const schemas = new Map([
   ['info', []],
   ['desktop', []],
   ['list', ['cursor']],
-  ['load', ['sessionId', 'cursor']],
+  ['load', ['sessionId', 'cursor', 'taskTurn']],
   ['search', ['sessionId', 'query', 'index']],
   ['contains', ['sessionId', 'query']],
   ['export', ['sessionId']],
@@ -294,6 +294,13 @@ export function validate(method, body) {
       if ('cursor' in body) id(body.cursor, 'cursor', 8192)
       break
     case 'load':
+      if ('taskTurn' in body) {
+        if ('cursor' in body) throw new HttpError(400, '读取任务时不能同时指定历史位置')
+        if (typeof body.taskTurn !== 'string' ||
+            !/^turn_input_[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$/.test(body.taskTurn)) {
+          throw new HttpError(400, '请检查任务回合标识')
+        }
+      }
       if ('cursor' in body) id(body.cursor, 'cursor', 2048)
       break
     case 'search':

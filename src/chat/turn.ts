@@ -41,7 +41,8 @@ import {
   updateLiveThought,
   updateLiveTools,
 } from "../state/live";
-import { mergeHistory, updateHistory, thread } from "../state/sessions";
+import { instructionsFor, markTask, recipients, rememberTask, taskLinks } from "../state/tasks";
+import { mergeHistory, updateHistory, thread, isChief } from "../state/sessions";
 
 type Permission = {
   type: "permission";
@@ -113,6 +114,10 @@ export function cancelPreparation() {
 }
 let active: Turn | undefined;
 const pending = signal<Action | null>(null);
+const runningId = signal("");
+export const activeTurn = () => runningId();
+export const waitingFor = computed(() => pending()?.type === "permission" ? "待确认" :
+  pending()?.type === "question" ? "待回答" : "");
 // The BFF serializes required actions. Navigating away hides a prompt without
 // responding to it; returning to the owning conversation re-opens it.
 export const ask = computed(() => (activeThread() && current() === activeThread() ? pending() : null));
@@ -286,6 +291,7 @@ async function readTurn(turn: Turn, text?: string) {
           if (event.sessionId !== sessionId) throw Error("返回的会话标识不匹配");
           if (turn.ready) throw Error("服务重复确认本轮会话");
           turn.ready = true;
+          markTask(sessionId, text === undefined ? turnId : "turn_input_" + turnId, "active");
           turn.existing = event.existing === true;
           if (turn.stopping) requestCancel(turn);
           continue;
@@ -354,18 +360,23 @@ function resetLive() {
   setAnswering(false);
 }
 async function run(id: string, turnId: string, input?: { text: string; retry: Draft }) {
+  const durableId = input ? "turn_input_" + turnId : turnId;
+  const delegated = taskLinks().some((t) => t.turn === durableId && t.to === id);
   const turn: Turn = { id, turnId, controller: new AbortController(), ready: false, stopping: false };
   active = turn;
   batch(() => {
     resetLive();
+    runningId.set(durableId);
     setActiveThread(id);
     setLiveStartedAt(Date.now());
     setStatus(input ? "正在等待 Peri…" : "正在恢复回合…");
   });
   let text = "", error = "", cancelled = false;
   let next: Draft | undefined;
+  let ended = false;
   try {
     const done = await readTurn(turn, input?.text);
+    ended = done.stopReason === "end_turn";
     cancelled = done.stopReason === "cancelled";
     if (!cancelled && turn.stopError && current() === id) tell(turn.stopError + "，已收到回合结果");
     text = cancelled ? [done.text, "已停止"].filter(Boolean).join("\n\n") : done.text;
@@ -386,12 +397,12 @@ async function run(id: string, turnId: string, input?: { text: string; retry: Dr
         return { ...tool, status: "cancelled" as const };
       return tool;
     });
-    let retry = input?.retry;
-    if (error && input && !turn.retryAsNew) {
+    let retry = delegated ? undefined : input?.retry;
+    if (error && input && !delegated && !turn.retryAsNew) {
       retry = { ...input.retry, unconfirmed: { turnId, digest: inputDigest(id, input.text) } };
     }
     const message: Message = {
-      turnId: input ? "turn_input_" + turnId : turnId,
+      turnId: durableId,
       role: "assistant",
       text,
       ...(tools.length ? { tools } : {}),
@@ -408,8 +419,11 @@ async function run(id: string, turnId: string, input?: { text: string; retry: Dr
         error: error ? "请重试读取历史，确认最新回合状态" : "",
         updated: Date.now(),
       }));
+      if (delegated) markTask(id, durableId, cancelled ? "cancelled" : ended ? "completed" :
+        error && !turn.retryAsNew ? "unknown" : "failed");
       if (error && retry) restoreDraft(id, retry);
       automatic.set(null);
+      runningId.set("");
       setActiveThread("");
       setLiveStartedAt(0);
       resetLive();
@@ -429,13 +443,72 @@ async function resume(id: string, turnId: string) {
   if (!activeThread() && current() === id) await run(id, turnId);
 }
 
+// A hand-off is a new input in the recipient's existing Mini session. It
+// never passes through either editor or moves the reader to another thread.
+export async function delegate(from: string, quest: string, to: string, work: string) {
+  if (busy() || activeThread()) return tell("请先结束当前操作");
+  const eligible = () => recipients(from).find((t) => t.id === to);
+  const target = eligible();
+  const group = data().projects.find((p) => p.id === target?.project);
+  if (!quest || from !== current() || !target || !group) return tell("请选择有效的成员和 Quest");
+  if (!work.trim()) return tell("请填写任务内容");
+  const generation = epoch(), page = visit();
+  const valid = () => generation === epoch() && page === visit() && from === current() &&
+    !activeThread() && group === data().projects.find((p) => p.id === eligible()?.project);
+  const id = uid(), turn = "turn_input_" + id;
+  const text = chatInput(id, work, [], instructionsFor(to, group.instructions, from));
+  if (!fitsInput(text)) return tell("任务和项目说明超过 1 MiB，请精简任务");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  setBusy(true);
+  try {
+    if (!(await loadHistory(to, true))) {
+      if (valid()) tell("请打开成员会话检查历史或未结束的任务");
+      return;
+    }
+    if (!valid()) return;
+    const result = await ensureSession({ sessionId: to, projectId: group.git ? group.id : undefined }, controller.signal);
+    if (!valid()) return;
+    const task = { from, to, quest, turn, created: Date.now(), status: "pending" as const };
+    rememberTask(task, work);
+    change({ tasks: [...taskLinks(), task] });
+    // Commit the relationship before making an irreversible submission. A
+    // later disconnect can be checked by turn id without sending it twice.
+    const saved = await flush();
+    if (!saved || !valid() || controller.signal.aborted) {
+      if (epoch() === generation) {
+        change({ tasks: taskLinks().filter((t) => t.turn !== turn) });
+        if (!saved && page === visit()) tell(storageError() || "未能保存任务，请重试");
+        if (saved && controller.signal.aborted) tell("准备任务超时，未发出");
+      }
+      return;
+    }
+    batch(() => {
+      close();
+      mergeHistory(to, {
+        model: result.model || histories()[to]?.model, updated: Date.now(), loaded: true, error: "",
+        messages: [...(histories()[to]?.messages ?? []), { turnId: turn, role: "user", text: work.trim() }],
+      });
+    });
+  } catch (error) {
+    if (valid()) fail(controller.signal.aborted ? "准备任务超时，未发出" : error);
+    return;
+  } finally {
+    clearTimeout(timer);
+    setBusy(false);
+  }
+  await run(to, id, { text, retry: { text: work.trim(), sources: [] } });
+}
+
 export async function send() {
   await dispatch();
 }
+const executive = { id: "", instructions: "", git: undefined };
+const scope = () => isChief() ? executive : project();
 async function dispatch(next?: Draft) {
   if (next && next !== queued()) return;
   if (activeThread() || busy() || chatCovered()) return tell("当前操作尚未结束");
-  const d = next ?? draft(), prev = thread(), key = draftKey(), group = project();
+  const d = next ?? draft(), prev = thread(), key = draftKey(), group = scope();
   if (rejectRemovedTools(d.text)) return;
   const selectedFiles = () => next ? attachedSources(next.sources) : attached();
   const files = selectedFiles();
@@ -454,7 +527,7 @@ async function dispatch(next?: Draft) {
     && (!next || (queued() === next && lifecycle() === "active" && !drawer() && !storageError()));
   const unchanged = () => {
     const currentFiles = selectedFiles();
-    return (next ? next === queued() : d === draft()) && group === project() &&
+    return (next ? next === queued() : d === draft()) && group === scope() &&
       files.length === currentFiles.length && files.every((file, i) => file === currentFiles[i]);
   };
   preparation = request;
@@ -466,7 +539,7 @@ async function dispatch(next?: Draft) {
   }, 30000);
   let prepared;
   let turnId = d.unconfirmed?.turnId ?? uid();
-  const instructions = group.instructions.trim();
+  const instructions = instructionsFor(prev?.id ?? "", group.instructions);
   let text = "";
   try {
     if (next && !(await prerequisite(flush(), request.signal))) return;

@@ -1,31 +1,29 @@
 import { transition } from "../../ui/motion";
-import { Scroll, Text, View, computed, signal, type ViewRef, token } from "nsh";
+import { Scroll, Text, View, computed, effect, signal, untracked, type ViewRef, token } from "nsh";
 import { openThread } from "../../chat/navigation";
-import { ask } from "../../chat/turn";
+import { waitingFor } from "../../chat/turn";
+import { dateLabel } from "../../domain";
 import { draftStatus } from "../../state/drafts";
 import { activeThread, allProjects, busy, current, data, group, navigate } from "../../state/workspace";
 import { compact, page } from "../../state/shell";
-import { newProject } from "../../state/projectDraft";
+import { newMember } from "../../state/team";
 import { moveSidebarProject, moveSidebarThread, sidebarThreads } from "../../state/sessions";
 import { hover, row } from "../../ui/controls";
-import { Button, Icon, IconButton } from "../../ui/index";
+import { Icon, IconButton } from "../../ui/index";
 import { adjacent, SidebarMenu } from "./SidebarMenu";
 import { sidebarDrag } from "./sidebarDrag";
-import { sidebarRows, type Insertion, type SidebarRow } from "./sidebarOrder";
+import { memberLimit, sidebarRows, type Insertion, type SidebarRow } from "./sidebarOrder";
 
-const foldWidth = () => compact() ? 44 : 36;
-const threadInset = () => 3 + foldWidth();
+const foldWidth = () => compact() ? 44 : 30;
+const threadInset = () => foldWidth() - 10;
 
 // Keep transient state out of the ordered rows and drag hit testing.
 // Text edits only change the badge when a draft appears or disappears.
-function SidebarStatus(p: { draftKey: string; session?: string }) {
+export function SidebarStatus(p: { draftKey: string; session?: string }) {
   const pending = computed(() => draftStatus(p.draftKey));
   const running = computed(() => {
     if (!p.session || activeThread() !== p.session) return "";
-    const request = ask();
-    if (request?.type === "permission") return "待确认";
-    if (request?.type === "question") return "待回答";
-    return "生成中";
+    return waitingFor() || "生成中";
   });
   return (
     <>
@@ -39,6 +37,36 @@ function SidebarStatus(p: { draftKey: string; session?: string }) {
         }}>{running()}</Text>
       </If>
     </>
+  );
+}
+
+function Member(p: { item: SidebarRow }) {
+  const member = computed(() => data().sessions[p.item.id]?.member);
+  // Legacy chats already use their subject as the title. Only named members
+  // use a second line for a message or role, without fetching more history.
+  const subtitle = computed(() => {
+    if (member() && p.item.preview) return p.item.preview.slice(0, 150).replace(/\s+/g, " ").trim();
+    return p.item.updated ? dateLabel(p.item.updated) : "";
+  });
+  const active = () => activeThread() === p.item.id;
+  return (
+    <View style={{ flex: 1, gap: 3 }}>
+      <View style={{ ...row, gap: 6 }}>
+        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: active() ? token("link") : token("accent-focus") }} />
+        <Text style={{ color: token("foreground"), fontSize: 15, lineHeight: 21, numberOfLines: 1, flexShrink: 1 }}>
+          {p.item.title}
+        </Text>
+        <If when={member()?.lead}>
+          <Text style={{ color: token("muted-foreground"), fontSize: 12 }}>首席</Text>
+        </If>
+        <SidebarStatus draftKey={"t:" + p.item.id} session={p.item.id} />
+      </View>
+      <If when={subtitle()}>
+        <Text style={{ color: token("muted-foreground"), fontSize: 13, lineHeight: 18, numberOfLines: 1 }}>
+          {subtitle()}
+        </Text>
+      </If>
+    </View>
   );
 }
 
@@ -90,14 +118,13 @@ function Row(p: {
       <If when={project()}>
         <If when={p.item.count} else={
           <View style={{ ...row, justifyContent: "center", width: foldWidth() }}>
-            <Icon name={target() ? "folder-input" : "folder"} size={18} tone={selected() ? "default" : "secondary"} />
+            <Icon name={target() ? "folder-input" : "folder"} size={15} tone={selected() ? "default" : "muted"} />
           </View>
         }>
           <IconButton
             accessibilityLabel={(p.item.folded ? "展开 " : "折叠 ") + p.item.title}
-            icon={target() ? "folder-input" : controls() ? (p.item.folded ? "chevron-right" : "chevron-down")
-              : p.item.folded ? "folder" : "folder-open"}
-            iconSize={18} tone={selected() ? "default" : "secondary"}
+            icon={target() ? "folder-input" : p.item.folded ? "chevron-right" : "chevron-down"}
+            iconSize={15} tone={selected() ? "default" : "muted"}
             style={{ width: foldWidth(), height: p.item.height }}
             onPress={p.fold}
           />
@@ -107,7 +134,7 @@ function Row(p: {
         role="button"
         accessibilityLabel={p.item.title}
         testID={project() ? "sidebar-project" : "sidebar-session"}
-        accessibilityState={{ selected: active() }}
+        accessibilityState={{ selected: active(), expanded: p.item.count ? !p.item.folded : undefined }}
         accessibilityHint={draggable() ? sortable() ? "拖动排序，或按 Alt 加上下方向键移动" : "拖动到其他项目" : undefined}
         focusVisibleStyle={{ backgroundColor: token("border") }}
         style={{ ...row, height: "100%", flex: 1, gap: 7, borderRadius: 6, cursor: dragging() ? "grabbing" : draggable() ? "grab" : "pointer" }}
@@ -124,23 +151,23 @@ function Row(p: {
         onTouchMove={(e) => p.drag.track(e.pageX, e.pageY)}
         onPanEnd={p.drag.end}
       >
-        <If when={selected() && !project()}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: token("link") }} />
+        <If when={project()} else={<Member item={p.item} />}>
+          <Text style={{
+            color: selected() ? token("foreground") : token("secondary-foreground"),
+            fontSize: 14, flexShrink: 1, numberOfLines: 1,
+          }}>
+            {p.item.title}
+          </Text>
+          <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{p.item.count}</Text>
+          <SidebarStatus draftKey={"p:" + p.item.id} />
         </If>
-        <Text style={{
-          color: selected() || project() ? token("foreground") : token("secondary-foreground"),
-          fontSize: project() || compact() ? 15 : 14,
-          flex: 1, numberOfLines: 1,
-        }}>
-          {p.item.title}
-        </Text>
-        <SidebarStatus draftKey={(project() ? "p:" : "t:") + p.item.id} session={project() ? undefined : p.item.id} />
       </View>
-      <If when={movable()} else={
-        <If when={project()}>
-          <Text style={{ fontSize: 12, marginHorizontal: 10, color: token("muted-foreground") }}>{p.item.count}</Text>
-        </If>
-      }>
+      <If when={project()}>
+        <IconButton accessibilityLabel={"在 " + p.item.title + " 新建成员"} icon="plus" iconSize={16}
+          tooltip="新建成员" size={compact() ? 44 : 30} tone="muted"
+          onPress={() => newMember(p.item.id)} />
+      </If>
+      <If when={movable()}>
         <View
           ref={(v) => { anchor = v; }}
           role="button"
@@ -151,11 +178,7 @@ function Row(p: {
           class={hover}
           style={{ ...row, justifyContent: "center", width: compact() ? 44 : 30, height: compact() ? 44 : 30, borderRadius: 8 }}
         >
-          <If when={controls()} else={
-            <If when={project()}>
-              <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{p.item.count}</Text>
-            </If>
-          }>
+          <If when={controls()}>
             <Icon name="ellipsis" size={16} tone="secondary" />
           </If>
         </View>
@@ -178,14 +201,25 @@ export function SidebarTree() {
   const folded = signal(new Set<string>());
   const expanded = signal(new Set<string>());
   const rows = computed(() => sidebarRows(allProjects(), sidebarThreads(), folded(), expanded(), compact()));
+  function reveal(project: string, id: string) {
+    if (folded().has(project)) folded.update((set) => toggle(set, project));
+    const index = sidebarThreads().get(project)?.findIndex((t) => t.id === id) ?? -1;
+    if (index >= memberLimit && !expanded().has(project)) expanded.update((set) => new Set(set).add(project));
+  }
+  // Task links and search may open members outside the currently visible rows.
+  // A manual fold stays in effect until the user navigates again.
+  effect(() => {
+    const id = current();
+    if (id) untracked(() => {
+      if (group()) reveal(group(), id);
+    });
+  });
   function move(item: SidebarRow, to: Insertion) {
     if (item.kind === "project") {
       moveSidebarProject(item.id, to.before);
     } else {
       moveSidebarThread(item.id, to.project, to.before);
-      if (folded().has(to.project)) folded.update((set) => toggle(set, to.project));
-      if ((sidebarThreads().get(to.project)?.length ?? 0) > 6)
-        expanded.update((set) => new Set(set).add(to.project));
+      if (data().sessions[item.id]?.project === to.project) reveal(to.project, item.id);
     }
   }
   const drag = sidebarDrag(rows, move);
@@ -220,11 +254,6 @@ export function SidebarTree() {
             </If>
           )}
         </Each>
-        <If when={compact() && !allProjects().length}>
-          <View style={{ paddingHorizontal: 8 }}>
-            <Button accessibilityLabel="创建第一个项目" label="新建项目" icon="folder-plus" tone="primary" onPress={newProject} />
-          </View>
-        </If>
         <If when={drag.target()?.line !== undefined}>
           <View
             accessibilityLabel="插入位置"

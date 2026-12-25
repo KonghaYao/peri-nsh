@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
+import { validate } from '../../bridge/http/input.mjs'
 import { createTransport } from '../../bridge/managed/transport.mjs'
 import { createActions } from '../../bridge/managed/actions.mjs'
 
@@ -528,6 +529,71 @@ function timeline(state) {
   }
   return { reads, items, turns, add }
 }
+
+test('task lookups accept only a complete Mini turn id and exclude history cursors', () => {
+  const sessionId = 's'
+  const taskTurn = 'turn_input_' + randomUUID()
+  validate('load', { sessionId, taskTurn })
+  assert.throws(() => validate('load', { sessionId, taskTurn, cursor: 'older' }), { status: 400 })
+  for (const bad of [null, [taskTurn], '', 'turn_input_x', randomUUID(), taskTurn + '/items']) {
+    assert.throws(() => validate('load', { sessionId, taskTurn: bad }), { status: 400 })
+  }
+})
+
+test('task detail projects only the requested turn, joining split pages and stopping early', async (t) => {
+  const { api, state, sessionId } = await setup(t)
+  const { add, turns, reads } = timeline(state)
+  for (let i = 0; i < 160; i++) add()
+  add(40, true)
+  add()
+  state.turn = turns[160]
+  state.turnId = state.turn.id
+  const taskTurn = state.turnId
+  const detail = await api.load(sessionId, { taskTurn })
+  assert.equal(detail.taskStatus, 'completed')
+  assert.equal(detail.sessionId, sessionId)
+  assert.equal(detail.turnId, taskTurn)
+  assert.deepEqual(detail.messages.map((message) => message.text), ['q160', 'steer160', 'a160'])
+  assert.ok(detail.messages.every((message) => message.turnId === taskTurn))
+  assert.equal(detail.messages.at(-1).tools.length, 40)
+  assert.equal(detail.messages.at(-1).tools[0].output, '回读 160/0')
+  assert.equal(reads.length, 2)
+  assert.ok(reads.every(([resource, order, limit]) => resource === 'items' && order === 'desc' && limit <= 64))
+  state.turn.session_id = 'other-session'
+  await assert.rejects(api.load(sessionId, { taskTurn }), { status: 502 })
+  state.session.metadata.nsh_workspace = 'moved'
+  await assert.rejects(api.load(sessionId, { taskTurn }), { code: 'PERI_SCOPE' })
+  assert.equal(reads.length, 2)
+})
+
+test('task status comes from that turn, with no raw or partial reply leakage or fallback to another turn', async (t) => {
+  const { api, state, sessionId } = await setup(t)
+  const taskTurn = state.turnId
+  const rows = [
+    { type: 'message', role: 'assistant', turn_id: taskTurn, content: [{ text: 'draft' }] },
+    user(taskTurn, 'review'),
+    user('turn_input_' + randomUUID(), 'other'),
+  ]
+  state.items = () => page(rows, { logicalId: sessionId, items: [{ payload: 'PRIVATE' }] })
+  for (const status of ['queued', 'in_progress', 'waiting']) {
+    state.turn.status = status
+    assert.deepEqual(await api.load(sessionId, { taskTurn }), {
+      sessionId, turnId: taskTurn, taskStatus: 'active',
+      messages: [{ role: 'user', turnId: taskTurn, text: 'review' }],
+    })
+  }
+  for (const status of ['cancelled', 'failed']) {
+    state.turn.status = status
+    const result = await api.load(sessionId, { taskTurn })
+    assert.equal(result.taskStatus, status)
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE|other/)
+  }
+  state.turn.status = 'unexpected'
+  await assert.rejects(api.load(sessionId, { taskTurn }), { status: 502 })
+  state.turn.status = 'completed'
+  rows.splice(0, 2)
+  await assert.rejects(api.load(sessionId, { taskTurn }), { status: 404 })
+})
 
 test('first paint reads the tail only, both page directions preserve whole turns without gaps or duplicates', async (t) => {
   const { api, state, sessionId } = await setup(t)

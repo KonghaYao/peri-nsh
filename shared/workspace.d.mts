@@ -23,10 +23,25 @@ export interface WorkspaceDraft {
   model?: string;
   unconfirmed?: { turnId: string; digest: string };
 }
+export interface WorkspaceMember {
+  name: string;
+  role: string;
+  lead?: boolean;
+}
 export interface WorkspaceSessionLink {
   project: string;
   archived?: boolean;
   position?: number;
+  chief?: true;
+  member?: WorkspaceMember;
+}
+export interface TaskLink {
+  from: string;
+  to: string;
+  quest: string;
+  turn: string;
+  created: number;
+  status: "pending" | "active" | "completed" | "cancelled" | "failed" | "unknown";
 }
 export interface WorkspaceData {
   version: 2;
@@ -38,11 +53,14 @@ export interface WorkspaceData {
   profile: string;
   avatar?: AvatarId;
   sessions: Record<string, WorkspaceSessionLink>;
+  tasks?: TaskLink[];
   lastProject?: string | null;
   sidebarWidth?: number;
   collapsed?: boolean;
 }
 export const WORKSPACE_VERSION: 2;
+export const MEMBER_NAME_MAX: 40;
+export const MEMBER_ROLE_MAX: 500;
 export const SOURCE_LIMIT_BYTES: number;
 export const WORKSPACE_LIMIT_BYTES: number;
 export function checkSources(next: unknown): void;
