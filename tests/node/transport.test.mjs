@@ -153,9 +153,14 @@ test('inspect addresses the opener and only returns completed public text for th
   const turnId = state.turnId
   const target = { sessionId, turnId }
   const opener = user(turnId, chatInput(state.token, 'review', [{ title: 'doc', body: 'private' }], 'private'))
-  const reply = { turn_id: turnId, type: 'message', role: 'assistant', content: [{ text: 'report' }] }
+  const reply = {
+    turn_id: turnId, type: 'message', role: 'assistant', phase: 'final_answer', status: 'completed',
+    content: [{ text: 'report' }],
+  }
   const rows = [
     { ...reply, turn_id: 'later' }, reply,
+    { ...reply, phase: 'commentary', content: [{ text: 'progress' }] },
+    { ...reply, status: 'incomplete', content: [{ text: 'draft' }] },
     { turn_id: turnId, type: 'reasoning', summary: [{ text: 'private' }] },
     { turn_id: turnId, type: 'function_call_output', call_id: 'tool', output: 'private' },
     { ...user(turnId, 'steer'), id: 'itim_steer' }, opener, user('earlier', 'other'),

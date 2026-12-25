@@ -162,7 +162,8 @@ async function inspect(client, { sessionId, turnId, signal, statusOnly = false }
   const expected = turnId.replace(/^turn_/, 'itim_')
   const opener = items.find((item) => item.id === expected && item.type === 'message' && item.role === 'user')
   const result = status === 'completed' && items
-    .filter((item) => item.type === 'message' && item.role === 'assistant')
+    .filter((item) => item.type === 'message' && item.role === 'assistant' &&
+      (item.phase == null || item.phase === 'final_answer') && (item.status == null || item.status === 'completed'))
     .map((item) => textOf(item.content)).join('\n\n')
   return {
     status,
