@@ -1,3 +1,4 @@
+import { userMessage } from '../../shared/chat-input.mjs'
 import { protocolError } from './agents.mjs'
 
 const toolKinds = new Map([
@@ -97,7 +98,7 @@ export function projectTurn(items, turn) {
   const messages = []
   for (const item of items) {
     if (item.type === 'message' && item.role === 'user') {
-      messages.push({ turnId: turn.id, role: 'user', text: textOf(item.content) })
+      messages.push(userMessage(turn.id, textOf(item.content)))
     }
   }
   // Resume will replay all output for a live turn, including pending forms.

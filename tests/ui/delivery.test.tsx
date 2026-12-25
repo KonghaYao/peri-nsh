@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
-import { answer, done, endpoint, frame, network, openWeb, payload, sent, started, workspaceKey, workspaceServer } from "./helpers";
+import { createHash } from "crypto";
+import { answer, done, fixture, endpoint, frame, network, openWeb, payload, sent, started, workspaceKey, workspaceServer } from "./helpers";
 
 const key = "POST " + endpoint;
 const lost = frame({ type: "error", error: "未收到确认" });
@@ -50,6 +51,21 @@ test("离线失败草稿重开后保留同一请求，不另存附件正文", as
   await b.press("发送");
   await b.waitFor("第一段内容");
   expect(payload(b, "send")).toEqual(payload(a, "send"));
+});
+
+test("升级前带项目说明的未确认消息仍用原始内容和标识重试", async () => {
+  const ws = fixture();
+  ws.projects[1].instructions = "先核对版本";
+  const text = "项目说明\n先核对版本\n\n核对一下";
+  const turnId = crypto.randomUUID();
+  const digest = createHash("sha256").update(JSON.stringify(["example-2", text])).digest("hex");
+  ws.drafts["t:example-2"] = { text: "核对一下", sources: [], unconfirmed: { turnId, digest } };
+  const a = await openWeb({ network: network({}, workspaceServer(ws)) });
+  await a.press("打开 Peri登录对接问题");
+  await a.waitUntil(() => a.value("消息") === "核对一下");
+  await a.press("发送");
+  await a.waitUntil(() => sent(a, "send").length === 1);
+  expect(payload(a, "send")).toEqual({ sessionId: "example-2", turnId, text });
 });
 
 for (const reason of ["edited", "INPUT_REJECTED", "TURN_FAILED"]) {

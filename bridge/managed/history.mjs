@@ -114,7 +114,7 @@ async function windowOf(client, id, signal, cursor) {
 }
 
 function searchable(message) {
-  const fields = [message.text, message.thought]
+  const fields = [message.text, message.thought, ...(message.files ?? [])]
   for (const step of message.plan ?? []) fields.push(step.content)
   for (const tool of message.tools ?? []) {
     const input = tool.inputTruncated ? tool.rawInput.preview : JSON.stringify(tool.rawInput)

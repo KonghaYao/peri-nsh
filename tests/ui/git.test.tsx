@@ -802,7 +802,9 @@ test("带 Git 绑定的新会话在 prepare 传项目标识，消息保留项目
   await a.press("发送");
   await a.waitFor("复制回复");
   expect(payload(a, "prepare")).toEqual({ title: "查看仓库文件", projectId: "super" });
-  expect(payload(a, "send").text).toBe("项目说明\n先查看测试\n\n查看仓库文件");
+  const sentInput = payload(a, "send");
+  expect(sentInput.text).toContain("查看仓库文件\n\n");
+  expect(sentInput.text).toContain(JSON.stringify({ 项目说明: "先查看测试" }));
   expect(sent(a, "git/status")).toHaveLength(before);
   expect(a.shows("查看仓库文件")).toBe(true);
 });
