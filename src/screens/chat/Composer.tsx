@@ -1,4 +1,4 @@
-import { Scroll, Text, View, cleanup, computed, effect, keymap, signal, type InputRef, type ScrollRef, token } from "nsh";
+import { Scroll, Text, View, batch, cleanup, computed, effect, keymap, signal, type InputRef, type ScrollRef, token } from "nsh";
 import { activeThread, busy, current, data, navigate, project } from "../../state/workspace";
 import { adding, drawer, fail, panel, phone, setSourceId, show, tell } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
@@ -190,9 +190,11 @@ export function Composer(p: { home?: boolean }) {
   }
   function select(run: () => void) {
     const remove = trigger().length - (manual() ? 1 : 0);
-    dismiss();
-    if (remove > 0) edit({ text: draft().text.slice(0, -remove) });
-    run();
+    batch(() => {
+      dismiss();
+      if (remove > 0) edit({ text: draft().text.slice(0, -remove) });
+      run();
+    });
     if (!panel()) focusDraft();
   }
   function change(text: string) {

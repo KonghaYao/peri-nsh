@@ -1,8 +1,8 @@
-import { signal, Text, View, type InputRef, token } from "nsh";
+import { computed, platform, signal, Text, View, type InputRef, token } from "nsh";
 import { addFiles } from "../../workspace/sources";
 import { browse } from "../../client/system";
 import { draft } from "../../state/drafts";
-import { fail, phone, tell } from "../../state/shell";
+import { fail, panel, phone, tell } from "../../state/shell";
 import { hover, row } from "../../ui/controls";
 import { Icon, Input } from "../../ui/index";
 
@@ -18,6 +18,13 @@ export function RichDraft(p: {
 }) {
   const h = signal(0);
   const editing = signal(false);
+  // Chromium can stop accepting input if a textarea is cleared while its
+  // parent is inert. Consume the command immediately, but let the Web editor
+  // reflect that reset only once the dialog no longer covers it.
+  const editorText = computed<string>((previous) => {
+    const text = draft().text;
+    return platform.os === "web" && !text && panel() ? previous ?? "" : text;
+  });
   const height = () => Math.min(p.home ? 204 : 164, Math.max(p.home && !phone() ? 52 : 36, h() + 2));
   const link = () => {
     const text = draft().text;
@@ -33,7 +40,7 @@ export function RichDraft(p: {
       <Input
         variant="editor"
         multiline
-        value={draft().text}
+        value={editorText()}
         placeholder={phone() ? "发消息给 Peri" : "发消息给 Peri，输入 / 查看命令，@ 引用资料"}
         ref={(ref) => p.register(ref)}
         accessibilityLabel="消息"

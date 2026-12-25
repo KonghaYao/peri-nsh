@@ -1,5 +1,5 @@
 import { expect, test, type App, type OpenOptions, type StubRequest, type StubResponse } from "nsh/test";
-import { endpoint, network, openWeb, payload, sent, type Fixtures } from "./helpers";
+import { endpoint, network, openWeb, payload, savedWorkspace, sent, type Fixtures } from "./helpers";
 
 const route = "POST " + endpoint;
 type Handler = (body: Record<string, unknown>) => StubResponse;
@@ -144,7 +144,13 @@ test("无会话与活动会话打开面板都只读全局配置，不发 session
   await a.type("消息", "/mcp");
   await a.submit("消息");
   await a.waitFor("Peri 全局配置");
+  await a.wait(200);
+  expect(savedWorkspace(a)?.drafts["p:super"].text).toBe("");
+  await a.keyboard.press("escape");
   expect(a.value("消息")).toBe("");
+  await a.type("消息", "继续编辑");
+  expect(a.value("消息")).toBe("继续编辑");
+  expect(a.enabled("发送")).toBe(true);
   expect(sent(a, "mcp").every((request) => request.body === "{}")).toBe(true);
 
   const b = await openSessionPanel(fixtures, "Peri登录对接问题", "继续任务吧");
