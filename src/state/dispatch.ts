@@ -234,7 +234,8 @@ export async function refreshDispatches() {
     if (next.length !== rows().length || next.some((r, i) => rows()[i] !== r)) rows.set(next);
     dispatchError.set("");
     if (JSON.stringify(received) !== JSON.stringify(plans())) plans.set(received);
-    later(next.some(inProgress) || received.some((p) => p.state === "pending") ? 550 : 15000);
+    later(next.some(inProgress) || received.some((p) => p.state === "pending" || p.state === "dispatched" &&
+      next.some((r) => r.root === p.quest && !r.parent && !r.returnId && r.state === "completed")) ? 550 : 15000);
   } catch {
     if (at !== epoch() || sequence !== request) return;
     dispatchError.set("任务状态暂时无法同步，正在重试");
