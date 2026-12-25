@@ -60,6 +60,28 @@ test("窄屏执行记录在消息区下方展开，关闭后仍可在原位查�
   expect(a.shows("搜索框源码")).toBe(true);
 });
 
+test("纯文本流不出现执行记录，收到计划后才可展开", async () => {
+  const a = await openWeb({ network: network({
+    ["POST " + endpoint + "send"]: {
+      body: started + frame({ type: "delta", text: "正在整理" }),
+      parts: [
+        { delay: 1200, body: frame({ type: "plan", entries: [{ content: "梳理主题", status: "in_progress" }] }) },
+        { delay: 3000, body: done("整理完毕") },
+      ],
+    },
+  }) });
+  await a.type("消息", "整理材料");
+  await a.press("发送");
+  await a.waitUntil(() => a.texts().join("").includes("正在整理"));
+  expect(a.shows("label:执行记录")).toBe(false);
+  await a.waitFor("梳理主题");
+  await a.press("label:执行记录");
+  expect(a.shows("id:execution-panel >> text:梳理主题")).toBe(true);
+  expect(a.shows("0 次调用")).toBe(false);
+  expect(a.shows("详情见执行记录")).toBe(false);
+  await a.press("停止生成");
+});
+
 test("运行中按 Esc 先关执行记录，不中断任务", async () => {
   const a = await openWeb({ network: network({
     ["POST " + endpoint + "send"]: {

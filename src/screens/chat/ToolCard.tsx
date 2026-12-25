@@ -1,4 +1,4 @@
-import { Scroll, Text, View, signal, effect, token } from "nsh";
+import { Scroll, Text, View, signal, token } from "nsh";
 import type { ToolEntry, ToolTodo } from "../../domain";
 import { copy } from "../../client/system";
 import { fail } from "../../state/shell";
@@ -15,22 +15,6 @@ const statusText = (status: ToolEntry["status"]) =>
         : status === "pending"
           ? "等待"
           : "运行中";
-
-function executionLabel(value?: string) {
-  switch (value) {
-    case "completed":
-    case undefined: return "";
-    case "pending": return "等待执行";
-    case "running":
-    case "in_progress": return "执行中";
-    case "failed": return "执行失败";
-    case "cancelled": return "已取消";
-    case "timeout":
-    case "timed_out": return "执行超时";
-    case "stopped": return "已停止";
-    default: return value;
-  }
-}
 
 const mono = "Menlo, ui-monospace, monospace";
 const originalName = (name: string) => name.replace(/^mcp__(workspace|peri)__/, "");
@@ -109,14 +93,6 @@ function summarize(tool: ToolEntry) {
   if (name === "Task" || name === "Agent") return text("description") || text("prompt");
   const first = Object.values(row).find((value) => typeof value === "string");
   return typeof first === "string" ? short(first, 120) : "";
-}
-
-function duration(ms: number | undefined) {
-  if (ms == null) return "";
-  if (ms < 1000) return Math.round(ms) + "ms";
-  if (ms < 60_000) return (ms / 1000).toFixed(1) + "s";
-  const minutes = Math.floor(ms / 60_000);
-  return minutes + "m " + Math.round((ms % 60_000) / 1000) + "s";
 }
 
 export function PlanRows(p: { items: ToolTodo[] }) {
@@ -204,30 +180,15 @@ function Replacement(p: { before: string; after: string }) {
   );
 }
 
-const vacant: ToolEntry = { id: "", name: "", status: "completed" };
-
-export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean; planVisible?: boolean }) {
+export function ToolCard(p: { tool: () => ToolEntry; planVisible?: boolean }) {
   const open = signal(false);
-  const tool = () => p.tool() ?? vacant;
-  // Live patches replace the object but retain its call ID. Historical
-  // owners may even reuse an ID across different turns.
-  let owner: string | ToolEntry | undefined;
-  effect(() => {
-    const next = p.live ? p.tool()?.id : p.tool();
-    if (owner !== next) open.set(false);
-    owner = next;
-  });
+  const tool = p.tool;
   const failed = () => !!tool().isError || tool().status === "failed";
   const state = () => statusText(failed() ? "failed" : tool().status);
   const input = () => {
     const value = tool().rawInput;
     return typeof value === "string" ? value : JSON.stringify(value, null, 2);
   };
-  const extra = () => [
-    tool().taskId ? "任务 " + tool().taskId : "",
-    executionLabel(tool().executionStatus),
-    tool().exitCode != null ? "退出码 " + tool().exitCode : "",
-  ].filter(Boolean).join("  ·  ");
   return (
     <View style={{
       gap: 7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 11, borderWidth: 1,
@@ -241,11 +202,8 @@ export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean;
           {action(tool().name)}
         </Text>
         <Text style={{ fontSize: 12.5, color: token("secondary-foreground"), flex: 1, numberOfLines: 1, fontFamily: mono }}>
-          {summarize(tool()) || tool().title}
+          {summarize(tool())}
         </Text>
-        <If when={tool().durationMs != null}>
-          <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{duration(tool().durationMs)}</Text>
-        </If>
         <If when={tool().status === "completed" && !failed()}
           else={<Text style={{ color: failed() ? token("destructive") : token("muted-foreground"), fontSize: 12 }}>{state()}</Text>}>
           <Icon name="check" tone="primary" size={15} />
@@ -255,26 +213,6 @@ export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean;
       <If when={tool().todos?.length && (!p.planVisible || open())}>
         <PlanRows items={tool().todos ?? []} />
       </If>
-      <Each of={open() || failed() ? tool().changes ?? [] : []}>
-        {(change) => (
-          <View style={{ ...row, gap: 9 }}>
-            <Text style={{ fontSize: 12.5, color: token("foreground"), flex: 1, numberOfLines: open() ? undefined : 1, userSelect: "text" }}>
-              {change().path || "变更"}
-            </Text>
-            <Text style={{ fontSize: 12, color: token("primary") }}>+{change().added}</Text>
-            <Text style={{ fontSize: 12, color: token("destructive") }}>−{change().removed}</Text>
-          </View>
-        )}
-      </Each>
-      <If when={open() && extra()}>
-        <Text style={{ color: token("muted-foreground"), fontSize: 12, numberOfLines: open() ? undefined : 1, userSelect: "text" }}>{extra()}</Text>
-      </If>
-      <If when={(open() || failed()) && (tool().images || tool().imagesOmitted)}>
-        <Text style={{ fontSize: 12, color: token("muted-foreground") }}>
-          {"图片 × " + (tool().images ?? 0)}
-          {tool().imagesOmitted ? " · 另有 " + tool().imagesOmitted + " 张未展示" : ""}
-        </Text>
-      </If>
       <If when={open()} else={
         <If when={failed() && tool().output}>
           <Text style={{
@@ -283,13 +221,10 @@ export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean;
           }}>{tool().output}</Text>
         </If>
       }>
-        <If when={tool().title && tool().title !== tool().name}>
-          <Text style={{ color: token("secondary-foreground"), fontSize: 13, userSelect: "text" }}>{tool().title}</Text>
-        </If>
         <Each of={tool().locations ?? []}>
           {(loc) => (
             <Text style={{ color: token("secondary-foreground"), fontSize: 12, userSelect: "text", fontFamily: mono }}>
-              {loc().path + (loc().line == null ? "" : ":" + loc().line)}
+              {loc().path}
             </Text>
           )}
         </Each>
@@ -299,12 +234,12 @@ export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean;
         <If when={tool().rawInput != null}><Detail title="调用参数" value={input()} /></If>
         <If when={tool().output}><Detail title="执行输出" value={tool().output ?? ""} failed={failed()} /></If>
         <Text style={{ fontSize: 12, color: token("muted-foreground"), userSelect: "text" }}>
-          {tool().name + "  ·  调用 ID  " + tool().id + (tool().outputRef ? "  ·  输出引用  " + tool().outputRef : "")}
+          {tool().name + "  ·  调用 ID  " + tool().id}
         </Text>
       </If>
-      <If when={open() && (tool().inputTruncated || tool().outputTruncated || tool().executionOutputTruncated)}>
+      <If when={open() && (tool().inputTruncated || tool().outputTruncated)}>
         <Text style={{ fontSize: 12, color: token("muted-foreground") }}>
-          {[tool().inputTruncated ? "参数" : "", tool().outputTruncated || tool().executionOutputTruncated ? "输出" : ""].filter(Boolean).join("、") + "已截断"}
+          {[tool().inputTruncated ? "参数" : "", tool().outputTruncated ? "输出" : ""].filter(Boolean).join("、") + "已截断"}
         </Text>
       </If>
     </View>

@@ -1,5 +1,4 @@
 import { List, Scroll, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
-import type { Message } from "../../domain";
 import { historyWindow } from "./historyWindow";
 import { activeThread, current, dotActive, navigate, project, setCurrent } from "../../state/workspace";
 import { drawer, panel, phone, show } from "../../state/shell";
@@ -16,8 +15,6 @@ import { ChatMessage, LiveReply } from "./ChatMessage";
 
 let closeOverlay: (() => boolean) | undefined;
 export const dismissThreadOverlay = () => closeOverlay?.() ?? false;
-
-const blank: Message = { role: "assistant", text: "" };
 
 function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnType<typeof executionPanel> }) {
   const { view, run } = p;
@@ -40,12 +37,18 @@ function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnTy
   closeOverlay = close;
   cleanup(() => { if (closeOverlay === close) closeOverlay = undefined; });
   keymap.bind("mod+f", find, { when: "always" });
-  function retry(index: number) {
+  function retryAction(index: number) {
+    if (!view.live() || index !== messages().length - 1) return;
+    const message = messages()[index];
+    if (!message?.failed) return;
     const previous = messages()[index - 1];
-    recover(messages()[index].retry ?? {
-      text: previous?.role === "user" ? previous.text : "", sources: [],
-    });
-    if (!panel()) focusDraft();
+    const input = message.retry ?? (previous?.role === "user" && previous.text &&
+      (!message.turnId || previous.turnId === message.turnId) ? { text: previous.text, sources: [] } : undefined);
+    if (!input) return;
+    return () => {
+      recover(input);
+      if (!panel()) focusDraft();
+    };
   }
 
   return (
@@ -115,8 +118,10 @@ function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnTy
       </If>
       <If when={view.error()}>
         <View style={{ ...row, ...maxWidth, gap: 10 }}>
-          <Text style={{ color: token("destructive"), fontSize: 14, flex: 1 }}>{view.error()}</Text>
-          <Button accessibilityLabel="重试本次读取" label="重试" icon="refresh-cw" onPress={view.retry} />
+          <Text style={{ color: token("destructive"), fontSize: 14, flex: 1 }}>{view.error()?.message}</Text>
+          <If when={view.error()?.retry}>
+            {(retry) => <Button accessibilityLabel="重试本次读取" label="重试" icon="refresh-cw" onPress={retry()} />}
+          </If>
         </View>
       </If>
       <List testID="conversation" each={messages()} ref={view.attach}
@@ -145,8 +150,9 @@ function Conversation(p: { view: ReturnType<typeof historyWindow>; run: ReturnTy
         )}>
         {(item, index) => (
           <View ref={view.cell(item)} style={{ ...maxWidth, backgroundColor: marked() === item() ? token("marked") : token("background"), borderRadius: 10 }}>
-            <ChatMessage inPanel={run.visible() && item() === run.recent()} message={() => messages().length ? item() : blank}
-              retry={view.live() && index() === messages().length - 1 ? () => retry(index()) : undefined} />
+            <If when={messages().length}>
+              <ChatMessage inPanel={run.visible() && item() === run.recent()} message={item} retry={retryAction(index())} />
+            </If>
           </View>
         )}
       </List>

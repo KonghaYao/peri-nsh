@@ -57,8 +57,8 @@ export function mount(node: HTMLElement): ChatBlock {
         maxTextSize: maxDiagramLength,
         maxEdges: 250,
         fontFamily: "system-ui, sans-serif",
-        theme: props.dark ? "dark" : "base",
-        themeVariables: props.dark ? {} : {
+        theme: "base",
+        themeVariables: {
           background: "#ffffff",
           primaryColor: "#f0f4fb",
           primaryTextColor: "#223554",

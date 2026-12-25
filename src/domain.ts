@@ -1,29 +1,16 @@
 type ToolStatus = "pending" | "in_progress" | "completed" | "failed" | "cancelled";
-type ToolChange = { path: string; added: number; removed: number; oldLines?: number; newLines?: number };
 export type ToolTodo = { content: string; status: string; activeForm?: string };
 export type ToolEntry = {
   id: string;
   name: string;
-  title?: string;
-  kind?: string;
   status: ToolStatus;
   rawInput?: unknown;
   inputTruncated?: boolean;
   output?: string;
   outputTruncated?: boolean;
   isError?: boolean;
-  images?: number;
-  imagesOmitted?: number;
-  changes?: ToolChange[];
   todos?: ToolTodo[];
-  locations?: { path: string; line?: number }[];
-  executionStatus?: string;
-  exitCode?: number;
-  outputRef?: string;
-  executionOutputTruncated?: boolean;
-  taskId?: string;
-  startedAt?: number;
-  durationMs?: number;
+  locations?: { path: string }[];
 };
 export type Usage = { used: number; size: number };
 export type Message = {

@@ -193,17 +193,10 @@ export function confirmRecovery() {
   recovery = undefined;
 }
 
-function applyTool({ type: _type, phase, ...frame }: ToolFrame) {
-  const at = Date.now();
+function applyTool({ type: _type, phase: _phase, ...frame }: ToolFrame) {
   updateLiveTools((list) => {
     const old = list.find((item) => item.id === frame.id);
-    const startedAt = old?.startedAt ?? at;
-    const next: ToolEntry = {
-      ...old,
-      ...frame,
-      startedAt,
-      ...(phase === "end" ? { durationMs: Math.max(0, at - startedAt) } : {}),
-    };
+    const next = { ...old, ...frame };
     return old ? list.map((tool) => (tool.id === frame.id ? next : tool)) : [...list, next];
   });
 }

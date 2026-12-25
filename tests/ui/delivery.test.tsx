@@ -111,6 +111,20 @@ test("取消等待历史立即释放编辑器，原有历史仍能完成", async
   expect(sent(a, "send")).toHaveLength(0);
 });
 
+test("失败的历史回复缺少相应输入时不提供恢复入口", async () => {
+  const a = await openWeb({ network: network({
+    [key + "load"]: { body: {
+      sessionId: "example-2", status: "idle", messages: [
+        { role: "user", turnId: "earlier", text: "另一轮请求" },
+        { role: "assistant", turnId: "failed", text: "回合执行失败", failed: true },
+      ],
+    } },
+  }) });
+  await a.press("打开 Peri登录对接问题");
+  await a.waitFor("回合执行失败");
+  expect(a.shows("恢复输入")).toBe(false);
+});
+
 test("停止请求被拒绝时仍接收正常结束帧", async () => {
   const a = await openWeb({ network: network({
     [key + "send"]: { body: started, parts: [{ body: done("正常结束"), delay: 1800 }] },

@@ -20,10 +20,10 @@ export function executionPanel(messages: () => Message[]) {
       if (m.role === "assistant" && (m.tools?.length || m.plan?.length)) return m;
     }
   });
-  const available = () => !!current() && (live() || !!recent());
-  const visible = () => open() && available();
   const tools = () => live() ? liveTools() : recent()?.tools;
   const plan = () => live() ? livePlan() : recent()?.plan;
+  const available = () => !!current() && !!(tools()?.length || plan()?.length);
+  const visible = () => open() && available();
   function dismiss() {
     if (!visible()) return false;
     open.set(false);
@@ -73,7 +73,9 @@ export function ExecutionPanel(p: { panel: Panel }) {
         <Text role="header" style={{ fontSize: 14, color: token("foreground"), fontWeight: 600, flex: 1 }}>
           {run.live() ? "本轮执行" : "最近执行"}
         </Text>
-        <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{summary()}</Text>
+        <If when={run.tools()?.length}>
+          <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{summary()}</Text>
+        </If>
         <IconButton icon="x" accessibilityLabel="关闭执行记录" onPress={run.dismiss} iconSize={17} />
       </View>
       <Scroll style={{ flex: 1 }} contentStyle={{ gap: 10, paddingBottom: 14 }}>

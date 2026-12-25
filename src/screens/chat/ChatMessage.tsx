@@ -84,10 +84,6 @@ function UsageNote(p: { value: Usage }) {
 }
 
 export function ExecutionSteps(p: { tools?: ToolEntry[]; plan?: ToolTodo[]; live?: boolean }) {
-  // Lazily allocate one reusable tool slot per cell. Do not pin tools
-  // from earlier messages or allocate an entire empty tool list.
-  const hasSlot = signal(false);
-  effect(() => { if (p.tools?.length) hasSlot.set(true); });
   const plan = () => p.plan ?? [];
   const completed = () => plan().filter((item) => item.status === "completed").length;
   return (
@@ -102,11 +98,10 @@ export function ExecutionSteps(p: { tools?: ToolEntry[]; plan?: ToolTodo[]; live
           <PlanRows items={plan()} />
         </View>
       </If>
-      <If when={hasSlot()}>
-        <View style={{ gap: 6, flexDirection: "column", display: p.tools?.length ? "flex" : "none" }}>
-          <ToolCard tool={() => p.tools?.[0]} live={p.live} planVisible={!!plan().length} />
-          <Each of={p.tools?.slice(1) ?? []} key={(t) => p.live ? t.id : t}>
-            {(t) => <ToolCard tool={t} live={p.live} planVisible={!!plan().length} />}
+      <If when={p.tools?.length}>
+        <View style={{ gap: 6 }}>
+          <Each of={p.tools ?? []} key={(t) => p.live ? t.id : t}>
+            {(t) => <ToolCard tool={t} planVisible={!!plan().length} />}
           </Each>
         </View>
       </If>
@@ -135,10 +130,8 @@ export function ChatMessage(p: { message: () => Message; live?: boolean; inPanel
       <If when={m().thought}>
         <Thought owner={p.live ? undefined : m()} text={m().thought ?? ""} live={!!p.live && !m().text && !ask()} />
       </If>
-      <If when={p.inPanel} else={
+      <If when={!p.inPanel}>
         <ExecutionSteps live={p.live} tools={m().tools} plan={m().plan} />
-      }>
-        <Text style={{ fontSize: 13, color: token("muted-foreground") }}>详情见执行记录</Text>
       </If>
       <View style={{
         display: user() || m().text ? "flex" : "none", flexDirection: "column",

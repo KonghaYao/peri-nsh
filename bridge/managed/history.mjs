@@ -118,7 +118,7 @@ function searchable(message) {
   for (const step of message.plan ?? []) fields.push(step.content)
   for (const tool of message.tools ?? []) {
     const input = tool.inputTruncated ? tool.rawInput.preview : JSON.stringify(tool.rawInput)
-    fields.push(tool.name, tool.title, tool.output, input)
+    fields.push(tool.name, tool.output, input)
     for (const step of tool.todos ?? []) fields.push(step.content)
     for (const location of tool.locations ?? []) fields.push(location.path)
   }

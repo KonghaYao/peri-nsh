@@ -2,7 +2,6 @@ export type ChatBlockProps = {
   kind: "mermaid" | "openui";
   source: string;
   streaming: boolean;
-  dark?: boolean;
 };
 
 export type ChatBlock = {
@@ -53,7 +52,7 @@ export function mountChatBlock(root: HTMLElement, suggest: (text: string) => voi
       const previous = latest;
       // In particular, an NSH resize can replay the exact same props.
       if (previous && previous.kind === props.kind && previous.source === props.source &&
-        previous.streaming === props.streaming && previous.dark === props.dark) return;
+        previous.streaming === props.streaming) return;
       latest = { ...props };
       const limit = props.kind === "mermaid" ? maxDiagramLength : 65_536;
       if (props.source.length > limit || !props.source.trim()) {
