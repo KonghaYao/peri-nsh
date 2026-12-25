@@ -15,7 +15,7 @@ function launchOptions(extra: Fixtures = {}): OpenOptions {
 }
 
 test("带 token 的地址自动进入工作台并清理地址栏", async () => {
-  const a = await open("./auto-entry.tsx", launchOptions());
+  const a = await open("../../App.launch-fixture.tsx", launchOptions());
   await a.waitFor("SuperAgent");
   expect(a.shows("连接你的工作区")).toBe(false);
   const calls = sent(a, "info");
@@ -28,7 +28,7 @@ test("带 token 的地址自动进入工作台并清理地址栏", async () => {
 
 test("已失效的 token 回落到配对入口且手动配对仍可用", async () => {
   let tokenAttempts = 0;
-  const a = await open("./auto-entry.tsx", launchOptions({
+  const a = await open("../../App.launch-fixture.tsx", launchOptions({
     ["POST " + endpoint + "info"]: (request: StubRequest) => {
       if (Object.values(request.headers).includes("Bearer " + launchToken)) {
         tokenAttempts++;

@@ -201,6 +201,7 @@ def exercise(page, enter, model, screens):
     check_page(settings)
     expect(page.get_by_test_id("conversation")).to_be_hidden()
     field("本地显示名").fill(PROFILE)
+    button("黑猫头像").click()
     # A debounced chat draft save may already be in flight.
     with page.expect_response(lambda r: r.url.endswith("/api/workspace/save")
                               and r.request.post_data_json["workspace"]["profile"] == PROFILE) as profile:
@@ -220,6 +221,7 @@ def exercise(page, enter, model, screens):
         page.reload()
     workspace = restored.value.json()["workspace"]
     assert workspace["profile"] == PROFILE
+    assert workspace["avatar"] == "cat"
     project_id = next(p["id"] for p in workspace["projects"] if p["title"] == PROJECT)
     assert workspace["sessions"][sid]["project"] == project_id
     assert {s["body"] for s in workspace["sources"] if s["project"] == project_id} == {NOTE, PRIVATE}
@@ -230,6 +232,10 @@ def exercise(page, enter, model, screens):
     sidebar.get_by_role("button", name="个人设置", exact=True).click()
     check_page(settings)
     expect(field("本地显示名")).to_have_value(PROFILE)
+    expect(button("黑猫头像")).to_have_attribute("aria-pressed", "true")
+    avatar = sidebar.get_by_role("button", name="个人设置", exact=True).locator("img")
+    expect(avatar).to_be_visible()
+    avatar.evaluate("img => img.decode()")
     capture("mini-settings")
     button("本地数据").click()
     expect(button("备份当前工作区")).to_be_visible()
@@ -238,6 +244,7 @@ def exercise(page, enter, model, screens):
         button("备份当前工作区").click()
     contents = backup.value.path().read_text(encoding="utf-8")
     snapshot = json.loads(contents)
+    assert snapshot["avatar"] == "cat"
     assert snapshot["profile"] == PROFILE and snapshot["sessions"][sid]["project"] == project_id
     assert REPLY not in contents and SUMMARY_REPLY not in contents
     button("快捷键与帮助").click()

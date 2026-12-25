@@ -1,4 +1,6 @@
 import { signal, Text, token, View } from "nsh";
+import type { AvatarId } from "../../domain";
+import { defaultAvatar } from "../../ui/avatar";
 import { data } from "../../state/workspace";
 import { openPage, page, phone } from "../../state/shell";
 import { row } from "../../ui/controls";
@@ -15,8 +17,9 @@ const sections = [
 ] as const;
 
 export function SettingsWorkspace() {
-  // Keep an unsubmitted display name between tabs. Pairing secrets stay in Connect.
+  // Keep profile drafts between tabs. Pairing secrets stay in Connect.
   const name = signal(data().profile);
+  const avatar = signal<AvatarId>(data().avatar ?? defaultAvatar);
   return (
     <WorkspacePage testID="settings-workspace" title="设置"
       tabs={
@@ -30,7 +33,9 @@ export function SettingsWorkspace() {
           </Each>
         </View>
       }>
-      <If when={page() === "profile"}><Profile name={name()} onChange={name.set} /></If>
+      <If when={page() === "profile"}>
+        <Profile name={name()} onChange={name.set} avatar={avatar()} onAvatar={avatar.set} />
+      </If>
       <If when={page() === "connect"}><Connect /></If>
       <If when={page() === "storage"}><LocalData /></If>
       <If when={page() === "help"}><Help /></If>

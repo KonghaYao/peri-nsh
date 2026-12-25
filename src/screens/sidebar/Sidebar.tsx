@@ -14,10 +14,10 @@ import { newProject } from "../../state/projectDraft";
 import { miniMode } from "../../state/connection";
 import {
   Brand,
-  centered,
   hover,
   row,
 } from "../../ui/controls";
+import { Avatar, defaultAvatar } from "../../ui/avatar";
 import { Button, Icon, IconButton, type Glyph, type IconTone } from "../../ui/index";
 import { SidebarTree } from "./SidebarTree";
 import { SidebarResize } from "./SidebarResize";
@@ -89,9 +89,7 @@ function Footer() {
         style={{ ...transition(), ...row, height: 54, paddingHorizontal: 10, gap: 10, flex: 1, borderRadius: 10,
           backgroundColor: settingsOpen() && page() !== "connect" ? token("accent") : undefined }}
       >
-        <View style={{ ...centered, width: 30, height: 30, borderRadius: 15, backgroundColor: token("avatar-surface") }}>
-          <Text style={{ color: token("avatar-foreground"), fontSize: 14 }}>{Array.from(name())[0].toUpperCase()}</Text>
-        </View>
+        <Avatar avatar={data().avatar ?? defaultAvatar} name={name()} size={30} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={{ fontSize: 14, color: token("foreground"), numberOfLines: 1 }}>{name()}</Text>
           <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>Mini · {label()}</Text>

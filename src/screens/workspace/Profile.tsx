@@ -1,5 +1,7 @@
 import { transition } from "../../ui/motion";
 import { Text, View, token } from "nsh";
+import type { AvatarId } from "../../domain";
+import { Avatar } from "../../ui/avatar";
 import { close, fail, openPage, phone, show } from "../../state/shell";
 import { desktopAvailable } from "../../state/connection";
 import { launchDesktop, origin, web } from "../../client/api";
@@ -8,7 +10,7 @@ import { newProject } from "../../state/projectDraft";
 import { data, change, flushAndNotify } from "../../state/workspace";
 import { recents, threads } from "../../state/sessions";
 import { centered, hover, row } from "../../ui/controls";
-import { Button, Icon, Input, ListItem, Separator } from "../../ui/index";
+import { Button, Icon, Input, ListItem, Separator, Tooltip } from "../../ui/index";
 
 function SessionLink(p: { archive?: boolean; count: number }) {
   const label = p.archive ? "归档聊天" : "Peri 会话";
@@ -23,25 +25,50 @@ function SessionLink(p: { archive?: boolean; count: number }) {
   );
 }
 
-export function Profile(p: { name: string; onChange: (value: string) => void }) {
-  const saved = () => data().profile.trim() || "本地用户";
+const portraits = [
+  { id: "robin", label: "知更鸟" },
+  { id: "cat", label: "黑猫" },
+  { id: "olive", label: "橄榄树" },
+  { id: "sail", label: "帆船" },
+  { id: "initial", label: "名字首字" },
+] as const;
+
+export function Profile(p: {
+  name: string; onChange: (value: string) => void;
+  avatar: AvatarId; onAvatar: (value: AvatarId) => void;
+}) {
+  const name = () => p.name.trim() || data().profile;
   const valid = () => !!p.name.trim() && p.name.trim().length <= 40;
   const submit = () => {
     if (!valid()) return;
     const profile = p.name.trim();
     p.onChange(profile);
-    change({ profile });
-    void flushAndNotify("显示名已保存");
+    change({ profile, avatar: p.avatar });
+    void flushAndNotify("个人设置已保存");
   };
   return (
     <View style={{ paddingTop: phone() ? 4 : 10, gap: 28 }}>
-      <View style={{ ...row, gap: 16 }}>
-        <View style={{ ...centered, width: 58, height: 58, borderRadius: 29, backgroundColor: token("avatar-surface") }}>
-          <Text style={{ color: token("avatar-foreground"), fontSize: 24 }}>{Array.from(saved())[0].toUpperCase()}</Text>
+      <View style={{ ...row, flexWrap: "wrap", gap: 16 }}>
+        <View style={{ ...row, flex: 1, minWidth: 224, gap: 16 }}>
+          <Avatar avatar={p.avatar} name={name()} size={58} />
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={{ fontSize: 21, lineHeight: 28, color: token("foreground"), numberOfLines: 1 }}>{name()}</Text>
+            <Text style={{ fontSize: 14, lineHeight: 21, color: token("muted-foreground") }}>仅在当前工作区显示</Text>
+          </View>
         </View>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={{ fontSize: 21, lineHeight: 28, color: token("foreground"), numberOfLines: 1 }}>{saved()}</Text>
-          <Text style={{ fontSize: 14, lineHeight: 21, color: token("muted-foreground") }}>仅在当前工作区显示</Text>
+        <View style={{ ...row, gap: 8 }}>
+          <Each of={portraits}>
+            {(item) => (
+              <View role="button" accessibilityLabel={item().label + "头像"}
+                accessibilityState={{ pressed: item().id === p.avatar }}
+                tooltip={<Tooltip label={item().label} />} class={hover}
+                onPress={() => p.onAvatar(item().id)}
+                style={{ ...centered, ...transition(), width: 48, height: 48, borderRadius: 24,
+                  borderWidth: 2, borderColor: item().id === p.avatar ? token("primary") : "transparent" }}>
+                <Avatar avatar={item().id} name={name()} size={38} />
+              </View>
+            )}
+          </Each>
         </View>
       </View>
       <View style={{ gap: 10 }}>

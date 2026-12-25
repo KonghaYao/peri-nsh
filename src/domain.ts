@@ -1,3 +1,6 @@
+import type { AvatarId } from "../shared/workspace.mjs";
+
+export type { AvatarId };
 type ToolStatus = "pending" | "in_progress" | "completed" | "failed" | "cancelled";
 export type ToolTodo = { content: string; status: string; activeForm?: string };
 export type ToolEntry = {
@@ -76,6 +79,7 @@ export type Workspace = {
   queued?: Record<string, Draft>;
   project: string;
   profile: string;
+  avatar?: AvatarId;
   sessions: Record<string, SessionLink>;
   lastProject?: string | null;
   sidebarWidth?: number;

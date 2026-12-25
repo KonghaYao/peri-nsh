@@ -5,6 +5,50 @@ const settings = (label: string) => "id:settings-workspace >> label:" + label;
 const sessions = (label: string) => "id:sessions-workspace >> label:" + label;
 const sidebar = (label: string) => "id:sidebar >> label:" + label;
 
+test("头像可预览、跨标签保留，保存后同步到侧栏，离开时丢弃未保存的选择", async () => {
+  const server = workspaceServer();
+  const a = await openWeb({ network: network({}, server) });
+  await a.press(sidebar("个人设置"));
+  expect(a.accessibility(settings("知更鸟头像"))?.pressed).toBe("true");
+  await a.press(settings("黑猫头像"));
+  await a.press(settings("本地数据"));
+  await a.press(settings("个人设置"));
+  expect(a.accessibility(settings("黑猫头像"))?.pressed).toBe("true");
+  expect(server.workspace?.avatar).toBe(undefined);
+  await a.press(settings("保存"));
+  await a.waitUntil(() => server.workspace?.avatar === "cat");
+  await a.press(settings("帆船头像"));
+  await a.press(settings("返回工作区"));
+  await a.press(sidebar("个人设置"));
+  expect(a.accessibility(settings("黑猫头像"))?.pressed).toBe("true");
+  await a.press(settings("名字首字头像"));
+  await a.press(settings("保存"));
+  await a.waitUntil(() => server.workspace?.avatar === "initial");
+  expect(a.shows("id:sidebar >> text:K")).toBe(true);
+});
+
+test("插画资源不可用时显示名字首字，原有选择不变", async () => {
+  const server = workspaceServer({ ...fixture(), avatar: "sail" });
+  const a = await openWeb({ network: network({}, server) });
+  await a.failImages("asset:/*.webp");
+  await a.press(sidebar("个人设置"));
+  expect(a.shows(settings("帆船头像") + " >> text:K")).toBe(true);
+  expect(a.accessibility(settings("帆船头像"))?.pressed).toBe("true");
+  expect(server.saves).toBe(0);
+});
+
+test("320 像素窄屏可逐一选择全部头像", async () => {
+  const a = await openWeb({ width: 320, height: 640 });
+  await a.press("打开侧栏");
+  await a.press(sidebar("个人设置"));
+  for (const name of ["知更鸟", "黑猫", "橄榄树", "帆船", "名字首字"]) {
+    const target = settings(name + "头像");
+    expect(a.layout(target)).toMatchObject({ width: 48, height: 48, clipped: false });
+    await a.press(target);
+    expect(a.accessibility(target)?.pressed).toBe("true");
+  }
+});
+
 test("设置页保存显示名，搜索层不丢输入，返回聊天不重载、不误发", async () => {
   const server = workspaceServer();
   const a = await openWeb({ network: network({}, server) });

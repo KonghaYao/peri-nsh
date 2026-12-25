@@ -1,4 +1,5 @@
 export type WorkspaceSourceKind = "note" | "link" | "file";
+export type AvatarId = "robin" | "cat" | "olive" | "sail" | "initial";
 export interface WorkspaceProjectGit {
   url: string;
 }
@@ -35,6 +36,7 @@ export interface WorkspaceData {
   queued?: Record<string, WorkspaceDraft>;
   project: string;
   profile: string;
+  avatar?: AvatarId;
   sessions: Record<string, WorkspaceSessionLink>;
   lastProject?: string | null;
   sidebarWidth?: number;

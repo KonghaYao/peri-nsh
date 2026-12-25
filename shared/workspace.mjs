@@ -130,6 +130,7 @@ export function cleanWorkspace(w) {
       : {}),
     project: w.project,
     profile: w.profile,
+    ...(['robin', 'cat', 'olive', 'sail', 'initial'].includes(w.avatar) ? { avatar: w.avatar } : {}),
     sessions: Object.fromEntries(
       Object.entries(w.sessions).map(([id, s]) => [
         id,
