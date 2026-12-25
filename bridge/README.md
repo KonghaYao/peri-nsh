@@ -94,6 +94,10 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | `/api/mcp/uninstall` | 传 `localName`、`entryTag` 和可选 `sessionId`，卸载全局受管条目并返回收据。 |
 | `/api/mcp/update` | 传 `localName`、精确 `version`、`planTag` 和可选 `sessionId`，更新全局受管条目并返回收据。 |
 | `/api/mcp/doctor` | 传可选 `localName`、`deep`，读取 MCP 诊断报告；`deep=true` 必须同时指定 `localName`。 |
+| `/api/tasks/create` | 传 `from`、`to`、原始 `quest`、目标 `turn`、`text` 和布尔值 `wake`。两个回合标识都是完整的 `turn_input_<UUID>`。返回已保存的委派记录。 |
+| `/api/tasks/list` | 返回 `{tasks}`，含路由、状态、可用的短摘要、父任务和回报关联。 |
+| `/api/tasks/cancel` | 传 `turn`，仅撤销未投递的排队任务。已开始投递时返回 409。 |
+| `/api/tasks/read` | 传 `turn`，将该项新结果标为已读。 |
 | `/api/send` | 传 `turnId`、`sessionId` 和非空 `text`，返回 NDJSON。按 Mini 持久化的 UTF-8 JSON 计算，含文本转义、角色和输入 UUID，最多 1 MiB。 |
 | `/api/resume` | 传 `sessionId` 和历史中的活动 `turnId` 继续读取回合，不重复提交输入。若旧输入超过 Mini 的存储上限，网关仍按根消息的稳定 ID 归属回复与工具记录，无法还原已截断的正文。 |
 | `/api/cancel` | 传 `sessionId` 和 `turnId` 请求取消。桥将对应的 Mini 回合 ID 作为 `turn_id` 交给网关核对，目标已变化时返回 409。结果以后续回合终态为准。 |
@@ -116,6 +120,16 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 桥按 UTF-8 字节增量读取 Mini 的 SSE，单帧含分隔符最多 4 MiB。单行同样受此上限约束。收到超限帧、无效 JSON 或错误的数据结构时，桥通过协议错误结束读取，避免把格式错误当作断线反复重连。
 
 工作区快照按规范化工作目录保存在 `$XDG_CONFIG_HOME/peri-nsh/workspaces/<sha256(cwd)>.json`（默认 `~/.config/peri-nsh/workspaces/`），不写入 `--cwd` 项目目录。目录权限 0700（已存在目录也会在写入时收紧为 0700）、文件和临时文件 0600，先以独占方式写入临时文件再 rename 原子替换，失败时清理临时文件。保存的读-改-写由跨进程目录锁串行化，并核对 `baseRevision` 生成新 `revision`；冲突返回 409 `workspace_conflict`。损坏或结构无效的文件返回 500 `workspace_unreadable` 并附带原字节 `raw` 供客户端备份，服务端不会覆盖原文件。服务端已有记录时以后端为准，不读取旧数据覆盖。桌面端同样通过 bridge API 读写工作区；旧桌面 `process.dataDir/workspaces/` 快照与旧 Web `localStorage` 仅在服务端无记录时由客户端一次性导入（桌面快照优先于过期的 Storage/localStorage），成功后旧桌面快照归档为 `.migrated` 备份且不再重复导入、旧 Storage/localStorage 键移除；导入或保存失败时保留旧数据并提供导出恢复入口。
+
+## 团队任务
+
+`/api/info` 中的 `coordination: true` 表示 bridge 提供独立调度。旧服务仍使用原先的前台分派路径。任务接口沿用同一工作台的配对与实例验证。创建时核对首席、项目、成员和 Quest 的真实用户消息，投递前复核成员资格及工作目录。每个工作台都属于同一个本机用户，角色检查不提供多用户权限隔离。
+
+[协调服务](coordination.mjs)以接收会话为单位调度。首席确认后先写入 `queued`，开始投递前改为 `submitting`。Mini 确认接收后进入 `active`，等待交互时显示 `waiting`。发送与回报使用各自稳定的输入键。服务重启时按会话和完整回合核对。未确认投递且 Mini 明确报告缺失时复用原键和原正文。已确认回合丢失时转为 `unknown` 并独立复查。工具造成的外部副作用没有全局恰好一次保证。
+
+[本机调度记录](task-store.mjs)位于工作区快照旁的 `<快照文件名>.tasks.json`，文件权限 0600，大小上限 32 MiB。记录按原子替换写入。跨进程按接收人锁定投递，文件写锁只覆盖短事务。待发正文包含成员的项目说明或已授权回报，得到接收确认、明确失败或撤销后清除。服务端在读取记录失败时保留原文件，错误响应不回显存储正文。
+
+自动唤醒只在确认单项任务时选择。只引用该回合的任务文字和最终可见答复，不附带思考、工具调用、附件或其他聊天。回报最多取任务开头 160 个字符和答复开头 24,000 个字符，完整内容仍可在成员会话中查看。没有可用正文时保留结果提醒，取消或失败不唤醒。回报使用首席的现有会话及其工具策略。汇总提示要求只总结，工具权限仍由模型运行环境控制。
 
 ## Git 克隆与 GitHub 仓库列表
 
@@ -275,7 +289,7 @@ Peri Rust 宿主与 bridge 不共享写锁。与官方 TUI 同时写入时，在
 ## 代码入口
 
 - [server.mjs](server.mjs) 组装服务和命令行入口。[mini.mjs](mini.mjs) 管理 Mini 进程与连接。
-- [http/](http/) 负责请求校验、静态文件与前台回合的独占和释放。
+- [http/](http/) 负责请求校验、静态文件、按会话预留执行权和按回合路由控制请求。
 - [managed/transport.mjs](managed/transport.mjs) 组合 Managed Agents 客户端、会话操作、历史分页和事件流，并把 MCP 调用委托给本地 [mcp/service.mjs](mcp/service.mjs)。[projection.mjs](managed/projection.mjs) 把上游数据转换为工作台消息，[mcp.mjs](managed/mcp.mjs) 负责 MCP 白名单投影与错误码表；[mcp/](mcp/) 包含 settings 读写、Registry 客户端、纯转换、短标签/游标、静态 Doctor 和组合服务。
 - [errors.mjs](errors.mjs) 统一错误类型、脱敏和对外错误码。输入大小限制与界面共用 [input-size.mjs](../shared/input-size.mjs)。
 
