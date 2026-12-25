@@ -33,7 +33,7 @@ mise -E mini exec -- npm start -- --cwd /path/to/project
 
 ### 桌面客户端（client target，显式 opt-in）
 
-原生桌面客户端不会随默认 dev 或 test 运行，需要显式调用 `client:dev`。`desktop` 保留为兼容别名，指向同一命令。
+原生桌面客户端不会随默认 dev 或 test 运行，需要显式调用 `client:dev`。服务配置了桌面程序时，网页的「更多」菜单会提供「打开桌面应用」。桌面端可从「更多」直接打开网页版。`desktop` 保留为兼容别名，指向同一命令。
 
 从源码直接启动或执行 macOS 打包脚本前，先构建一次聊天预览资源。已执行完整 Web 构建可跳过第一行。修改 `web/` 后请重新构建。没有 mise 时，安装上述依赖后可用 `npm run build:chat`。
 
@@ -61,7 +61,7 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 
 ## 聊天正文与执行记录
 
-聊天默认保留项目树、会话正文和底部输入框。生成中或当前已加载的消息有工具记录、任务计划时，点标题栏的「执行记录」查看本轮或最近一次执行。宽屏在右侧展开，窄屏放在消息和输入框之间。关闭后工具卡回到原消息。Esc 优先关闭前景交互和面板，切换会话会收起面板。
+聊天默认保留项目树、会话正文和底部输入框。本轮有工具调用或任务计划时，标题栏会出现「执行记录」。回复结束后，可以在这里查看已加载消息中最近一次执行。宽屏在右侧展开，窄屏放在消息和输入框之间。关闭后工具卡回到原消息。Esc 优先关闭前景交互和面板，切换会话会收起面板。
 
 - 助手回复支持流式 Markdown、表格、引用和代码复制。用户输入按原文显示。复制整条回复或导出时保留原始内容。
 - `mermaid` 和 `mmd` 代码块可预览，点图放大或缩小。包含外部资源、交互指令或不支持的样式时显示源码。
@@ -83,7 +83,7 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 | 工具与风险 | 工具卡按调用标识更新。展开核对参数、输出、错误和可用的编辑替换预览。回答单选、多选和文本问题。授权只对当前请求有效，关窗拒绝授权，问答可跳过或取消。 |
 | 待发送与停止 | 生成中可显式加入一条待发消息、取回或取消。仅在原会话仍处于前台且本轮正常结束时自动继续。中断、切换会话或重开后需取回再发送。停止按钮请求取消，界面等待网关确认终态。 |
 | 搜索与恢复 | Ctrl/⌘+K 检索项目、来源、标题和本次已打开的聊天正文，也可选择搜索其他聊天正文。Ctrl/⌘+F 由本机服务查找整个会话的消息和工具内容。上、下键按钮循环定位，向两侧滚动按需补页。Ctrl/⌘+Shift+O 新建会话。重新打开会话时读取历史并续接仍活动的回合。 |
-| 模型与导出 | 创建会话前可指定服务端支持的模型 ID，留空使用默认模型。已有会话保留原模型。分享前可按页预览 Markdown。复制和导出会包含整份内容，注意其中可能包含资料正文。 |
+| 模型与导出 | 创建会话前可指定服务端支持的模型 ID，留空使用默认模型。已有会话只显示服务返回的模型名称。分享前可按页预览 Markdown。复制和导出会包含整份内容，注意其中可能包含资料正文。 |
 
 会话和工具历史来自 Mini。项目归属、顺序、来源、偏好、草稿和待发消息由本机 bridge 服务端持久化，不再写入浏览器 `localStorage`：服务端按规范化工作目录的 SHA-256 隔离文件，放在 `$XDG_CONFIG_HOME/peri-nsh/workspaces/`（默认 `~/.config/peri-nsh/workspaces/`），目录 0700、文件 0600，使用原子替换和跨进程锁。每个 workspace 快照经共享校验后序列化总大小上限 8 MiB（资料仍单独限制 3 MiB），保存请求体上限为 8 MiB + 64 KiB。每次保存携带 `baseRevision`，另一窗口已更新时返回冲突，当前窗口保留未保存的草稿，请先备份再重开。
 
@@ -91,7 +91,7 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 
 ### 整理侧栏
 
-- 拖动项目或会话调整顺序，把会话放到项目名上即可移入该项目。边缘可自动滚动，Esc 取消。也可用行尾菜单或 Alt+方向键调整。
+- 有可用的移动目标时，行尾会显示整理菜单。拖动项目或会话可调整顺序，把会话放到项目名上即可移入该项目。边缘可自动滚动，Esc 取消。也可用行尾菜单或 Alt+方向键调整。
 - 拖动分隔条调宽，聚焦后可按左右键微调，双击或 Home 恢复默认。窄屏改用抽屉和整理菜单，手指滑动保留给滚动。
 - NSH 0.11.0 的 `View.pan` 负责拖动手势，落点与插入提示共用同一套行坐标计算。视觉与交互遵循[前端规范](docs/standards/nsh.md)。
 
@@ -109,10 +109,9 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 
 MCP 管理面板由 Sidebar 的 plug 入口、「更多」中的「MCP 管理」和 `/mcp` 打开，无会话时也可使用。面板包含「Installed（默认）」「Market」两个页签；默认只读取 Peri 全局持久配置，不预取 Market，也不轮询。所有 MCP 读写由 nsh 的 Node 后端直接完成：读取/原子写入 Peri 全局 settings 中 `mcpServers`（兼容嵌套/顶层/Dual 布局并在首次写入时迁移顶层布局），并直接访问本机 settings 配置的 Peri Registry（默认 `peri-market` / `https://mcp-market.netlify.app`）；Mini 只负责聊天与历史，不参与 MCP。展示、展开或查看详情只展示白名单字段，不渲染 headers、env、凭据、未知原始字段或原始 JSON。
 
-- **Peri 全局配置（Installed）**：展示名称、传输、启用/禁用状态、Registry 来源别名（`sourceAlias`，缺失时回退 `source`）、版本、本机名与可卸载项。`writable=false`（环境注入或文件不可写）时显示只读提示并禁用安装/卸载/更新；写请求返回 `403 mcp_config_read_only`。卸载需确认，仅限 Registry 管理的受控条目，保留空映射，不处理手工/内置项；写入只影响新的宿主装配，当前活跃会话不会热更新，不会自动重启。
-- **当前会话**：明确显示不可用说明——当前版本不提供会话内 MCP 视图，无法查看在线工具、连接状态或热应用；这里只管理全局持久配置。面板不请求会话 MCP 接口，旧客户端带 `sessionId` 的读取会收到 `403 mcp_session_unsupported`，写入仍提交但回执固定为 `runtime.status="skipped"`。
-- **Market**：进入页签才加载，展示来源别名/地址、标题/名称、描述、版本与状态（`deprecated` 显示警告）。支持搜索（非空至少 3 个 Unicode 字符，短搜索错误可重试）、短游标分页和精确 `name + version` 详情；多来源配置显示选择器且切换时清空游标与详情，单来源不增加控件。已安装徽标按规范化 `(source, registry.name)` 匹配；URL 只来自本机配置，不能输入任意 Registry URL。
-- **安装计划与写入**：Market 详情展示安全安装计划（`kind`、`transport`、`targetDisplay`、`registryType`、`registryBaseUrl`、`identifier`、`version`、`runtimeHint`、`warnings`）。可安装候选为无需凭据的公网 HTTPS Streamable HTTP（或真实回环 HTTP）与严格 npm/stdio 包；拒绝明文公网 HTTP、userinfo/query/fragment、不支持的 transport、非精确版本、需要必需 env/secret/header 输入的候选。nsh 只写全局 settings，不执行命令或 npm，不接收请求中的配置/来源/命令，也不会写入 headers、env 或凭据；npm/stdio 包由 Peri 宿主在以后装配时以本机用户权限运行。本机名称规则与后端一致（非空、ASCII 字母数字/下划线/连字符、最多 4096 字符、拒绝 `peri`/`workspace` 等保留名；前后端共用上限常量，不预先截断名称/版本/标签/游标）。安装/更新先确认，文案明确仅写入 Peri 全局配置、当前活跃会话不会热更新；写回执如实显示 `skipped`，不显示“已应用”或“当前会话已连接”。提交中防重复，写后重读全局；结果未知（504/超时/网络）不自动重试并提示先核对配置。关闭弹窗不会中止已发送写入，也不代表撤回。
+- **Peri 全局配置（Installed）**：展示名称、传输、启用/禁用状态、Registry 来源别名（`sourceAlias`，缺失时回退 `source`）、版本、本机名与可卸载项。`writable=false`（环境注入或文件不可写）时显示只读提示，隐藏安装入口并禁用卸载和更新；写请求返回 `403 mcp_config_read_only`。卸载需确认，仅限 Registry 管理的受控条目，保留空映射，不处理手工/内置项；写入只影响新的宿主装配，当前活跃会话不会热更新，不会自动重启。
+- **Market**：进入页签才加载，展示来源别名/地址、标题/名称、描述、版本与状态（`deprecated` 显示警告）。支持搜索（非空至少 3 个 Unicode 字符，过短或过长时提示修改关键词）、短游标分页和精确 `name + version` 详情；多来源配置显示选择器且切换时清空游标与详情，单来源不增加控件。已安装徽标按规范化 `(source, registry.name)` 匹配；URL 只来自本机配置，不能输入任意 Registry URL。
+- **安装计划与写入**：Market 详情展示安全安装计划（`kind`、`transport`、`targetDisplay`、`registryType`、`registryBaseUrl`、`identifier`、`version`、`runtimeHint`、`warnings`）。可安装候选为无需凭据的公网 HTTPS Streamable HTTP（或真实回环 HTTP）与严格 npm/stdio 包；拒绝明文公网 HTTP、userinfo/query/fragment、不支持的 transport、非精确版本、需要必需 env/secret/header 输入的候选。nsh 只写全局 settings，不执行命令或 npm，不接收请求中的配置/来源/命令，也不会写入 headers、env 或凭据；npm/stdio 包由 Peri 宿主在以后装配时以本机用户权限运行。本机名称规则与后端一致（非空、ASCII 字母数字/下划线/连字符、最多 4096 字符、拒绝 `peri`/`workspace` 等保留名；前后端共用上限常量，不预先截断名称/版本/标签/游标）。安装/更新先确认，文案明确仅写入 Peri 全局配置、当前活跃会话不会热更新；回执区分已保存、配置没有变化和未确认。提交中防重复，面板仍打开时才重读全局配置；结果未知（504/超时/网络）不自动重试并提示先核对配置。关闭弹窗不会中止已发送写入，也不代表撤回。
 - **检查更新与更新**：Registry 受管条目可检查更新，显示最新（含同版本安装指纹变化）、可更新版本与计划或不可用原因；`installMethodChanged:true` 时隐藏更新按钮并提示先卸载后重新安装。更新需确认并提交受审阅计划；保留本地策略、未知字段与已有 env/headers；安装方式变化返回 `409 mcp_install_method_changed`，配置被其他窗口修改返回 `409 mcp_config_conflict`，计划失效返回 `409 mcp_plan_changed`。
 
 MCP 管理不包含 Registry 源编辑、OAuth/凭据管理、执行/修复、会话在线 MCP 或热应用、重启/停止 Mini 或任意扩展字段渲染。nsh 与官方 Peri 同时写 settings 时因无法共享跨进程文件锁，仍存在“比较与 rename”之间的极短竞态窗口，详见 [本机服务说明](bridge/README.md)；写入失败不自动备份或回滚已提交配置。
