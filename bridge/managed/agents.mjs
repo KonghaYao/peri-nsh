@@ -26,6 +26,7 @@ function failure(status, code) {
   if (status === 401) return new HttpError(502, 'Mini 鉴权失败，请检查服务端密钥')
   // Gateway/provider messages can contain connection details or user input.
   const message = errors.get(code) ?? 'Mini 请求失败（HTTP ' + status + '）'
+  if (status === 409 && code === 'turn_in_progress') return new HttpError(409, message, 'TURN_IN_PROGRESS')
   return new HttpError([400, 409, 413, 422].includes(status) ? status : 502, message)
 }
 
@@ -70,11 +71,14 @@ export function createAgentClient({ cwd, baseUrl, apiKey, fetch: request = globa
         signal: combined,
         body: body && JSON.stringify(body),
       })
+      const type = response.headers.get('content-type')?.split(';')[0].trim()
       if (Array.isArray(expected) ? !expected.includes(response.status) : response.status !== expected) {
         const error = await response.json().catch(() => null)
+        // An intermediary's failure cannot prove that an input was rejected
+        // or that a previously submitted turn is absent.
+        if (response.headers.get('x-peri-swarm-contract') !== '1' || type !== 'application/json') throw badResponse()
         throw failure(response.status, error?.error?.code)
       }
-      const type = response.headers.get('content-type')?.split(';')[0].trim()
       if (response.headers.get('x-peri-swarm-contract') !== '1' ||
           type !== (stream ? 'text/event-stream' : 'application/json')) {
         await response.body?.cancel()

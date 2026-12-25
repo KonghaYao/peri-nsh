@@ -6,7 +6,8 @@ const toolKinds = new Map([
   ['Glob', 'search'], ['Grep', 'search'], ['WebSearch', 'fetch'], ['WebFetch', 'fetch'],
 ])
 const bound = 16 * 1024
-export const isActive = (turn) => ['in_progress', 'queued', 'waiting'].includes(turn?.status)
+export const isRunning = (turn) => turn?.status === 'in_progress' || turn?.status === 'waiting'
+export const isActive = (turn) => isRunning(turn) || turn?.status === 'queued'
 export const textOf = (parts) => (parts ?? []).map((part) => part.text ?? '').join('')
 
 export function usageOf(usage) {
@@ -124,12 +125,24 @@ export function userInput(row) {
 
 // Locate the user's durable item rather than guessing from lastItemSeq, which
 // already includes the submission and can also include later output.
-export async function turnCursor(client, sessionId, turnId, signal) {
+export async function turnCursor(client, sessionId, turnId, signal, { turn, tail } = {}) {
   const expected = turnId.replace(/^turn_/, 'itim_')
   for await (const page of client.pages(sessionId, 'items', signal, undefined, 'desc')) {
-    if (!Array.isArray(page.items)) throw protocolError()
+    if (!Array.isArray(page.items)) {
+      if (page.items === undefined && page.data?.length === 0 && !page.has_more) break
+      throw protocolError()
+    }
     const row = page.items.find((item) => item.itemId === expected && userInput(item))
-    if (row && Number.isSafeInteger(row.seq) && row.seq > 0) return row.seq - 1
+    if (row) {
+      if (!Number.isSafeInteger(row.seq) || row.seq <= 0) throw protocolError()
+      return row.seq - 1
+    }
+  }
+  // A reservation can be cancelled or fail before Mini writes any opener.
+  // Only in these states is the pre-lookup tail a safe starting cursor.
+  if (Number.isSafeInteger(tail) && tail >= 0) {
+    const current = turn ?? await client.turn(sessionId, turnId, signal)
+    if (['queued', 'cancelled', 'failed'].includes(current.status)) return tail
   }
   throw protocolError()
 }

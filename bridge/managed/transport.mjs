@@ -8,11 +8,51 @@ import {
   projectMarketList, projectReceipt, projectSettings,
 } from './mcp.mjs'
 import { assistant, isActive, turnCursor, usageOf } from './projection.mjs'
+import { fitsInput } from '../../shared/input-size.mjs'
+
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 function input(text) {
   return {
     type: 'agent.session.input.message',
     input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text }] }],
+  }
+}
+
+// The background dispatcher and a foreground reader must submit the same
+// envelope with the same input key, even when replaying a lost receipt.
+async function postInput(client, sessionId, token, text, signal) {
+  const ack = await client.post(sessionId, input(text), token, signal).catch((error) => {
+    if (error instanceof HttpError && [400, 409, 413, 422].includes(error.status)) {
+      throw new HttpError(error.status, error.message, 'INPUT_REJECTED', { cause: error })
+    }
+    throw error
+  })
+  if (ack?.accepted !== true || ack.mode !== 'turn' || typeof ack.inputId !== 'string' ||
+      !uuid.test(ack.inputId) || (uuid.test(token) && ack.inputId !== token) ||
+      !['inserted', 'existing'].includes(ack.disposition)) throw protocolError()
+  return { turnId: 'turn_input_' + ack.inputId, existing: ack.disposition === 'existing' }
+}
+
+// Submit without claiming an SSE reader. Acknowledgement is not completion.
+async function submit(client, { sessionId, turnId, text, signal }) {
+  signal?.throwIfAborted()
+  if (typeof turnId !== 'string' || !uuid.test(turnId) || typeof text !== 'string' || !text.trim()) {
+    throw new HttpError(400, '请检查任务输入和消息标识', 'INPUT_REJECTED')
+  }
+  if (!fitsInput(text)) throw new HttpError(413, '任务编码后超过 1 MiB，请精简内容', 'INPUT_REJECTED')
+  try {
+    await client.get(sessionId, signal)
+    return await postInput(client, sessionId, turnId, text, signal)
+  } catch (error) {
+    signal?.throwIfAborted()
+    if (error.code === 'INPUT_REJECTED') {
+      if (error.cause?.code === 'TURN_IN_PROGRESS') return { busy: true }
+      throw error
+    }
+    // A failed lookup, connection loss or malformed receipt leaves the
+    // original key in doubt. Never authorize a new key on this evidence.
+    throw new HttpError(502, '未确认任务投递，请核对原回合', 'INPUT_UNCONFIRMED', { cause: error })
   }
 }
 
@@ -59,7 +99,7 @@ async function run(client, resume, { sessionId, turnId: token, text, onEvent, on
     let body, existing = false
     if (resume) {
       const turn = await client.turn(sessionId, turnId, signal)
-      after = await turnCursor(client, sessionId, turnId, signal)
+      after = await turnCursor(client, sessionId, turnId, signal, { turn, tail: after })
       if (!isActive(turn)) {
         onEvent({ type: 'session', sessionId })
         return await recover(client, sessionId, turn, after, signal, onEvent)
@@ -67,22 +107,14 @@ async function run(client, resume, { sessionId, turnId: token, text, onEvent, on
     } else {
       // Tail before POST so even an immediately responding model is visible.
       body = await open()
-      const ack = await client.post(sessionId, input(text), token, signal).catch((error) => {
-        // A lookup failure or a missing receipt is never proof of rejection.
-        if (error instanceof HttpError && [400, 409, 413, 422].includes(error.status)) {
-          throw new HttpError(error.status, error.message, 'INPUT_REJECTED', { cause: error })
-        }
-        throw error
-      })
-      if (!ack?.accepted || ack.mode !== 'turn' || !/^[0-9a-f-]{36}$/i.test(ack.inputId) ||
-          (/^[0-9a-f-]{36}$/i.test(token) && ack.inputId !== token)) throw protocolError()
-      turnId = 'turn_input_' + ack.inputId
-      if (ack.disposition === 'existing') {
+      const ack = await postInput(client, sessionId, token, text, signal)
+      turnId = ack.turnId
+      if (ack.existing) {
         existing = true
         stream.abort()
         body = undefined
-        after = await turnCursor(client, sessionId, turnId, signal)
-      } else if (ack.disposition !== 'inserted') throw protocolError()
+        after = await turnCursor(client, sessionId, turnId, signal, { tail: after })
+      }
     }
 
     const observer = observeTurn({ sessionId, turnId, onEvent, after })
@@ -166,6 +198,8 @@ export function createTransport(config) {
     prepare: client.prepare,
     sessionForCreation: client.sessionForCreation,
     list: client.list,
+    submit: (prompt) => submit(client, prompt),
+    inspect: history.inspect,
     load: history.load,
     search: history.search,
     contains: history.contains,
