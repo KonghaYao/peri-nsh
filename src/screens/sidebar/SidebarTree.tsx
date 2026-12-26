@@ -1,43 +1,34 @@
-import { assigned, engaged, engagedSessions, queueSize } from "../../state/dispatch";
 import { transition } from "../../ui/motion";
 import { Scroll, Text, View, computed, effect, signal, untracked, type ViewRef, token } from "nsh";
 import { openThread } from "../../chat/navigation";
-import { activeTask, runningLabel, taskStatus, taskSummary, waitingTask } from "../../chat/taskStatus";
 import { waitingFor } from "../../chat/turn";
 import { dateLabel } from "../../domain";
+import { running } from "../../state/live";
 import { draftStatus } from "../../state/drafts";
 import { visibleProjects, busy, current, data, group, navigate } from "../../state/workspace";
 import { compact, page } from "../../state/shell";
-import { newMember } from "../../state/team";
 import { moveSidebarProject, moveSidebarThread, sidebarThreads } from "../../state/sessions";
 import { hover, row } from "../../ui/controls";
-import { Icon, IconButton, Tooltip } from "../../ui/index";
+import { Icon, IconButton } from "../../ui/index";
 import { adjacent, SidebarMenu } from "./SidebarMenu";
 import { sidebarDrag } from "./sidebarDrag";
-import { memberLimit, sidebarRows, type Insertion, type SidebarRow } from "./sidebarOrder";
+import { sidebarRows, threadLimit, type Insertion, type SidebarRow } from "./sidebarOrder";
 
 const foldWidth = () => compact() ? 44 : 30;
 const threadInset = () => foldWidth() - 10;
 
 // Keep transient state out of the ordered rows and drag hit testing.
 // Text edits only change the badge when a draft appears or disappears.
-export function SidebarStatus(p: { draftKey: string; session?: string }) {
+function SidebarStatus(p: { draftKey: string; session?: string }) {
   const pending = computed(() => draftStatus(p.draftKey));
   const badge = computed(() => {
-    if (!p.session) return "";
-    if (engaged(p.session)) return runningLabel(p.session);
-    const task = waitingTask(p.session);
-    return task ? taskStatus(task) : "";
+    if (!p.session || !running(p.session)) return "";
+    return waitingFor(p.session) || "生成中";
   });
   return (
     <>
       <If when={pending()}>
         <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>{pending()}</Text>
-      </If>
-      <If when={p.session && queueSize(p.session)}>
-        <Text style={{ fontSize: 12, color: token("muted-foreground"), numberOfLines: 1 }}>
-          {"排队 " + queueSize(p.session ?? "")}
-        </Text>
       </If>
       <If when={badge()}>
         <Text accessibilityLabel={badge()} style={{
@@ -49,16 +40,9 @@ export function SidebarStatus(p: { draftKey: string; session?: string }) {
   );
 }
 
-function Member(p: { item: SidebarRow }) {
-  const member = computed(() => data().sessions[p.item.id]?.member);
-  const task = computed(() => engaged(p.item.id) ? activeTask(p.item.id) : waitingTask(p.item.id));
-  const subtitle = computed(() => {
-    const work = task();
-    if (work) return taskSummary(work);
-    if (member() && p.item.preview) return p.item.preview.slice(0, 150).replace(/\s+/g, " ").trim();
-    return p.item.updated ? dateLabel(p.item.updated) : "";
-  });
-  const active = () => engaged(p.item.id);
+function ThreadRow(p: { item: SidebarRow }) {
+  const active = () => running(p.item.id);
+  const subtitle = computed(() => p.item.updated ? dateLabel(p.item.updated) : "");
   return (
     <View style={{ flex: 1, gap: 3 }}>
       <View style={{ ...row, gap: 6 }}>
@@ -66,18 +50,11 @@ function Member(p: { item: SidebarRow }) {
         <Text style={{ color: token("foreground"), fontSize: 15, lineHeight: 21, numberOfLines: 1, flexShrink: 1 }}>
           {p.item.title}
         </Text>
-        <If when={member()?.lead}>
-          <Text style={{ color: token("muted-foreground"), fontSize: 12 }}>首席</Text>
-        </If>
         <SidebarStatus draftKey={"t:" + p.item.id} session={p.item.id} />
       </View>
       <If when={subtitle()}>
-        <View testID={task() ? "sidebar-task" : undefined}
-          accessibilityLabel={task() ? subtitle() : undefined}
-          tooltip={task() && !compact() ? <Tooltip label={subtitle()} placement="right" style={{ maxWidth: 320 }} /> : undefined}
-          style={{ ...row, gap: 5 }}>
-          <If when={task()}><Icon name="git-branch" size={12} tone="secondary" /></If>
-          <Text style={{ flex: 1, color: task() ? token("secondary-foreground") : token("muted-foreground"),
+        <View style={{ ...row, gap: 5 }}>
+          <Text style={{ flex: 1, color: token("muted-foreground"),
             fontSize: 13, lineHeight: 18, numberOfLines: 1 }}>
             {subtitle()}
           </Text>
@@ -98,7 +75,7 @@ function Row(p: {
   const canTransfer = () => !project() && visibleProjects().length > 1 && !data().queued?.["t:" + p.item.id];
   const movable = computed(() => {
     if (project()) return sortable();
-    if (busy() || assigned(p.item.id)) return false;
+    if (busy() || running(p.item.id)) return false;
     return sortable() || canTransfer();
   });
   const draggable = () => movable() && !compact();
@@ -168,7 +145,7 @@ function Row(p: {
         onTouchMove={(e) => p.drag.track(e.pageX, e.pageY)}
         onPanEnd={p.drag.end}
       >
-        <If when={project()} else={<Member item={p.item} />}>
+        <If when={project()}>
           <Text style={{
             color: selected() ? token("foreground") : token("secondary-foreground"),
             fontSize: 14, flexShrink: 1, numberOfLines: 1,
@@ -178,12 +155,10 @@ function Row(p: {
           <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{p.item.count}</Text>
           <SidebarStatus draftKey={"p:" + p.item.id} />
         </If>
+        <If when={!project()}>
+          <ThreadRow item={p.item} />
+        </If>
       </View>
-      <If when={project()}>
-        <IconButton accessibilityLabel={"在 " + p.item.title + " 新建成员"} icon="plus" iconSize={16}
-          tooltip="新建成员" size={compact() ? 44 : 30} tone="muted"
-          onPress={() => newMember(p.item.id)} />
-      </If>
       <If when={movable()}>
         <View
           ref={(v) => { anchor = v; }}
@@ -221,19 +196,9 @@ export function SidebarTree() {
   function reveal(project: string, id: string) {
     if (folded().has(project)) folded.update((set) => toggle(set, project));
     const index = sidebarThreads().get(project)?.findIndex((t) => t.id === id) ?? -1;
-    if (index >= memberLimit && !expanded().has(project)) expanded.update((set) => new Set(set).add(project));
+    if (index >= threadLimit && !expanded().has(project)) expanded.update((set) => new Set(set).add(project));
   }
-  // Reveal a recipient once on dispatch, even if the sender stays on screen.
-  // A manual fold survives later status changes and edits.
-  let revealed = new Set<string>();
-  effect(() => {
-    const ids = engagedSessions().filter((id) => activeTask(id));
-    for (const id of ids) if (!revealed.has(id)) untracked(() => {
-      const project = data().sessions[id]?.project;
-      if (project) reveal(project, id);
-    });
-    revealed = new Set(ids);
-  });
+  // Reveal the selected conversation even when the group was folded.
   effect(() => {
     const id = current();
     if (id) untracked(() => {

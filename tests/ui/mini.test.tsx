@@ -170,7 +170,7 @@ test("确认帧之前请求停止会等待对应回合可控", async () => {
   expect(payload(a, "cancel")).toEqual({ sessionId: payload(a, "send").sessionId, turnId: payload(a, "send").turnId });
 });
 
-test("思考、计划和上下文用量从流送到回复，重连后忽略重复思考片段", async () => {
+test("思考、计划和上下文用量折叠为单行摘要，展开后从流送到回复实时更新", async () => {
   const server = workspaceServer();
   const a = await openWeb({
     network: network({
@@ -184,11 +184,14 @@ test("思考、计划和上下文用量从流送到回复，重连后忽略重�
   });
   await a.type("消息", "检查输出");
   await a.press("发送");
+  await a.waitFor("正在思考 · 计划 1/1");
+  expect(a.shows("梳理日志")).toBe(false);
+  expect(a.shows("核对构建结果")).toBe(false);
+  await a.press("id:activity-summary");
   await a.waitFor("梳理日志");
   expect(a.shows("核对构建结果")).toBe(true);
   await a.waitFor("处理完毕");
   expect(a.texts().join(" ")).toContain("上下文 50 / 200 · 25%");
-  await a.press("查看思考");
   expect(a.shows("梳理日志完毕")).toBe(true);
   await a.wait(300);
   expect(JSON.stringify(server.workspace)).not.toContain("梳理日志");

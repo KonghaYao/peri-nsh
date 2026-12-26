@@ -1,7 +1,6 @@
-import type { AvatarId, TaskLink, WorkspaceSessionLink as SessionLink } from "../shared/workspace.mjs";
+import type { AvatarId, WorkspaceSessionLink as SessionLink } from "../shared/workspace.mjs";
 
-export type { AvatarId, TaskLink, SessionLink };
-export type { WorkspaceMember as Member } from "../shared/workspace.mjs";
+export type { AvatarId, SessionLink };
 type ToolStatus = "pending" | "in_progress" | "completed" | "failed" | "cancelled";
 export type ToolTodo = { content: string; status: string; activeForm?: string };
 export type ToolEntry = {
@@ -35,7 +34,6 @@ export type Thread = {
   id: string;
   project: string;
   title: string;
-  preview?: string;
   updated: number;
   messages: Message[];
   sessionId: string;
@@ -62,7 +60,6 @@ export type Draft = {
 export type SessionInfo = { sessionId: string; title: string; updatedAt?: string };
 export type ThreadState = {
   older?: string;
-  preview?: string;
   title?: string;
   messages: Message[];
   model?: string;
@@ -71,8 +68,8 @@ export type ThreadState = {
   error?: string;
   updated?: number;
 };
-// Member settings and task links live here. The messages and tool results
-// themselves stay in Mini, including the contents of delegated tasks.
+// Local ownership and settings live here. Messages and tool results stay in
+// Mini.
 export type Workspace = {
   version: 2;
   projects: Project[];
@@ -83,7 +80,6 @@ export type Workspace = {
   profile: string;
   avatar?: AvatarId;
   sessions: Record<string, SessionLink>;
-  tasks?: TaskLink[];
   lastProject?: string | null;
   sidebarWidth?: number;
   collapsed?: boolean;

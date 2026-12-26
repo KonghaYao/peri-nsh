@@ -11,13 +11,11 @@ import {
 } from "../../state/workspace";
 import { compact, page, openPage, settingsOpen, show } from "../../state/shell";
 import { newProject } from "../../state/projectDraft";
-import { chiefId, isChief } from "../../state/sessions";
-import { openChief } from "../../state/team";
 import { miniMode } from "../../state/connection";
 import { Brand, hover, row } from "../../ui/controls";
 import { Avatar, defaultAvatar } from "../../ui/avatar";
 import { Button, Icon, IconButton, type Glyph, type IconTone } from "../../ui/index";
-import { SidebarTree, SidebarStatus } from "./SidebarTree";
+import { SidebarTree } from "./SidebarTree";
 import { SidebarResize } from "./SidebarResize";
 import { railWidth } from "./sidebarOrder";
 
@@ -47,35 +45,6 @@ function Link(p: { icon: Glyph; label: string; selected?: boolean; click: () => 
       <Text style={{ color: p.selected ? token("foreground") : token("secondary-foreground"), fontSize: 14, flex: 1 }}>
         {p.label}
       </Text>
-    </View>
-  );
-}
-
-function Chief() {
-  const selected = () => page() === "chat" && isChief();
-  return (
-    <View
-      role="button"
-      testID="sidebar-chief"
-      accessibilityLabel="首席执行官"
-      accessibilityState={{ selected: selected() }}
-      onPress={openChief}
-      class={hover}
-      style={{
-        ...transition(), ...row, gap: 13, height: 74, marginVertical: 8, paddingHorizontal: 14, borderRadius: 16,
-        backgroundColor: selected() ? token("accent-active") : token("user-surface"),
-      }}
-    >
-      <Brand size={35} />
-      <View style={{ flex: 1, gap: 5 }}>
-        <Text style={{ color: token("foreground"), fontSize: 16, fontWeight: 500, numberOfLines: 1 }}>首席执行官</Text>
-        <View style={{ ...row, gap: 6 }}>
-          <Text style={{ color: token("muted-foreground"), fontSize: 12, flexShrink: 1, numberOfLines: 1 }}>跨项目分派任务</Text>
-          <If when={chiefId()}>
-            <SidebarStatus draftKey={"t:" + chiefId()} session={chiefId()} />
-          </If>
-        </View>
-      </View>
     </View>
   );
 }
@@ -142,7 +111,6 @@ export function Sidebar() {
         <RailButton name="收起侧栏" icon="panel-left" size={17} click={toggleSide} />
       </View>
       <View style={{ paddingHorizontal: 10 }}>
-        <Chief />
         <Link label="新建项目" icon="folder-plus" selected={page() === "newProject"} click={newProject} />
       </View>
       <SidebarTree />

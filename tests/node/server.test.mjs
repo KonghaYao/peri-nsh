@@ -114,7 +114,7 @@ test('same-origin web requests require this launch’s secret, including discove
   const one = await setup(t)
   const two = await setup(t)
   const { Authorization, ...bare } = one.headers
-  for (const method of ['info', 'list', 'templates', 'send', 'permission', 'answer', 'desktop']) {
+  for (const method of ['info', 'list', 'send', 'permission', 'answer', 'desktop']) {
     const denied = await one.post(method, {}, { headers: bare })
     assert.equal(denied.headers.get('X-Peri-Web-Session'), null)
     await status(denied, 401)
@@ -131,25 +131,6 @@ test('same-origin web requests require this launch’s secret, including discove
   const native = await one.post('info', {}, { headers: { ...content, Authorization } })
   assert.equal(native.headers.get('X-Peri-Web-Session'), null)
   await status(native, 200)
-})
-
-test('templates use only bundled definitions and never prepare sessions or change the workspace', async (t) => {
-  const cwd = await mkdtemp(join(tmpdir(), 'peri-templates-'))
-  t.after(() => rm(cwd, { recursive: true, force: true }))
-  await mkdir(join(cwd, 'template'))
-  await writeFile(join(cwd, 'template/01-software.md'), '# Untrusted\nTest\n## Owner\nUnknown')
-  const { post, headers } = await setup(t, {}, { cwd, workspaceFile: join(cwd, 'workspace.json') })
-  await status(post('templates', {}, { headers: { ...headers, 'X-Peri-Instance': 'old' } }), 409)
-  await status(post('templates', { path: cwd }), 400)
-  const { templates } = await status(post('templates'), 200)
-  const bundled = templates.filter(({ id }) => ['01-software', '02-research', '03-editorial'].includes(id))
-  assert.deepEqual(bundled.map(({ title }) => title), ['软件研发', '调研分析', '内容创作'])
-  assert.deepEqual(bundled[0].members.map(({ name }) => name), ['项目负责人', '全栈工程师', '质量与发布工程师'])
-  for (const { instructions, members } of bundled) {
-    assert.ok(instructions && members.every(({ role }) => role.trim()))
-    assert.deepEqual(members.map(({ lead }) => lead), [true, undefined, undefined])
-  }
-  assert.deepEqual(await status(post('workspace'), 200), { workspace: null, revision: '' })
 })
 
 test('launch URL token pairs once and exposes a usable web session', async (t) => {
@@ -1109,50 +1090,4 @@ test('a real bridge uses only the configured gateway and canonical workspace on 
   assert.deepEqual(requests[2], requests[3])
   await bridge.close()
   assert.ok((await fetch(env.PERI_NSH_MINI_URL + '/healthz')).ok)
-})
-
-test('task endpoints use workspace authentication, reject ambiguous inputs and keep queued content out of snapshots', async (t) => {
-  const cwd = await mkdtemp(join(tmpdir(), 'peri-tasks-'))
-  t.after(() => rm(cwd, { recursive: true, force: true }))
-  const quest = 'turn_input_' + randomUUID(), turn = 'turn_input_' + randomUUID()
-  const { post, headers, close } = await setup(t, {
-    async inspect({ sessionId, turnId }) {
-      assert.equal(sessionId, 'chief')
-      assert.equal(turnId, quest)
-      return { status: 'completed', input: '核对发布' }
-    },
-    async prepare(_session, _title, _model, { signal }) {
-      if (!signal.aborted) await once(signal, 'abort')
-      signal.throwIfAborted()
-    },
-    async submit() { assert.fail('cancelled before delivery') },
-  }, { cwd, workspaceFile: join(cwd, 'workspace.json') })
-  const info = await status(post('info'), 200)
-  assert.equal(info.coordination, true)
-  assert.equal(info.taskReview, true)
-  const workspace = {
-    version: 2, project: 'p', projects: [{ id: 'p', title: '项目', instructions: '' }],
-    profile: '本地用户', drafts: {}, sources: [],
-    sessions: { chief: { chief: true, project: '' }, member: { project: 'p' } },
-  }
-  const { revision } = await status(post('workspace/save', { baseRevision: '', workspace }), 200)
-  const request = { from: 'chief', to: 'member', quest, turn, text: '核对发布' + ' '.repeat(70000) + 'PRIVATE', wake: false }
-  await status(post('tasks/list', {}, { headers: { ...headers, Authorization: 'Bearer wrong' } }), 401)
-  await status(post('tasks/create', request, { headers: { ...headers, 'X-Peri-Instance': 'old' } }), 409)
-  for (const patch of [{ wake: 'true' }, { review: 1 }, { askBack: 'yes' }, { replaces: 'x' },
-    { wake: true, review: true }, { turn: 'short' }, { quest: 'q_short' }, { text: '' }, { state: 'completed' }])
-    await status(post('tasks/create', { ...request, ...patch }), 400)
-  await status(post('tasks/create', { ...request, from: 'member', to: 'chief' }), 403)
-  await status(post('tasks/create', request), 200)
-  await status(post('tasks/create', request), 200)
-  await status(post('tasks/create', { ...request, text: '另一个任务' }), 409)
-  const { tasks } = await status(post('tasks/list'), 200)
-  assert.equal(tasks.length, 1)
-  assert.equal(tasks[0].state, 'queued')
-  assert.doesNotMatch(JSON.stringify(tasks), /PRIVATE/)
-  assert.equal((await status(post('tasks/cancel', { turn }), 200)).state, 'cancelled')
-  await status(post('tasks/cancel', { turn }), 409)
-  await status(post('tasks/resume', { turn }), 409)
-  assert.deepEqual(await status(post('workspace'), 200), { revision, workspace })
-  await close()
 })

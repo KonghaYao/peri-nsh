@@ -1,21 +1,18 @@
 import { running } from "../../state/live";
-import { exchangeFor } from "../../state/dispatch";
 import { List, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
 import { historyWindow } from "./historyWindow";
 import { current, group, histories, navigate, project } from "../../state/workspace";
 import { compact, chatCovered, page, phone, show } from "../../state/shell";
 import { thread } from "../../state/sessions";
-import { taskSource, isChief } from "../../state/team";
 import { ask, recover, loadHistory } from "../../chat/turn";
 import { entrance } from "../../ui/motion";
-import { Brand, fill, conversationWidth, row, shadows } from "../../ui/controls";
+import { fill, conversationWidth, row, shadows } from "../../ui/controls";
 import { Illustration } from "../../ui/illustration";
 import { Button, Icon, IconButton, Input } from "../../ui/index";
 import { focusDraft } from "./Composer";
 import { Project } from "../workspace/Project";
 import { ChatMessage, LiveReply } from "./ChatMessage";
-import { QuestTasks } from "./TaskChain";
-import { QuestHeader, questWindow } from "./Quest";
+import { activityWindow } from "./activity";
 
 let closeSearch: (() => boolean) | undefined;
 export const dismissThreadSearch = () => closeSearch?.() ?? false;
@@ -23,8 +20,14 @@ export const dismissThreadSearch = () => closeSearch?.() ?? false;
 function Conversation() {
   const view = historyWindow();
   const { messages, following, searching, query, total, hit, marked, move, pending } = view;
-  const quests = questWindow(messages, marked);
-  const last = () => messages().at(-1);
+  const hiddenHit = () => {
+    const hit = marked();
+    const term = query().trim().toLowerCase();
+    if (!hit || !term) return false;
+    const visible = [hit.text, ...(hit.files ?? [])].filter(Boolean).join("\n").toLowerCase();
+    return !visible.includes(term);
+  };
+  const activity = activityWindow(messages, marked, hiddenHit);
   const isActive = () => !!current() && running(current());
   // An empty viewport while fetching history or restoring a turn is transient.
   const empty = () => !!current() && !messages().length && histories()[current()]?.loaded &&
@@ -48,7 +51,7 @@ function Conversation() {
   function retryAction(index: number) {
     if (!view.live() || index !== messages().length - 1) return;
     const message = messages()[index];
-    if (!message?.failed || taskSource(message) || exchangeFor(message.turnId)) return;
+    if (!message?.failed) return;
     const previous = messages()[index - 1];
     const input = message.retry ?? (previous?.role === "user" && previous.text &&
       (!message.turnId || previous.turnId === message.turnId) ? { text: previous.text, sources: [] } : undefined);
@@ -76,20 +79,17 @@ function Conversation() {
         <View testID="conversation-title" style={{ ...row, flexShrink: 1, maxWidth: phone() ? "48%" : "46%", gap: 7,
           backgroundColor: token("background"), borderRadius: 20, paddingHorizontal: phone() ? 10 : 14, height: phone() ? 33 : 37,
           borderWidth: 1, borderColor: token("border"), boxShadow: shadows.floating() }}>
-          <If when={isChief()}><Brand size={19} /></If>
           <Text style={{ fontSize: phone() ? 14 : 15, flexShrink: 1, color: token("foreground"), numberOfLines: 1 }}>
             {thread()?.title}
           </Text>
         </View>
-        <View style={{ ...row, flex: 1, minWidth: isChief() ? 72 : 108, justifyContent: "flex-end" }}>
+        <View style={{ ...row, flex: 1, minWidth: 108, justifyContent: "flex-end" }}>
           <IconButton accessibilityLabel="查找当前聊天" icon="search" iconSize={19} tone="default" tooltip="查找当前聊天"
             selected={searching()} onPress={() => searching() ? dismiss() : find()} />
           <IconButton accessibilityLabel="分享聊天" icon="upload" iconSize={19} tone="default" tooltip="分享聊天"
             onPress={() => show("share")} />
-          <If when={!isChief()}>
-            <IconButton accessibilityLabel="聊天选项" icon="ellipsis" iconSize={21} tone="default" tooltip="聊天选项"
-              onPress={() => show("thread")} />
-          </If>
+          <IconButton accessibilityLabel="聊天选项" icon="ellipsis" iconSize={21} tone="default" tooltip="聊天选项"
+            onPress={() => show("thread")} />
         </View>
       </View>
       <If when={searching()}>
@@ -141,7 +141,7 @@ function Conversation() {
           gap: 12, overflow: "hidden", pointerEvents: "none" }}>
           <Illustration scene="birds" width={phone() ? 136 : 176} />
           <Text style={{ fontSize: 14, lineHeight: 22, color: token("muted-foreground") }}>
-            {isChief() ? "说说你的目标，再从 Quest 分派任务。" : "发送第一条消息，开始对话。"}
+            发送第一条消息，开始对话。
           </Text>
         </View>
       </If>
@@ -168,24 +168,15 @@ function Conversation() {
                   icon="chevron-down" disabled={!!pending()} onPress={() => view.more("newer")} />
               </View>
             </If>
-            <If when={view.live() && isActive() && !quests.folded(last())}>
-              <View style={conversationWidth}><LiveReply /></View>
+            <If when={view.live() && isActive()}>
+              <View style={conversationWidth}><LiveReply activity={activity} /></View>
             </If>
           </View>
         )}>
         {(item, index) => (
-          <View ref={view.cell(item)} style={{ ...conversationWidth, backgroundColor: marked() === item() ? token("marked") : token("background"), borderRadius: 10 }}>
-            <If when={item()?.role === "user"}>
-              <QuestHeader input={item()} reply={quests.reply(item())}
-                active={isActive() && view.live() && last() === item()}
-                folded={quests.folded(item())} toggle={() => quests.toggle(item())} />
-            </If>
-            <If when={messages().length && !quests.folded(item())}>
-              <ChatMessage message={item} retry={retryAction(index())} />
-              <If when={item()?.role === "assistant" && !!quests.input(item())?.turnId}>
-                <QuestTasks input={quests.input(item())!} reply={item()} />
-              </If>
-            </If>
+          <View ref={view.cell(item)}
+            style={{ ...conversationWidth, backgroundColor: marked() === item() ? token("marked") : token("background"), borderRadius: 10 }}>
+            <ChatMessage message={item} retry={retryAction(index())} activity={activity} />
           </View>
         )}
       </List>

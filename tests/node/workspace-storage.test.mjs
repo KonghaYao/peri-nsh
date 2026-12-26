@@ -162,6 +162,27 @@ test('workspace snapshots preserve only built-in avatar IDs and leave older prof
   }
 })
 
+test('older team and task fields load without error and are cleaned from snapshots', () => {
+  const legacy = valid({
+    sessions: {
+      ceo: { project: '', chief: true },
+      manager: { project: 'p', member: { name: '负责人', role: '拆解任务', lead: true }, archived: false },
+    },
+    tasks: [{
+      from: 'ceo', to: 'manager', quest: 'turn_input_1', turn: 'turn_input_2',
+      created: 1, status: 'completed', prompt: 'PRIVATE',
+    }],
+  })
+  const cleaned = cleanWorkspace(legacy)
+  assert.deepEqual(cleaned.sessions, {
+    ceo: { project: '' },
+    manager: { project: 'p', archived: false },
+  })
+  assert.equal('tasks' in cleaned, false)
+  assert.doesNotMatch(JSON.stringify(cleaned), /PRIVATE|负责人|拆解/)
+  assert.deepEqual(parseWorkspace(snapshotWorkspace(legacy)), cleaned)
+})
+
 test('shared validation cleans the whitelist and rejects the same bad structures', () => {
   const dirty = valid({
     extra: 'SECRET_ROOT',

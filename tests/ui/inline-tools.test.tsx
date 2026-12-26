@@ -22,16 +22,20 @@ async function replay(width: number) {
   });
   if (width < 840) await app.press("打开侧栏");
   await app.press("id:sidebar >> label:架构审查报告");
-  await app.waitFor("工具 Read · 完成");
+  await app.waitFor("1 次工具调用");
   return app;
 }
 
 for (const width of [1365, 390]) {
-  test(width + "px 下工具只在所属回复展开，不挤占会话宽度", async () => {
+  test(width + "px 下工具默认折叠在单行摘要内，展开只影响所属回复", async () => {
     const a = await replay(width);
     const chat = "id:conversation";
     const card = chat + " >> label:工具 Read · 完成";
     const before = a.layout(chat)!.width;
+    expect(a.count("id:tool-card")).toBe(0);
+    expect(a.shows("工具 Read · 完成")).toBe(false);
+    await a.press("id:activity-summary");
+    await a.waitFor("工具 Read · 完成");
     expect(a.count("id:tool-card")).toBe(1);
     expect(a.shows("搜索框源码")).toBe(false);
     await a.press(card);
@@ -39,18 +43,22 @@ for (const width of [1365, 390]) {
     expect(a.layout(chat)!.width).toBe(before);
     await a.press(card);
     expect(a.shows("搜索框源码")).toBe(false);
+    await a.press("id:activity-summary");
+    expect(a.count("id:tool-card")).toBe(0);
   });
 }
 
 test("切换聊天不带走展开的工具详情", async () => {
   const a = await replay(1365);
+  await a.press("id:activity-summary");
   await a.press("工具 Read · 完成");
   expect(a.shows("搜索框源码")).toBe(true);
   await a.press("id:sidebar >> label:测试修复计划");
   await a.waitFor("先复现失败。");
   expect(a.shows("id:tool-card")).toBe(false);
   await a.press("id:sidebar >> label:架构审查报告");
-  await a.waitFor("工具 Read · 完成");
+  await a.waitFor("1 次工具调用");
+  expect(a.count("id:tool-card")).toBe(0);
   expect(a.shows("搜索框源码")).toBe(false);
 });
 
@@ -66,6 +74,9 @@ test("工具输出已展开时，流式回复结束后仍在原位显示", async
   }) });
   await a.type("消息", "核对搜索框");
   await a.press("发送");
+  await a.waitFor("1 次工具调用");
+  expect(a.count("id:tool-card")).toBe(0);
+  await a.press("id:activity-summary");
   await a.waitFor("工具 Read · 运行中");
   await a.press("工具 Read · 运行中");
   await a.waitFor("搜索框源码");
@@ -87,7 +98,7 @@ test("运行中按 Esc 先关聊天查找，不中断工具", async () => {
   }) });
   await a.type("消息", "检查搜索框");
   await a.press("发送");
-  await a.waitFor("工具 Read · 完成");
+  await a.waitFor("1 次工具调用");
   await a.keyboard.press("mod+f");
   await a.waitFor("查找聊天内容");
   await a.keyboard.press("escape");
@@ -97,7 +108,7 @@ test("运行中按 Esc 先关聊天查找，不中断工具", async () => {
   await a.press("停止生成");
 });
 
-test("任务计划和工具状态在同一回复中更新，失败信息直接可见", async () => {
+test("任务计划和工具状态折叠为单行摘要，失败信息保持折叠直到手动展开", async () => {
   const a = await openWeb({ network: network({
     ["POST " + endpoint + "send"]: {
       body: started +
@@ -111,10 +122,15 @@ test("任务计划和工具状态在同一回复中更新，失败信息直接�
   }) });
   await a.type("消息", "请检查输入框");
   await a.press("发送");
-  await a.waitFor("工具 Read · 运行中");
+  await a.waitFor("1 次工具调用 · 计划 0/1");
+  expect(a.count("id:tool-card")).toBe(0);
+  expect(a.shows("id:conversation >> text:检查输入逻辑")).toBe(false);
+  await a.waitFor("1 次失败");
+  expect(a.count("id:conversation >> id:tool-card")).toBe(0);
+  expect(a.shows("id:conversation >> text:读取失败")).toBe(false);
+  await a.press("id:activity-summary");
   expect(a.shows("id:conversation >> text:检查输入逻辑")).toBe(true);
-  await a.waitFor("工具 Read · 失败");
   expect(a.count("id:conversation >> id:tool-card")).toBe(1);
-  expect(a.shows("工具 Read · 运行中")).toBe(false);
+  await a.press("工具 Read · 失败");
   expect(a.shows("id:conversation >> text:读取失败")).toBe(true);
 });

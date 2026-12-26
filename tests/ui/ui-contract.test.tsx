@@ -195,14 +195,14 @@ test("关键布局几何：侧栏、输入区、对话框、转录列与消息�
     width: 1041,
     height: 878,
   });
+  const conversation = box(a, "id:conversation");
   const reply = box(a, "id:conversation >> text:依赖检查完毕。");
   const user = box(a, "id:conversation >> text:请检查模块依赖");
-  const header = box(a, "id:quest-header");
-  expect(header).toMatchObject({ x: 302, width: 1041, clipped: false });
-  expect(reply).toMatchObject({ x: header.x + 16, height: 29 });
+  expect(conversation).toMatchObject({ x: 302, width: 1041, clipped: false });
+  expect(reply).toMatchObject({ x: conversation.x + 16, height: 29 });
   expect(user.height).toBe(27);
-  // 同一个 Quest 下，用户右对齐、回复左对齐，两侧内边距均为 16。
-  expect(user.x + user.width).toBe(header.x + header.width - 16);
+  // 用户右对齐、回复左对齐，两侧内边距均为 16。
+  expect(user.x + user.width).toBe(conversation.x + conversation.width - 16);
 });
 
 test("Accessibility 角色、名称、禁用与选中状态", async () => {

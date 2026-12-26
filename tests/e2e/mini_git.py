@@ -92,6 +92,9 @@ def exercise(page, env, head, proof):
     assert common.parent.parent.name == project
     assert git(env, common.parent, "config", "--local", "remote.origin.url") == URL
     assert f"worktree {tree.resolve()}\nHEAD {head}\ndetached" in git(env, common.parent, "worktree", "list", "--porcelain")
+    summary = page.get_by_test_id("conversation").get_by_test_id("activity-summary")
+    expect(summary).to_be_visible()
+    summary.click()
     read = page.get_by_role("button", name="工具 Read · 完成", exact=True)
     card = page.get_by_test_id("conversation").get_by_test_id("tool-card").filter(has=read)
     card.get_by_role("button", name="工具 Read · 完成", exact=True).click()

@@ -56,8 +56,10 @@ export interface ButtonProps {
   paddingX?: number;
   height?: number;
   selected?: boolean;
+  expanded?: boolean;
   disabled?: boolean;
   tooltip?: string;
+  testID?: string;
   accessibilityLabel?: string;
   onPress: () => void;
   style?: ViewStyle;
@@ -68,8 +70,10 @@ export function Button(p: ButtonProps) {
   return (
     <BaseButton
       accessibilityLabel={p.accessibilityLabel ?? p.label}
+      testID={p.testID}
       disabled={p.disabled}
       selected={p.selected}
+      expanded={p.expanded}
       tooltip={buttonTooltip(p.tooltip)}
       class={p.disabled ? ""
         : p.variant === "primary" || p.variant === "danger" ? buttonHover.solid : buttonHover.tint}

@@ -74,12 +74,11 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | `/api/info` | 返回 `cwd`、`version`、`instanceId`、`desktop`、`backend: "mini"` 和 `miniMode`。后者为 `managed`（含复用）或 `external`。 |
 | `/api/list` | 可传 `cursor`，列出当前工作目录分区内的会话。 |
 | `/api/prepare` | 新建可传 `title` 和 `model`，后者为至多 256 字节的提供方模型 ID。省略即用默认模型。重试新建时沿用 `Idempotency-Key` 请求头（13 位毫秒时间戳、连字符和小写 UUID）。恢复传 `sessionId`，不接受标题、模型或创建标识。两者均可传 `projectId`，格式与 `/api/git/clone` 一致，仅供 bridge 准备项目工作树，不转发给 Mini。返回 `{sessionId, model?}`，不返回 cwd。 |
-| `/api/load` | 只传 `sessionId` 读取最新一页及活动回合。用返回的 `older` 或 `newer` 作为下一次的 `cursor`，读取相邻完整回合。消息按时间正序返回，消息中的 `turnId` 标识所属回合，用于翻页时对齐实时消息。没有该方向的游标即到边界。另可传 `{sessionId, taskTurn}` 精确读取一项分派，`taskTurn` 为 `turn_input_<UUID>`，与 `cursor` 互斥。返回 `sessionId`、`turnId`、`taskStatus` 和该回合的 `messages`，活动回合不暴露未完成的回复。 |
+| `/api/load` | 只传 `sessionId` 读取最新一页及活动回合。用返回的 `older` 或 `newer` 作为下一次的 `cursor`，读取相邻完整回合。消息按时间正序返回，消息中的 `turnId` 标识所属回合，用于翻页时对齐实时消息。没有该方向的游标即到边界。 |
 | `/api/search` | 传 `sessionId`、`query` 和从零开始的 `index`。按消息统计，不区分大小写。返回目标页、命中总数 `total`、实际序号 `index`、页内行号 `focus`。无结果时消息为空且 `focus = -1`。若仅工具预览外有匹配，会附上最多 180 个字符的 `excerpt`。 |
 | `/api/contains` | 传 `sessionId` 和 `query`，返回 `sessionId` 和布尔值 `matched`，用于跨会话查找。 |
 | `/api/export` | 传 `sessionId`，按需返回完整的消息投影，保留工具预览的长度上限。 |
 | `/api/workspace` | 读取当前规范化工作目录对应的工作区快照。存在时返回 `{revision, workspace}`；无记录时返回 `{revision: "", workspace: null}`。 |
-| `/api/templates` | `{}`。读取客户端随附的[项目模板](../template/README.md)，返回 `{templates: [{id, title, instructions, members: [{name, role, lead?}]}], problems?}`。错误模板单独列在 `problems` 字符串数组中。此操作不创建项目或会话，也不调用模型。 |
 | `/api/workspace/save` | 传 `baseRevision` 和完整 `workspace`，返回新的 `{revision}`。`baseRevision` 不匹配时返回 HTTP 409 和 `code: "workspace_conflict"`，不覆盖他人写入。字段按 `shared/workspace.mjs` 校验并只保留白名单字段：workspace 序列化总上限 8 MiB、资料（sources）单独上限 3 MiB；请求体上限为 8 MiB + 64 KiB，足以容纳任何通过共享校验的 workspace 及外层字段。 |
 | `/api/git/github` | `{}`。探测本机 `gh` 并运行固定参数 `gh repo list --limit 50 --json nameWithOwner,description,isPrivate,url`。返回 `{status:"ready",repos:[{nameWithOwner,description,isPrivate,url}]}`，或 HTTP 200 的 `{status:"unavailable",reason,message}`；`reason` 为 `gh_missing`、`gh_not_logged_in`、`gh_failed`、`gh_timeout`、`gh_output_limit` 或 `gh_bad_response`。不返回 stderr、账号或令牌。 |
 | `/api/git/clone` | 传 `{projectId,url}`（`projectId` 为 `[A-Za-z0-9_-]{1,64}`，拒绝 `__proto__`/`constructor`/`prototype` 等保留键）。校验后异步启动克隆并立即返回当前状态 `{projectId,status,path?,error?,code?,url?,updatedAt}`，`status` 为 `queued`、`cloning`、`ready` 或 `failed`。同一项目首个请求在 await 前同步占位：同 URL（含 `.git` 及 SSH 默认端口等价）直接返回当前状态且不重复启动；活动期间请求不同 URL 返回 HTTP 409 `code: "clone_in_progress"`，不启动新任务、不影响旧任务，旧任务完成后再请求新 URL 才会开始。目标已是同一 URL 的仓库时直接返回 `ready`；目标冲突或为符号链接时返回 `failed`/`clone_conflict` 且不覆盖。非法参数返回 `400 invalid_input`；仓库根目录、workspace 目录或状态文件为符号链接/越界时返回 `409 git_target_unsafe`。 |
@@ -94,11 +93,6 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 | `/api/mcp/uninstall` | 传 `localName`、`entryTag` 和可选 `sessionId`，卸载全局受管条目并返回收据。 |
 | `/api/mcp/update` | 传 `localName`、精确 `version`、`planTag` 和可选 `sessionId`，更新全局受管条目并返回收据。 |
 | `/api/mcp/doctor` | 传可选 `localName`、`deep`，读取 MCP 诊断报告；`deep=true` 必须同时指定 `localName`。 |
-| `/api/tasks/create` | 传 `from`、`to`、原始 `quest`、目标 `turn`、`text` 和布尔值 `wake`。支持可选布尔值 `askBack`、`review`，以及明确替换的同成员受阻子任务 `replaces`。两个回合标识都是完整的 `turn_input_<UUID>`。返回已保存的委派记录。 |
-| `/api/tasks/list` | 返回 `{tasks}`，含路由、状态、可用的短摘要、父任务和回报关联。 |
-| `/api/tasks/cancel` | 传 `turn`，撤销排队任务或停止等待子项、已暂停、尚未送出或回执不明的验收。正在执行的回合请在对应会话中停止。 |
-| `/api/tasks/resume` | 传 `turn` 重新验收暂停项。仅在用户明确放弃未确认建议时另传 `waive: workId`，状态或回合过期返回 409。 |
-| `/api/tasks/read` | 传 `turn`，将该项新结果标为已读。 |
 | `/api/send` | 传 `turnId`、`sessionId` 和非空 `text`，返回 NDJSON。按 Mini 持久化的 UTF-8 JSON 计算，含文本转义、角色和输入 UUID，最多 1 MiB。 |
 | `/api/resume` | 传 `sessionId` 和历史中的活动 `turnId` 继续读取回合，不重复提交输入。若旧输入超过 Mini 的存储上限，网关仍按根消息的稳定 ID 归属回复与工具记录，无法还原已截断的正文。 |
 | `/api/cancel` | 传 `sessionId` 和 `turnId` 请求取消。桥将对应的 Mini 回合 ID 作为 `turn_id` 交给网关核对，目标已变化时返回 409。结果以后续回合终态为准。 |
@@ -121,29 +115,6 @@ unset PERI_SWARM_API_KEY PERI_NSH_MINI_URL
 桥按 UTF-8 字节增量读取 Mini 的 SSE，单帧含分隔符最多 4 MiB。单行同样受此上限约束。收到超限帧、无效 JSON 或错误的数据结构时，桥通过协议错误结束读取，避免把格式错误当作断线反复重连。
 
 工作区快照按规范化工作目录保存在 `$XDG_CONFIG_HOME/peri-nsh/workspaces/<sha256(cwd)>.json`（默认 `~/.config/peri-nsh/workspaces/`），不写入 `--cwd` 项目目录。目录权限 0700（已存在目录也会在写入时收紧为 0700）、文件和临时文件 0600，先以独占方式写入临时文件再 rename 原子替换，失败时清理临时文件。保存的读-改-写由跨进程目录锁串行化，并核对 `baseRevision` 生成新 `revision`；冲突返回 409 `workspace_conflict`。损坏或结构无效的文件返回 500 `workspace_unreadable` 并附带原字节 `raw` 供客户端备份，服务端不会覆盖原文件。服务端已有记录时以后端为准，不读取旧数据覆盖。桌面端同样通过 bridge API 读写工作区；旧桌面 `process.dataDir/workspaces/` 快照与旧 Web `localStorage` 仅在服务端无记录时由客户端一次性导入（桌面快照优先于过期的 Storage/localStorage），成功后旧桌面快照归档为 `.migrated` 备份且不再重复导入、旧 Storage/localStorage 键移除；导入或保存失败时保留旧数据并提供导出恢复入口。
-
-## 团队任务
-
-`/api/info` 中的 `coordination: true` 表示 bridge 提供独立调度。旧服务仍使用原先的前台分派路径。任务接口沿用同一工作台的配对与实例验证。创建时核对首席、项目、成员和 Quest 的真实用户消息，投递前复核成员资格及工作目录。每个工作台都属于同一个本机用户，角色检查不提供多用户权限隔离。
-
-[协调服务](coordination.mjs)以接收会话为单位调度。首席确认后先写入 `queued`，开始投递前改为 `submitting`。Mini 确认接收后进入 `active`，等待交互时显示 `waiting`。发送与回报使用各自稳定的输入键。服务重启时按会话和完整回合核对。未确认投递且 Mini 明确报告缺失时复用原键和原正文。已确认回合丢失时转为 `unknown` 并独立复查。工具造成的外部副作用没有全局恰好一次保证。
-
-[本机调度记录](task-store.mjs)位于工作区快照旁的 `<快照文件名>.tasks.json`，文件权限 0600，大小上限 32 MiB。记录按原子替换写入。跨进程按接收人锁定投递，文件写锁只覆盖短事务。待发正文包含成员的项目说明或已授权回报，得到接收确认、明确失败或撤销后清除。服务端在读取记录失败时保留原文件，错误响应不回显存储正文。
-
-自动唤醒只在确认单项任务时选择。只引用该回合的任务文字和最终可见答复，不附带思考、工具调用、附件或其他聊天。回报最多取任务开头 160 个字符和答复开头 24,000 个字符，完整内容仍可在成员会话中查看。没有可用正文时保留结果提醒，取消或失败不唤醒。回报使用首席的现有会话及其工具策略。汇总提示要求只总结，工具权限仍由模型运行环境控制。
-
-### 自动协作
-
-`/api/info` 中的 `taskReview: true` 表示支持下表的扩展。旧委派不会自动加入。任务主键始终是最初的 `turn`，返工更新 `workId`。追问、验收和回报各自绑定原任务，不能用作派单来源。只有接收人、项目、请求标识和回合匹配时才发送原生答复。
-
-| 环节 | 处理方式 |
-| --- | --- |
-| `askBack` | [原生表单](managed/actions.mjs)只接受当前回合唯一的单字段 `ask_back`，选项须为空或约定的两项。直接上级返回 `{"answer":"…"}` 时按原请求标识送答。`{"manual":true}`、循环追问、答复无法识别或持续送达失败时转人工。 |
-| `children` | [验收逻辑](task-review.mjs)逐条统计分派建议，另行核对已确认子项。只有所有有效子项的 `verdict` 均为 `passed` 且没有待确认建议时才提交验收。失败或取消的子项仅在显式指定 `replaces` 后退出依赖集合。 |
-| `reviewing` | 发送原任务、最新可见交付及直接子项的验收摘要与证据。只解析该验收回合的最终正文。`{"decision":"pass","evidence":"…","summary":"…"}` 才能通过。`{"decision":"rework","reason":"…"}` 让原成员返工。 |
-| `paused` | 材料过长、缺少正文、格式错误、验收失败或达到退回上限时等待用户。第四次连续退回或两次连续退回且交付正文哈希未变时暂停。手动重验重置连续计数，保留累计返工次数。 |
-
-[追问与验收](task-exchange.mjs)使用上级已有会话，沿用其模型上下文和工具策略。提示要求只答复或验收，未禁用会话工具。服务不会代答普通表单或批准权限。待发消息确认后清除，本机调度记录还保留最新追问、关联回合、短标题、证据、结论和原因。该记录与 Mini 的会话历史均可能含项目敏感内容。
 
 ## Git 克隆与 GitHub 仓库列表
 
@@ -194,7 +165,7 @@ Git 绑定是项目记录中的可选字段 `projects[].git = {url}`，由 `shar
 
 **保存后请新建聊天。** 读取同一份配置的本地托管 Mini 在新会话中加载已启用的插件。首次连接时 Mini 可能需要下载并运行第三方 npm 包，或连接配置中的远程服务。请先核对来源、包名、版本和目标地址。旧会话保留原先加载的工具，即使已停用或卸载插件，也可能继续调用。外接 Mini 需在对应主机另行配置，bridge 不会向它同步本机设置或凭据。
 
-在新聊天里明确要求使用某个插件执行任务，展开工具卡核对实际工具、参数、结果或失败原因。Mini 先报告 `ToolInvoke` 或 `ExecuteExtraTool`、再报告实际 MCP 工具时，实时事件和历史回放按同一次调用合并。仅凭模型提交的工具名无法确认调用成功。
+在新聊天里明确要求使用某个插件执行任务，展开活动摘要和工具卡核对实际工具、参数、结果或失败原因。Mini 先报告 `ToolInvoke` 或 `ExecuteExtraTool`、再报告实际 MCP 工具时，实时事件和历史回放按同一次调用合并。仅凭模型提交的工具名无法确认调用成功。
 
 ### 配置来源与布局
 

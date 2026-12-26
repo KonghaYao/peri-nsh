@@ -66,12 +66,12 @@ test("流式思考、待办、用量及代码块在回复收尾后仍可核对",
   });
   await a.type("消息", "编译项目");
   await a.submit("消息");
-  await a.waitFor("正在思考");
-  expect(a.shows("核对测试结果")).toBe(true);
-  expect(a.shows("执行编译检查")).toBe(true);
+  await a.waitFor("正在思考 · 计划 0/1");
+  expect(a.shows("核对测试结果")).toBe(false);
+  expect(a.shows("执行编译检查")).toBe(false);
   expect(a.texts().join(" ")).toContain("50%");
   await a.wait(2700);
-  await a.press("查看思考");
+  await a.press("id:activity-summary >> nth=0");
   expect(a.shows("核对测试结果")).toBe(true);
   expect(a.shows("执行编译检查")).toBe(true);
   await a.press("复制代码");

@@ -135,6 +135,9 @@ def check(browser, screens, backend, model):
             send(WRITE)
             done("核对完成")
             assert model.read and model.calls[:2] == ["Write", "Read"], model.calls
+            summary = page.get_by_test_id("conversation").get_by_test_id("activity-summary")
+            expect(summary).to_have_count(1)
+            summary.click()
             cards = page.get_by_test_id("conversation").get_by_test_id("tool-card")
             expect(cards).to_have_count(2)
             shot("02-chat")

@@ -88,7 +88,7 @@ export function setBusy(next: boolean) {
 
 export function navigate(id: string, t = "") {
   batch(() => {
-    if (data().project !== id) change({ project: id, ...(t && data().sessions[t]?.chief ? {} : { lastProject: id || null }) });
+    if (data().project !== id) change({ project: id, lastProject: id || null });
     currentState.set(t);
     setTab("chats");
     returnToWorkspace();
@@ -252,9 +252,7 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
     setRemote([]);
     setCursor("");
     epochState.update((n) => n + 1);
-    const chief = !loaded.project && Object.keys(loaded.sessions).find((id) => loaded.sessions[id].chief);
-    if (chief) navigate("", chief);
-    else navigate(loaded.project || loaded.projects[0]?.id || "");
+    navigate(loaded.project || loaded.projects[0]?.id || "");
     readyState.set(true);
   });
   if (response.workspace !== null) {

@@ -1,4 +1,3 @@
-import { newMember } from "../../state/team";
 import { Scroll, Text, View, computed, effect, windowSize, token } from "nsh";
 import { adding, phone, show } from "../../state/shell";
 import { current, epoch, project, ready, sources } from "../../state/workspace";
@@ -10,7 +9,6 @@ import { chats } from "../../state/sessions";
 import { draft, edit } from "../../state/drafts";
 import { ProjectActivity } from "./ProjectActivity";
 import { ProjectHeading } from "./ProjectHeading";
-import { TaskChain } from "../chat/TaskChain";
 import { conversationWidth, maxWidth, row } from "../../ui/controls";
 import { Illustration } from "../../ui/illustration";
 import { Button, Icon, IconButton, type Glyph } from "../../ui/index";
@@ -89,14 +87,12 @@ function ProjectBody() {
         <View style={{ ...(current() ? conversationWidth : maxWidth),
           paddingTop: current() ? 8 : Math.max(16, Math.min(116, (windowSize().height - (populated() ? 620 : 470)) * (phone() ? 0.14 : 0.24))) }}>
           <If when={!current()}><ProjectHeading /></If>
-          <TaskChain />
           <Composer home={!current()} />
           <If when={!current()}>
             <StartPrompts />
             <If when={populated()} else={
               <View style={{ marginTop: phone() ? 28 : 42, gap: 14, paddingTop: 22, borderTopWidth: 1, borderColor: token("border") }}>
                 <View style={{ ...row, gap: 8, flexWrap: "wrap" }}>
-                  <Button label="新建成员" icon="plus" variant="outline" iconSize={16} onPress={() => newMember(project()!.id)} />
                   <Button label="添加项目资料" icon="files" variant="outline" iconSize={16} onPress={() => adding(false)} />
                   <Button label={project()?.instructions ? "修改项目说明" : "添加项目说明"} icon="book-open"
                     iconSize={16} tone="secondary" onPress={editProjectSettings} />
@@ -125,7 +121,7 @@ export function Project() {
           <Illustration scene="sail" width={phone() ? 148 : 192} />
         </If>
         <Text style={{ color: token("foreground"), fontSize: 25 }}>创建你的第一个项目</Text>
-        <Text style={{ fontSize: 15, color: token("secondary-foreground") }}>选择团队模板，定义每位 Agent 的职责。</Text>
+        <Text style={{ fontSize: 15, color: token("secondary-foreground") }}>创建项目，开始第一段对话。</Text>
         <Button accessibilityLabel="新建项目" label="新建项目" icon="plus" tone="primary" variant="accent" size="lg" paddingX={18} onPress={newProject} />
       </View>
     }>

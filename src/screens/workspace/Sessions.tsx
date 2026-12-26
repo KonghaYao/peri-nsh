@@ -3,7 +3,6 @@ import { computed, signal, Text, View, token, windowSize } from "nsh";
 import type { Thread } from "../../domain";
 import { fail, openPage, page, phone } from "../../state/shell";
 import { visibleProjects, allProjects, busy, navigate, cursor } from "../../state/workspace";
-import { editMember } from "../../state/team";
 import { recents, thread, threads } from "../../state/sessions";
 import { openThread } from "../../chat/navigation";
 import { refreshSessions } from "../../chat/history";
@@ -18,8 +17,6 @@ export function ThreadPanel() {
   const removing = signal(false);
   return (
     <View>
-      <ListItem label="成员设置" icon="settings-2" detail="设置名称、职责和项目首席身份" onPress={editMember} />
-      <Separator />
       <Section title="移动聊天" />
       <Each of={visibleProjects()}>
         {(p) => (

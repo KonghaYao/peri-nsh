@@ -209,6 +209,9 @@ def exercise(page, enter, model, file, screens):
     assert "ToolInvoke" in model.calls and all(name in model.calls for name in list(calls)[:2])
 
     def inspect_results():
+        summary = page.get_by_test_id("conversation").get_by_test_id("activity-summary")
+        expect(summary).to_be_visible()
+        summary.click()
         cards = page.get_by_test_id("conversation").get_by_test_id("tool-card")
         for name in calls:
             _, server, method = name.split("__")

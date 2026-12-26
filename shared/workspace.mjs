@@ -3,8 +3,6 @@
 import { gitUrlProblem, normalizeGitUrl } from './git-url.mjs'
 
 export const WORKSPACE_VERSION = 2
-export const MEMBER_NAME_MAX = 40
-export const MEMBER_ROLE_MAX = 500
 export const SOURCE_LIMIT_BYTES = 3 * 1024 * 1024
 export const WORKSPACE_LIMIT_BYTES = 8 * 1024 * 1024
 
@@ -67,54 +65,13 @@ function validDrafts(drafts) {
   return object(drafts) && Object.values(drafts).every(validDraft)
 }
 
-function validMember(member) {
-  return (
-    object(member) &&
-    defined(member.name) && member.name.length <= MEMBER_NAME_MAX && !/[\u0000-\u001f\u007f]/.test(member.name) &&
-    text(member.role) && member.role.length <= MEMBER_ROLE_MAX &&
-    (member.lead === undefined || typeof member.lead === 'boolean')
-  )
-}
-
 function validSessions(sessions) {
   if (!object(sessions)) return false
-  let hasChief = false
   for (const [id, link] of Object.entries(sessions)) {
     if (!defined(id) || !object(link) || !text(link.project)) return false
     if (link.archived !== undefined && typeof link.archived !== 'boolean') return false
-    if (link.chief !== undefined) {
-      // Unlinked sessions also have an empty project. Only an explicit marker
-      // identifies the sole workspace-wide chief.
-      if (link.chief !== true || hasChief || link.project || link.archived !== undefined || link.member !== undefined) return false
-      hasChief = true
-    }
-    if (link.member !== undefined && (!defined(link.project) || !validMember(link.member))) return false
   }
   return true
-}
-
-const taskStates = new Set(['pending', 'active', 'completed', 'cancelled', 'failed', 'unknown'])
-const sessionId = (id) => defined(id) && id.length <= 512 && !/[\u0000-\u001f]/.test(id)
-const turnId = (id) => text(id) && /^(?:turn_input_)?[a-zA-Z0-9_-]{1,128}$/.test(id)
-
-// Session discovery is paginated and links can outlive removed members. Never
-// infer ownership or reconstruct a message from a task's routing metadata.
-function cleanTasks(tasks) {
-  if (!Array.isArray(tasks)) throw Error('任务列表无法识别')
-  const seen = new Set()
-  const result = []
-  for (const task of tasks) {
-    if (!object(task)) throw Error('任务记录无法识别')
-    const { from, to, quest, turn, created, status } = task
-    if (
-      !sessionId(from) || !sessionId(to) || from === to ||
-      !turnId(quest) || !turnId(turn) || seen.has(turn) ||
-      !Number.isSafeInteger(created) || created < 0 || !taskStates.has(status)
-    ) throw Error('任务记录无法识别')
-    seen.add(turn)
-    result.push({ from, to, quest, turn, created, status })
-  }
-  return result
 }
 
 function requireUnique(rows, message) {
@@ -181,20 +138,11 @@ export function cleanWorkspace(w) {
         id,
         {
           project: s.project,
-          ...(s.chief && { chief: true }),
-          ...(s.member && {
-            member: {
-              name: s.member.name,
-              role: s.member.role,
-              ...(s.member.lead !== undefined && { lead: s.member.lead }),
-            },
-          }),
           ...(typeof s.archived === 'boolean' ? { archived: s.archived } : {}),
           ...(Number.isSafeInteger(s.position) && s.position >= 0 ? { position: s.position } : {}),
         },
       ]),
     ),
-    ...(w.tasks !== undefined && { tasks: cleanTasks(w.tasks) }),
     ...(text(w.lastProject) ? { lastProject: w.lastProject } : {}),
     ...(typeof w.collapsed === 'boolean' ? { collapsed: w.collapsed } : {}),
     ...(Number.isInteger(w.sidebarWidth) && w.sidebarWidth >= 224 && w.sidebarWidth <= 440

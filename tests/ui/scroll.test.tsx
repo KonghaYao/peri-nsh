@@ -328,8 +328,7 @@ test("列表回收时旧消息的思考展开状态不会泄露到其他行", as
   const history = conversation("工作日志", 480);
   for (let i = 0; i < history.messages.length; i += 2) history.messages[i].thought = "内部摘要 " + i;
   const a = await launch([history]);
-  await a.press("查看思考 >> nth=0");
-  expect(a.shows("收起思考")).toBe(true);
+  await a.press("id:activity-summary >> nth=0");
   const summary = a.texts().find(s => s.startsWith("内部摘要 "));
   expect(!!summary).toBe(true);
   await a.keyboard.press("mod+f");
@@ -423,13 +422,18 @@ test("复用工具卡时按消息重置展开状态，即使两个回合具有�
     history.messages[n].tools = [{ id: "read", name: "Read", status: "completed", output: "回读结果 " + n }];
   }
   const a = await launch([history]);
+  await a.press("id:activity-summary >> nth=0");
   await a.press("工具 Read · 完成");
   await a.waitFor("回读结果 126");
+  expect(a.count("id:tool-card")).toBe(1);
   await a.keyboard.press("mod+f");
   await a.type("查找聊天内容", "第 1 条");
   await a.wait(250);
   expect(a.layout("text:工作日志 第 1 条")?.clipped).toBe(false);
   expect(a.shows("回读结果 0")).toBe(false);
+  expect(a.shows("回读结果 126")).toBe(false);
+  expect(a.count("id:tool-card")).toBe(0);
+  await a.press("id:activity-summary >> nth=0");
   await a.press("工具 Read · 完成");
   await a.waitFor("回读结果 0");
 });
