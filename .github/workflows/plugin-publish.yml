@@ -1,0 +1,58 @@
+name: Publish NSH plugin
+on:
+  workflow_dispatch:
+    inputs:
+      series:
+        description: "Plugin folder in examples/github (e.g. review or notes)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    environment: plugin-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MISE_ENABLE_TOOLS: node,python,http:nsh
+      SERIES: ${{ inputs.series }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      - name: Check publisher inputs
+        run: |
+          [[ "$SERIES" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]]
+          test -f "examples/github/$SERIES/nsh.json"
+      - name: Sign and verify the package and update manifest
+        env:
+          ROOT: ${{ secrets.NSH_ROOT_PUBLIC }}
+          UPDATE: ${{ secrets.NSH_UPDATE_PUBLIC }}
+          CERT: ${{ secrets.NSH_RELEASE_CERT }}
+          SIGNER: ${{ secrets.NSH_RELEASE_SECRET }}
+          MANIFEST: ${{ secrets.NSH_UPDATE_SECRET }}
+        run: |
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "${ROOT:?}" > "$keys/root.pub"
+          printf '%s\n' "${UPDATE:?}" > "$keys/update.pub"
+          printf '%s\n' "${CERT:?}" > "$keys/release.cert"
+          printf '%s\n' "${SIGNER:?}" > "$keys/release.secret"
+          printf '%s\n' "${MANIFEST:?}" > "$keys/update.secret"
+          unset ROOT UPDATE CERT SIGNER MANIFEST
+          mise exec -- python3 scripts/plugin-release.py --repo "$GITHUB_REPOSITORY" \
+            --series "$SERIES" --plugin "examples/github/$SERIES" --keys "$keys" --out "$RUNNER_TEMP/out"
+      - name: Create a versioned plugin release without changing the application Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/out"
+          tag="$SERIES-v$(jq -er .version latest.json)"
+          gh release create "$tag" "$SERIES.nshpkg" latest.json latest.json.sig \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "$tag" --notes "Install via $GITHUB_REPOSITORY#$SERIES"

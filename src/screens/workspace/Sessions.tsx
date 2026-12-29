@@ -1,3 +1,4 @@
+import { ExtensionActions } from "../../extensions/Slots";
 import { transition } from "../../ui/motion";
 import { computed, signal, Text, View, token, windowSize } from "nsh";
 import type { Thread } from "../../domain";
@@ -18,6 +19,7 @@ export function ThreadPanel() {
   const removing = signal(false);
   return (
     <View>
+      <ExtensionActions />
       <ListItem label="成员设置" icon="settings-2" detail="设置名称、职责和项目首席身份" onPress={editMember} />
       <Separator />
       <Section title="移动聊天" />

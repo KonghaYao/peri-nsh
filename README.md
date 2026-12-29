@@ -25,7 +25,7 @@ mise run build
 mise -E mini exec -- npm start -- --cwd /path/to/project
 ```
 
-首次执行 `mise run build` 会按 [web/package-lock.json](web/package-lock.json) 安装本地渲染依赖。未使用 mise 时，先执行 `npm ci --prefix web --ignore-scripts`，再运行 `npm run build`。发布 Web 包时保留整个 `.nsh/out/Peri/` 目录，包括 `chat/`。直接执行 `nsh package --target web` 只完成第一步。
+首次执行 `mise run build` 会按 [web/package-lock.json](web/package-lock.json) 安装本地渲染依赖。未使用 mise 时，先执行 `npm ci --ignore-scripts`，再执行 `npm ci --prefix web --ignore-scripts`，再运行 `npm run build`。发布 Web 包时保留整个 `.nsh/out/Peri/` 目录，包括 `chat/`。直接执行 `nsh package --target web` 只完成第一步。
 
 外接模式启动服务用 `mise exec -- npm start -- --cwd /path/to/project`。
 
@@ -47,6 +47,10 @@ mise -E mini exec -- npm run client:dev -- --cwd /path/to/project
 从交互终端启动，保持终端打开。在窗口中输入本次配对码和服务端口。配对码只在本次启动有效。关闭启动器打开的窗口后，启动器等待自己创建的 Mini 退出。源码运行使用 NSH 本机开发宿主。macOS 14 以上的 Apple Silicon 机器可以用 `bash scripts/package-macos.sh` 构建签名应用，从生成的 `Peri.command` 启动。完整桌面发行目录使用随包提供的程序，临时签名包在目标 Mac 上按需执行 `bash scripts/sign-macos.sh`。Windows 需要[接入独立运行的 Mini](bridge/README.md#接入独立运行的-mini)。
 
 **文件与信任范围**　`--cwd` 的规范路径标识工作区，未自动挂载项目目录。每个 `environment.type = "none"` 会话使用 Mini 管理的目录。目录分开不提供操作系统隔离，工具有可能以本机用户权限执行命令。只在可信设备使用，不向公网转发端口。项目说明随该项目每轮消息发送，文件、笔记和链接需手动选中。内容会交给配置的模型提供方。
+
+## 界面插件
+
+配置好信任公钥后，在 Web 发布版或桌面发行版打开「界面插件 → 从 GitHub 安装」，输入 `owner/repo#name` 即可选择同仓库中的一个插件。默认仅通知，可按插件开启自动更新、手动检查或固定版本。两端使用同一份签名 `.nshpkg`，安装和更新无需刷新页面或重启。插件与工作台共享执行权限，只安装已审查的代码。详见[GitHub 安装与更新](docs/github-extensions.md)和[开发者发布及本地安装](docs/extensions.md)。
 
 ## 项目、成员与 Quest
 
@@ -198,6 +202,8 @@ NSH 从根目录的 [App.tsx](App.tsx) 挂载窗口。[Workbench](src/screens/sh
 
 ```sh
 mise install --locked
+mise exec -- npm ci --ignore-scripts
+mise exec -- npm run build:extensions
 mise run dev
 mise run check
 mise run test

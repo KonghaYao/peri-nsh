@@ -1,3 +1,4 @@
+import { ExtensionShortcut } from "../../extensions/Slots";
 import { running } from "../../state/live";
 import { exchangeFor } from "../../state/dispatch";
 import { List, Text, View, cleanup, keymap, type InputRef, token } from "nsh";
@@ -82,6 +83,7 @@ function Conversation() {
           </Text>
         </View>
         <View style={{ ...row, flex: 1, minWidth: isChief() ? 72 : 108, justifyContent: "flex-end" }}>
+          <ExtensionShortcut />
           <IconButton accessibilityLabel="查找当前聊天" icon="search" iconSize={19} tone="default" tooltip="查找当前聊天"
             selected={searching()} onPress={() => searching() ? dismiss() : find()} />
           <IconButton accessibilityLabel="分享聊天" icon="upload" iconSize={19} tone="default" tooltip="分享聊天"

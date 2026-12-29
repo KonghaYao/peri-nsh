@@ -1,3 +1,5 @@
+import { reviewStarter } from "../../extensions/registry";
+import { ExtensionShortcut } from "../../extensions/Slots";
 import { newMember } from "../../state/team";
 import { Scroll, Text, View, computed, effect, windowSize, token } from "nsh";
 import { adding, phone, show } from "../../state/shell";
@@ -17,21 +19,23 @@ import { Button, Icon, IconButton, type Glyph } from "../../ui/index";
 import { Composer, focusDraft } from "../chat/Composer";
 import { GitCloneStatus } from "./GitCloneStatus";
 
-const starters: { icon: Glyph; label: string; prompt: string }[] = [
+const starters: { target?: "core.review"; icon: Glyph; label: string; prompt: string }[] = [
   { icon: "list-checks", label: "规划任务", prompt: "帮我拆解下面的任务，列出优先级、关键步骤和验收条件。\n\n" },
-  { icon: "file-code", label: "审阅代码", prompt: "请审阅这段代码，标出具体问题、影响和可验证的修改建议。\n\n" },
+  { target: "core.review", icon: "file-code", label: "审阅代码", prompt: "请审阅这段代码，标出具体问题、影响和可验证的修改建议。\n\n" },
   { icon: "layers", label: "整理资料", prompt: "请从我提供的资料中提取主要结论，单独列出有待核实的内容。\n\n" },
 ];
 
 function StartPrompts() {
+  const content = (starter: typeof starters[number]) =>
+    starter.target === "core.review" ? reviewStarter() ?? starter : starter;
   return (
     <View style={{ ...row, gap: phone() ? 6 : 10, flexWrap: "wrap", marginTop: 16 }}>
       <Each of={starters}>
         {(s) => (
-          <Button label={s().label} icon={s().icon} iconSize={16} textSize={phone() ? 13 : 14} tone="secondary"
+          <Button label={content(s()).label} icon={s().icon} iconSize={16} textSize={phone() ? 13 : 14} tone="secondary"
             variant="outline" shape="pill" height={36} paddingX={phone() ? 9 : 13}
             onPress={() => {
-              edit({ text: draft().text ? draft().text + "\n" + s().prompt : s().prompt });
+              edit({ text: draft().text ? draft().text + "\n" + content(s()).prompt : content(s()).prompt });
               focusDraft();
             }} />
         )}
@@ -68,6 +72,7 @@ function ProjectBody() {
         <Text style={{ fontSize: 15, color: token("secondary-foreground"), numberOfLines: 1, flex: 1 }}>
           项目工作台
         </Text>
+        <If when={!current()}><ExtensionShortcut /></If>
         <Button accessibilityLabel="编辑项目说明与 Git 绑定" icon={project()?.git ? "git-branch" : "settings-2"}
           label={phone() ? undefined : project()?.git ? "Git 绑定与设置" : "项目设置"} iconSize={17}
           tone="secondary" onPress={editProjectSettings} />

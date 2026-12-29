@@ -7,6 +7,7 @@ import {
 } from '../../shared/mcp-limits.mjs'
 import { cleanWorkspace } from '../../shared/workspace.mjs'
 import { gitProjectIdProblem, gitUrlProblem, normalizeGitUrl } from '../../shared/git-url.mjs'
+import { validDigest, validId } from '../extensions/package.mjs'
 import { HttpError } from '../errors.mjs'
 
 const taskTurn = value => typeof value === 'string' && /^turn_input_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value)
@@ -89,6 +90,18 @@ function id(value, key, max = 512) {
 const schemas = new Map([
   ['info', []],
   ['desktop', []],
+  ['extensions/list', []],
+  ['extensions/resolve', ['source']],
+  ['extensions/stage', ['ticket', 'policy']],
+  ['extensions/installed', ['ticket', 'policy']],
+  ['extensions/failed', ['ticket']],
+  ['extensions/discard', ['ticket']],
+  ['extensions/policy', ['id', 'policy']],
+  ['extensions/unsubscribe', ['id']],
+  ['extensions/prepare', ['sha256', 'ticket']],
+  ['extensions/accept', ['sha256', 'digest']],
+  ['extensions/remove', ['id', 'sha256']],
+  ['extensions/bytes', ['sha256', 'ticket']],
   ['list', ['cursor']],
   ['load', ['sessionId', 'cursor', 'taskTurn']],
   ['search', ['sessionId', 'query', 'index']],
@@ -246,6 +259,18 @@ export function validate(method, body) {
   if (!allowed) throw new HttpError(404, '未知接口')
   if (mcpMethods.has(method)) return validateMcp(method, body)
   fields(body, allowed)
+  if (method.startsWith('extensions/')) {
+    if (method === 'extensions/resolve') return id(body.source, 'GitHub 插件地址', 256)
+    if (allowed.some(key => {
+      if (key === 'id') return !validId(body.id)
+      if (key === 'policy') return !['auto', 'notify', 'pinned', 'manual'].includes(body.policy)
+      if (key === 'ticket' && allowed.includes('sha256') && !(key in body)) return false
+      return !validDigest(body[key])
+    })) {
+      throw new HttpError(400, '插件标识或摘要无效')
+    }
+    return
+  }
   if (allowed.includes('turnId')) {
     id(body.turnId, 'turnId', 128)
     if (!/^[a-zA-Z0-9_-]+$/.test(body.turnId)) throw new HttpError(400, '请检查 turnId')

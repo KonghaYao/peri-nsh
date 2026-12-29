@@ -53,7 +53,7 @@ export async function staticFile(req, res, dist) {
   const missing = new HttpError(
     404,
     name === 'index.html'
-      ? '未找到网页构建产物，请运行 nsh package --target web 或检查 --dist'
+      ? '未找到网页构建产物，请运行 npm run build 或检查 --dist'
       : '找不到文件',
   )
   const type = types.get(extname(name))

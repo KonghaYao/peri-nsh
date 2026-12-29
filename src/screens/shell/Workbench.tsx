@@ -1,3 +1,4 @@
+import { observeExtensions } from "../../extensions/catalog";
 import { running } from "../../state/live";
 import { engagedSessions, jobFor, dispatches } from "../../state/dispatch";
 import { computed, cleanup, createAnimatedValue, effect, keymap, reduceMotion, signal, Text, token, untracked, View, type ViewRef } from "nsh";
@@ -59,6 +60,7 @@ function Drawer() {
 }
 
 export function Workbench() {
+  observeExtensions();
   // Prefer a session needing a decision. Background controls bind to the
   // displayed owner, independently of the composer in the foreground.
   const background = computed(() => {

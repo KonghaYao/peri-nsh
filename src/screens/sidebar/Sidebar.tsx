@@ -91,6 +91,7 @@ function Footer() {
   const name = computed(() => data().profile.trim() || "本地用户");
   return (
     <View style={{ paddingHorizontal: 8, paddingTop: 5, paddingBottom: 7, borderTopWidth: 1, borderColor: token("border") }}>
+      <Link label="界面插件" icon="layers" click={() => show("extensions")} />
       <Link label="MCP 插件" icon="plug" selected={page() === "mcp"} click={() => openPage("mcp")} />
       <View style={{ ...row, gap: 3 }}>
         <View

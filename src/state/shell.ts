@@ -8,6 +8,8 @@ export type Sheet =
   | "github"
   | "more"
   | "share"
+  | "extensions"
+  | "extension"
   | "files"
   | "add"
   | "model"

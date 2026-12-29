@@ -1,0 +1,7 @@
+{
+  "name": "审阅助手",
+  "id": "dev.example.review",
+  "entry": "App.tsx",
+  "version": "1.0.1",
+  "build": 1
+}

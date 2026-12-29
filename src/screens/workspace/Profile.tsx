@@ -103,6 +103,7 @@ export function More() {
       <ListItem label="Peri 会话" icon="clock-3" onPress={() => openPage("history")} />
       <ListItem label="已归档" icon="archive" onPress={() => openPage("archive")} />
       <Separator />
+      <ListItem label="界面插件" icon="layers" onPress={() => show("extensions")} />
       <ListItem label="连接管理" icon="plug" onPress={() => openPage("connect")} />
       <If when={web && desktopAvailable()}>
         <ListItem label="打开桌面应用" icon="monitor" onPress={() => {

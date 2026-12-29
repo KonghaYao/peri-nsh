@@ -12,7 +12,9 @@
   "scripts": {
     "check": "nsh check",
     "dev": "nsh dev --target web --host 127.0.0.1",
-    "build": "nsh package --target web && npm run build:chat",
+    "build": "nsh package --target web && npm run build:chat && node scripts/extension-web.mjs .nsh/out/Peri",
+    "build:extensions": "cargo build --locked --release --manifest-path tools/nsh-extension/Cargo.toml",
+    "package:desktop": "node scripts/package-desktop.mjs",
     "build:chat": "npm --prefix web run build",
     "test:chat": "python3 tests/e2e/rich_chat.py",
     "test:workspace": "python3 tests/e2e/workspace.py",
@@ -34,5 +36,8 @@
     "client:test": "nsh test tests/client",
     "test:node": "node --test --test-concurrency=1 tests/node/*.test.mjs",
     "test:gateway": "python3 -m unittest discover -s tests/e2e"
+  },
+  "dependencies": {
+    "acorn": "8.15.0"
   }
 }

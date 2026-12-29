@@ -1,0 +1,7 @@
+{
+  "name": "笔记助手",
+  "id": "dev.example.notes",
+  "entry": "App.tsx",
+  "version": "1.0.1",
+  "build": 1
+}

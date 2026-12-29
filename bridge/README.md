@@ -4,7 +4,7 @@ Web 是默认 target，原生桌面客户端是显式 opt-in 的 client target�
 
 ## 从源码启动
 
-先执行 `mise install --locked` 安装 Node.js、Python 3 与 NSH。使用托管模式（仅 Linux x86_64/aarch64，依赖 peri-mini Linux 发布物）时，按 [Mini 本机运行指南](https://github.com/KonghaYao/peri/blob/main/docs/reference/swarm-mini.md) 准备本机模型配置和平台依赖，在仓库根目录执行 `mise -E mini install --locked` 安装 Peri Mini runtime（`peri-swarm-mini`、`peri-sandbox`、`pgboxdb`），再执行 `mise -E mini run mini preflight` 检查环境。独立运行的 Mini 或其他平台可按[外接说明](#接入独立运行的-mini)直接连接。
+先执行 `mise install --locked` 安装 Node.js、Python 3 与 NSH，再执行 `mise exec -- npm ci --ignore-scripts` 安装锁定的依赖。使用托管模式（仅 Linux x86_64/aarch64，依赖 peri-mini Linux 发布物）时，按 [Mini 本机运行指南](https://github.com/KonghaYao/peri/blob/main/docs/reference/swarm-mini.md) 准备本机模型配置和平台依赖，在仓库根目录执行 `mise -E mini install --locked` 安装 Peri Mini runtime（`peri-swarm-mini`、`peri-sandbox`、`pgboxdb`），再执行 `mise -E mini run mini preflight` 检查环境。独立运行的 Mini 或其他平台可按[外接说明](#接入独立运行的-mini)直接连接。
 
 以下命令在仓库根目录执行。默认使用 Web。`npm run dev`（`nsh dev --target web --host 127.0.0.1`）仅启动绑定 `127.0.0.1` 的 Web 开发宿主用于 UI 预览，不运行 `bridge/server.mjs`、不代理 `/api`，因此不能配对、自动进入或连接 Mini；完整工作台必须打包后启动本机服务，由 bridge 同源提供页面和 API。
 
@@ -13,9 +13,11 @@ Web 是默认 target，原生桌面客户端是显式 opt-in 的 client target�
 npm run dev
 
 # 完整工作台：打包页面并启动本机服务（同源提供页面和 API）
-nsh package --target web
+mise run build
 mise -E mini exec -- node bridge/server.mjs --cwd /absolute/path/to/project
 ```
+
+启用界面插件时，执行 `npm run build:extensions` 或提供预编译的适配器。按[本机插件目录](../docs/extensions.md)或[GitHub 来源](../docs/github-extensions.md)配置公钥。Web 使用上面的完整构建。桌面需先打包带信任公钥的发行版。
 
 原生桌面客户端按需显式启动（兼容别名 `npm run desktop` 指向同一命令）：
 
