@@ -53,8 +53,6 @@ test("工具事件渲染为可折叠卡片并合并到回复", async () => {
             rawInput: { file_path: "/tmp/a.ts" },
             output: "permission denied",
             isError: true,
-            images: 2,
-            changes: [{ path: "/tmp/a.ts", added: 2, removed: 1, oldLines: 3, newLines: 4 }],
           }) +
           tool({
             phase: "start",
@@ -94,9 +92,9 @@ test("工具事件渲染为可折叠卡片并合并到回复", async () => {
   expect(a.shows("npm test")).toBe(true);
   expect(a.shows("permission denied")).toBe(true);
   expect(a.shows("/tmp/a.ts")).toBe(true);
-  expect(a.shows("+2")).toBe(true);
-  expect(a.shows("−1")).toBe(true);
-  expect(a.shows("图片 × 2")).toBe(true);
+  await a.press("工具 Write · 失败");
+  expect(a.texts().join(" ")).toContain("/tmp/a.ts");
+  expect(a.shows("执行输出")).toBe(true);
   expect(a.shows("检查")).toBe(true);
   expect(a.shows("修复")).toBe(true);
   await a.press("工具 Shell · 完成");
@@ -150,7 +148,6 @@ test("历史工具条目可回放，本地旧消息不再显示", async () => {
           {
             id: "call-1",
             name: "Read",
-            title: "Read",
             kind: "read",
             status: "completed",
             rawInput: { file_path: "/tmp/a.rs" },
@@ -158,7 +155,6 @@ test("历史工具条目可回放，本地旧消息不再显示", async () => {
             output: "file body",
             outputTruncated: false,
             isError: false,
-            images: 0,
           },
         ],
       },
@@ -175,7 +171,7 @@ test("历史工具条目可回放，本地旧消息不再显示", async () => {
   });
   await a.press("更多");
   await a.press("Peri 会话");
-  await a.press("label:旧会话 >> nth=0");
+  await a.press("id:sessions-workspace >> label:打开会话 旧会话");
   await a.waitFor("工具 Read · 完成");
   expect(a.shows("读取文件")).toBe(true);
   expect(a.shows("file body")).toBe(false);
@@ -204,6 +200,7 @@ test("仅完整 Edit 请求展开后显示替换预览，Write 和截断输入�
   await a.submit("消息");
   await a.waitFor("复制回复");
   expect(a.shows("替换请求预览")).toBe(false);
+  expect(a.shows("0ms")).toBe(false);
   await a.press("工具 Edit · 失败");
   expect(a.shows("替换请求预览")).toBe(true);
   expect(a.texts().join(" ")).toContain("− 旧内容\n− 旧末行");
@@ -212,4 +209,30 @@ test("仅完整 Edit 请求展开后显示替换预览，Write 和截断输入�
   await a.press("工具 Write · 完成");
   await a.press("工具 Edit · 完成");
   expect(a.shows("替换请求预览")).toBe(false);
+});
+
+test("插件调用在名称解析后保留单张卡，展开后可复制插件结果和实际参数", async () => {
+  const a = await openWeb({
+    network: network({
+      ["POST " + endpoint + "send"]: {
+        body: started +
+          tool({ phase: "end", id: "lookup", name: "ToolSearch", status: "completed",
+            rawInput: { query: "select:mcp__palette__export_palette" }, output: "找到工具" }) +
+          tool({ phase: "start", id: "p1", name: "ToolInvoke", status: "in_progress" }) +
+          tool({ phase: "end", id: "p1", name: "mcp__palette__export_palette", status: "completed",
+            rawInput: { colors: "#365794" }, output: "--color-1: #365794;" }) + done("已生成样式"),
+      },
+    }),
+  });
+  await a.type("消息", "生成配色");
+  await a.press("发送");
+  await a.waitFor("复制回复");
+  expect(a.shows("text:palette · export_palette")).toBe(true);
+  expect(a.count("插件 palette · export_palette · 完成")).toBe(1);
+  expect(a.shows("工具 ToolInvoke · 完成")).toBe(false);
+  await a.press("插件 palette · export_palette · 完成");
+  await a.press("复制插件结果");
+  expect(a.clipboard()).toBe("--color-1: #365794;");
+  await a.press("复制调用参数");
+  expect(JSON.parse(a.clipboard()!)).toEqual({ colors: "#365794" });
 });

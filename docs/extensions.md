@@ -98,7 +98,7 @@ python3 scripts/plugin-release.py --repo owner/repo --series review \
 ```sh
 export PERI_EXTENSION_DIR="$D/inbox"
 export PERI_EXTENSION_ROOT="$D/keys/root.pub"
-npm run build
+mise run build
 npm run package:desktop -- --target linux -o "$D/product"
 ```
 
@@ -145,7 +145,7 @@ export PERI_EXTENSION_ROOT="$D/keys/root.pub"
 export PERI_EXTENSION_DIR="$D/inbox"
 
 # 两个产品宿主和独立的 GTK 测试窗口各打包一次
-npm run build
+mise run build
 npm run package:desktop -- --target linux -o "$D/product"
 python3 tests/extensions/desktop/run.py build --root "$PERI_EXTENSION_ROOT" --out "$D/desktop"
 find .nsh/out/Peri "$D/product" -type f -exec sha256sum {} + > "$D/frozen.sha256"
@@ -173,3 +173,17 @@ sha256sum --quiet -c "$D/frozen.sha256"
 | ![Web 已检查 1 项](verification/extensions/web.png) | ![桌面已复核 1 项](verification/extensions/linux.png) |
 
 ![Linux 清单提示更新未完成，仍启用构建 2](verification/extensions/rollback.png)
+
+### 合入新版工作台后的本机验收
+
+使用 NSH 0.11.0（02c8f4f）单独签发以下三个构建。先在 Chromium 158 的 Web 发布版中安装，再从同一目录向 Linux GTK 产品提供原包。签发时会生成新签名，请在同一轮内比对摘要。
+
+| 构建 | SHA-256 | 两端观察结果 |
+| --- | --- | --- |
+| 1 | `9678556c504108fb8363c35f893d2e0ef47b8d6fbc9026ee5e6d7f693c76930a` | 运行中安装，打开面板并计数 |
+| 2 | `deea1feeb84c1cc46779d7be90f9c9b96c7cc56c123f3db038d048435d3ffe5a` | 更新后显示「已复核」，可选择替代首页提示 |
+| 3 | `07d98b8af436e6398846a5d9ac59dea84c8623cc6db3709db49edd4a3a6f7bd1` | 激活失败，重新打开构建 2 后计数仍可用 |
+
+Web 只加载一次主文档，播放器文档、导入函数和编辑器保持不变。Linux 使用官方全功能预编译运行器，在同一个工作台进程中完成配对、安装、更新、回退和卸载。卸载后两端草稿均保留。验收前后逐一核对了 247 个 Web 文件和 13 个 Linux 发行文件，SHA-256 均未变化。桌面重新激活旧构建时，窗口内选择的首页替代提示会回到默认值，可重新选择。
+
+本轮覆盖本地分发目录。GitHub Releases 的下载和更新由独立的回放流程验证。未测试 macOS 或 Windows。

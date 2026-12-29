@@ -1,7 +1,8 @@
+import { running } from "../../state/live";
 import { batch, cleanup, computed, effect, signal, untracked, type ListRef, type ViewRef } from "nsh";
 import { leaveHistory, readPage, type History } from "../../chat/history";
 import { searchIntent, setSearchIntent } from "../../chat/navigation";
-import { activeThread, current, epoch, histories } from "../../state/workspace";
+import { current, epoch, histories } from "../../state/workspace";
 import type { Message } from "../../domain";
 
 type Match = History & { index: number; total: number; focus: number; excerpt?: string };
@@ -45,11 +46,10 @@ export function historyWindow() {
   const excerpt = signal("");
   const marked = signal<Message | undefined>(undefined);
   const pending = signal<Side | "search" | "">("");
-  const error = signal("");
+  const error = signal<{ message: string; retry?: () => void } | undefined>(undefined);
   let list: ListRef | undefined;
   let request: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let retry: () => void = () => {};
   let target = 0;
   let positioning = false;
   function position(scroll: () => void) {
@@ -69,8 +69,7 @@ export function historyWindow() {
     request?.abort();
     request = undefined;
     pending.set("");
-    error.set("");
-    retry = () => {};
+    error.set(undefined);
   }
   cleanup(() => {
     cancel();
@@ -96,7 +95,7 @@ export function historyWindow() {
     const controller = new AbortController();
     request = controller;
     pending.set(kind);
-    error.set("");
+    error.set(undefined);
     const valid = () => request === controller && current() === id && epoch() === generation;
     try {
       if (kind === "search") {
@@ -160,8 +159,8 @@ export function historyWindow() {
       }
     } catch (e) {
       if (valid()) {
-        retry = again;
-        error.set(controller.signal.aborted ? "读取超时" : e instanceof Error ? e.message : String(e));
+        const message = controller.signal.aborted ? "读取超时" : e instanceof Error ? e.message : String(e);
+        error.set({ message, retry: again });
       }
     } finally {
       if (request === controller) {
@@ -193,7 +192,7 @@ export function historyWindow() {
     cancel();
     if (!term) return;
     if (term.length > 4096) {
-      error.set("关键词过长，请缩短到 4096 个字符以内。");
+      error.set({ message: "关键词过长，请缩短到 4096 个字符以内。" });
       return;
     }
     target = total() ? (index + total()) % total() : 0;
@@ -221,11 +220,12 @@ export function historyWindow() {
   let head = tail()[0], wasActive = false;
   effect(() => {
     const next = current(), version = epoch();
+    const intent = searchIntent();
     const switched = next !== id || version !== generation;
-    const first = tail()[0], active = !!next && activeThread() === next;
+    const first = tail()[0], active = !!next && running(next);
     const starting = active && !wasActive;
     wasActive = active;
-    if (!switched && first === head && !starting) return;
+    if (!switched && first === head && !starting && intent?.id !== next) return;
     head = first;
     untracked(() => {
       if (switched) {
@@ -234,23 +234,24 @@ export function historyWindow() {
         generation = version;
         searching.set(false);
       }
+      // Switching and consuming a global search can happen in one batch.
+      // Reset the previous reading window before applying the new query.
+      if (intent?.id === id) {
+        if (switched) bottom();
+        setSearchIntent(undefined);
+        searching.set(true);
+        change(intent.query);
+        return;
+      }
       // The first page may arrive while the user is typing a search.
       if (searching() && query().trim() && (!starting || !histories()[id]?.loaded)) return;
       change("");
       bottom();
     });
   });
-  effect(() => {
-    const intent = searchIntent();
-    if (intent?.id === current()) untracked(() => {
-      setSearchIntent(undefined);
-      searching.set(true);
-      change(intent.query);
-    });
-  });
   return {
     messages, live, older, newer, topSpace, following, searching, query, total, hit, marked,
-    pending, error, excerpt, change, more, scroll, bottom, cell, retry: () => retry(),
+    pending, error, excerpt, change, more, scroll, bottom, cell,
     move: (step: number) => locate(target + step),
     attach: (ref: ListRef) => { list = ref; },
   };

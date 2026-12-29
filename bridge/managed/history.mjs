@@ -1,14 +1,15 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { protocolError } from './agents.mjs'
 import { HttpError } from '../errors.mjs'
-import { isActive, projectTurn } from './projection.mjs'
+import { isActive, isRunning, projectTurn, textOf } from './projection.mjs'
+import { userMessage } from '../../shared/chat-input.mjs'
 
 const pageSize = 64
 const cacheBudget = 16 * 1024 * 1024
 const cacheSessions = 4
 const cacheTTL = 60_000
 const sessionPending = (session) => session.status === 'in_progress' || session.status === 'requires_action'
-const activeTurn = (page) => page.groups.find((group) => group.active)?.turn
+const activeTurn = (page) => page.groups.find((group) => group.running)?.turn
 
 // Cursors are valid only for this bridge and session. Both upstream cursors are
 // exclusive: use the opener for an older page and the last item for a newer one.
@@ -78,6 +79,7 @@ function projector(client, id, signal, cursor) {
         last: group.items.at(-1).id,
         turn: turn.id,
         active: isActive(turn),
+        running: isRunning(turn),
         messages: projectTurn(group.items, turn),
       })
     }
@@ -113,12 +115,69 @@ async function windowOf(client, id, signal, cursor) {
   return { groups: [] }
 }
 
+// Scope-check the session and read the turn state first. An in-flight turn
+// stays active for this read even if its final items arrive during paging.
+async function readTurn(client, sessionId, turnId, signal) {
+  await client.get(sessionId, signal)
+  const turn = await client.turn(sessionId, turnId, signal).catch(async (error) => {
+    // Mini uses 404 unknown_agent for both a missing session and a missing
+    // turn. Reconfirm ownership before reporting a missing turn to a sender.
+    if (error.code !== 'PERI_SCOPE') throw error
+    await client.get(sessionId, signal)
+    return null
+  })
+  if (!turn) return null
+  if (!isActive(turn) && !['completed', 'cancelled', 'failed'].includes(turn.status)) throw protocolError()
+  return turn
+}
+
+async function readItems(client, sessionId, turnId, signal) {
+  for await (const { ready } of batches(client, sessionId, signal, { order: 'desc' }, pageSize)) {
+    const group = ready.find((entry) => entry.id === turnId)
+    if (group) return group.items.reverse()
+  }
+  return []
+}
+
+async function taskDetail(client, sessionId, turnId, signal) {
+  const turn = await readTurn(client, sessionId, turnId, signal)
+  const items = turn && await readItems(client, sessionId, turnId, signal)
+  if (!turn || (!items.length && turn.status === 'completed')) {
+    throw new HttpError(404, '未在这个会话中找到任务记录')
+  }
+  // Do not synthesize a chat message for a reservation with no opener.
+  const messages = items.length ? projectTurn(items, turn) : []
+  return { sessionId, turnId, taskStatus: isActive(turn) ? 'active' : turn.status, messages }
+}
+
+// The dispatcher may poll without projecting an entire transcript. When
+// delivering a result, only the exact opener and final public text may cross
+// sessions. Never forward tools, reasoning, instructions or a later steer.
+async function inspect(client, { sessionId, turnId, signal, statusOnly = false }) {
+  const turn = await readTurn(client, sessionId, turnId, signal)
+  if (!turn) return { status: 'missing' }
+  const { status } = turn
+  if (statusOnly) return { status }
+  const items = await readItems(client, sessionId, turnId, signal)
+  const expected = turnId.replace(/^turn_/, 'itim_')
+  const opener = items.find((item) => item.id === expected && item.type === 'message' && item.role === 'user')
+  const result = status === 'completed' && items
+    .filter((item) => item.type === 'message' && item.role === 'assistant' &&
+      (item.phase == null || item.phase === 'final_answer') && (item.status == null || item.status === 'completed'))
+    .map((item) => textOf(item.content)).join('\n\n')
+  return {
+    status,
+    ...(opener && { input: userMessage(turnId, textOf(opener.content)).text }),
+    ...(result && { result }),
+  }
+}
+
 function searchable(message) {
-  const fields = [message.text, message.thought]
+  const fields = [message.text, message.thought, ...(message.files ?? [])]
   for (const step of message.plan ?? []) fields.push(step.content)
   for (const tool of message.tools ?? []) {
     const input = tool.inputTruncated ? tool.rawInput.preview : JSON.stringify(tool.rawInput)
-    fields.push(tool.name, tool.title, tool.output, input)
+    fields.push(tool.name, tool.output, input)
     for (const step of tool.todos ?? []) fields.push(step.content)
     for (const location of tool.locations ?? []) fields.push(location.path)
   }
@@ -355,7 +414,9 @@ export function createHistory(client) {
   }
 
   return {
+    inspect: (options) => inspect(client, options),
     async load(id, options = {}, signal) {
+      if (options.taskTurn !== undefined) return taskDetail(client, id, options.taskTurn, signal)
       const start = cursor.decode(id, options.cursor)
       let session = await client.get(id, signal)
       let page = await windowOf(client, id, signal, start)
@@ -367,8 +428,12 @@ export function createHistory(client) {
         if (!start.item && sessionPending(session) && !activeTurn(page)) {
           // A truncated opener is only present in the raw log. Resume using
           // the actual live turn, never the last displayed (terminal) one.
-          const latest = await client.pages(id, 'turns', signal, undefined, 'desc', pageSize).next()
-          return view(session, page, latest.value?.data.find(isActive)?.id)
+          for await (const latest of client.pages(id, 'turns', signal, undefined, 'desc', pageSize)) {
+            const running = latest.data.find(isRunning)
+            if (running) return view(session, page, running.id)
+            // Newer queue reservations may occupy a whole metadata page.
+            if (!latest.data.some((turn) => turn.status === 'queued')) break
+          }
         }
       }
       return view(session, page)

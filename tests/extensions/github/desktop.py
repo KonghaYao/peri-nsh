@@ -73,7 +73,7 @@ class Desktop:
         self.click(550, top+230)
         xdo("type", "--delay", 45, "--file", "-", text=code)
         self.click(600, top+326)
-        self.wait("GTK paired workspace", lambda: mask(self.grab().crop((200, 850, 225, 879))).getbbox())
+        self.wait("GTK paired workspace", lambda: mask(self.grab().crop((40, 767, 115, 793))).getbbox())
         self.shot("before")
 
     def catalog(self):
@@ -81,7 +81,7 @@ class Desktop:
                          r-l == 560 and self.primary(img, l+80, t+84))
 
     def install(self, sources):
-        self.click(214, 866)
+        self.click(60, 779)
         for n, source in enumerate(sources, 1):
             left, top, _, _ = self.catalog()
             self.click(left+80, top+84)
@@ -111,7 +111,7 @@ class Desktop:
     def exercise(self, release, build, expected_labels):
         # This shortcut must already have changed *before* opening the catalog.
         # A failed upgrade must preserve exactly the previous version's label.
-        shortcut = mask(self.grab().crop((1100, 10, 1220, 50)))
+        shortcut = mask(self.grab().crop((964, 10, 1118, 50)))
         assert shortcut.getbbox(), "Missing GTK shortcut"
         if self.shortcut is not None:
             changed = bool(ImageChops.difference(shortcut, self.shortcut).getbbox())
@@ -119,7 +119,7 @@ class Desktop:
         self.shortcut = shortcut
         assert self.saved() == self.draft
         for i in (1, 2):
-            self.click(214, 866)
+            self.click(60, 779)
             left, top, _, bottom = self.catalog()
             if i == 1:
                 self.shot(f"{release}-catalog")

@@ -61,6 +61,69 @@ function responseFor(pending, method, body) {
   }
 }
 
+// Mini advertises a two-choice minimum but also projects plain text questions.
+// Both variants allow a custom text answer. Never infer intent from free text.
+const askBackChoices = ['提供补充信息', '交由用户确认']
+
+// The coordinator can only answer an explicit, single-field AskUserQuestion.
+// Ordinary forms and permission requests stay with the foreground reader.
+export function createClarifications(client) {
+  async function pending({ sessionId, turnId, signal }) {
+    signal?.throwIfAborted()
+    if (!text(turnId)) return
+    const session = await client.get(sessionId, signal)
+    const actions = session.required_actions
+    if (!Array.isArray(actions) || actions.length !== 1) return
+    const [action] = actions
+    if (action?.turn_id !== turnId || action.type !== 'peri_elicitation_request' ||
+        typeof action.request_id !== 'string' || action.request_id.length > 512 || !/^elicit_[a-zA-Z0-9_-]+$/.test(action.request_id) ||
+        action.request?.type !== 'form' || action.request._meta != null) return
+    const schema = action.request.requestedSchema
+    const fields = schema?.properties
+    const field = fields?.ask_user_question_0
+    if (schema?.type !== 'object' || !field || Object.keys(fields).length !== 1 ||
+        Object.keys(schema).some((key) => !['type', 'properties', 'required'].includes(key)) ||
+        (schema.required !== undefined && (!Array.isArray(schema.required) ||
+          schema.required.some((key) => key !== 'ask_user_question_0'))) ||
+        field.type !== 'string' || field.title !== 'ask_back' || !text(field.description) ||
+        Object.keys(field).some((key) => !['type', 'title', 'description', 'oneOf'].includes(key))) return
+    if (field.oneOf !== undefined && (!Array.isArray(field.oneOf) || field.oneOf.length !== askBackChoices.length ||
+        !askBackChoices.every((label, i) => field.oneOf[i]?.const === label && field.oneOf[i]?.title === label))) return
+    return prompt(action)
+  }
+
+  async function question(target) {
+    const form = await pending(target)
+    if (form) return { requestId: form.requestId, question: form.questions[0].description }
+  }
+
+  async function answerQuestion(target) {
+    const { sessionId, requestId, answer, signal } = target
+    const form = await pending(target)
+    if (!form || form.requestId !== requestId) return { stale: true }
+    const event = responseFor(form, 'answer', { action: 'accept', content: { ask_user_question_0: answer } })
+    signal?.throwIfAborted()
+    // Mini replays by key alone. Keep the automatic attempt distinct from a
+    // human answer (whose key is requestId) racing this last snapshot.
+    let receipt
+    try {
+      receipt = await client.post(sessionId, event, 'ask_back:' + requestId, signal)
+    } catch (error) {
+      signal?.throwIfAborted()
+      // The client also maps unknown_required_action to 502. Only an updated
+      // snapshot can tell withdrawal from a transient failure or in-flight reply.
+      if (error instanceof HttpError && [409, 502].includes(error.status) &&
+          (await pending(target))?.requestId !== requestId) return { stale: true }
+      throw error
+    }
+    if (receipt?.requestId !== requestId || receipt.decision !== 'accept' || receipt.reason !== 'answered' ||
+        !['inserted', 'duplicate'].includes(receipt.disposition)) throw protocolError()
+    return { answered: true }
+  }
+
+  return { question, answerQuestion }
+}
+
 // Keep the stream reading while a decision is pending. Settlement, withdrawal,
 // expiry and a second simultaneous request are all snapshots from the gateway.
 export function createActions({ client, sessionId, turnId, onEvent, signal, onCancel }) {

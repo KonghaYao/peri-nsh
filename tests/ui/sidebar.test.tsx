@@ -36,9 +36,38 @@ function dy(a: App, from: string, to: string) {
   return center(to) - center(from);
 }
 
+test("唯一项目和唯一可见会话没有整理入口，仍能直接打开会话", async () => {
+  const workspace = fixture();
+  workspace.projects = workspace.projects.filter(p => p.id === "super");
+  workspace.sessions = {
+    "example-2": { project: "super" },
+    "example-5": { project: "super", archived: true },
+  };
+  const a = await openWeb({ network: network({}, workspaceServer(workspace)) });
+  const title = "Peri登录对接问题";
+  for (const name of ["SuperAgent", title]) {
+    expect(a.shows("整理 " + name)).toBe(false);
+    await a.rightClick("id:sidebar >> label:" + name);
+    expect(a.shows("移动 " + name)).toBe(false);
+  }
+  await a.press("id:sidebar >> label:" + title);
+  await a.waitFor("先检查本地回调。");
+});
+
+test("仅一个项目时仍可整理同项目的多条会话", async () => {
+  const workspace = fixture();
+  workspace.projects = workspace.projects.filter(p => p.id === "super");
+  const a = await openWeb({ network: network({}, workspaceServer(workspace)) });
+  expect(a.shows("整理 SuperAgent")).toBe(false);
+  await a.press("整理 Peri登录对接问题");
+  await a.press("上移");
+  expect(dy(a, "Peri登录对接问题", "Peri无头OAuth回调计划网")).toBeGreaterThan(0);
+});
+
 test("拖动会话显示插入位置，放下后保存顺序并允许移到空项目", async () => {
   const config = setup();
   const a = await openWeb({ network: config.network });
+  expect(a.shows("折叠 空项目")).toBe(false);
   await a.dragAndHold("label:版本日志", { y: dy(a, "版本日志", "需求记录") - 8 });
   expect(a.shows("插入位置")).toBe(true);
   expect(dy(a, "版本日志", "需求记录")).toBeLessThan(0);
@@ -46,6 +75,7 @@ test("拖动会话显示插入位置，放下后保存顺序并允许移到空�
   expect(dy(a, "版本日志", "需求记录")).toBeGreaterThan(0);
   expect(a.shows("插入位置")).toBe(false);
   await a.drag("label:需求记录", { y: dy(a, "需求记录", "空项目") });
+  expect(a.shows("折叠 空项目")).toBe(true);
   expect(dy(a, "空项目", "需求记录")).toBeGreaterThan(0);
   await a.wait(220);
   const saved = config.server.workspace!;
@@ -67,6 +97,8 @@ test("项目拖动携带子会话，拖出列表取消，菜单同样可重排�
   await a.press("下移");
   expect(dy(a, "研发", "产品")).toBeGreaterThan(0);
   await a.rightClick("label:上线准备");
+  expect(a.shows("上移")).toBe(false);
+  expect(a.shows("下移")).toBe(false);
   await a.press("label:移动 上线准备 >> label:空项目");
   expect(dy(a, "空项目", "上线准备")).toBeGreaterThan(0);
 });
@@ -114,7 +146,7 @@ test("侧栏最窄时仍能折叠项目、打开会话并从同一项目新建�
   await a.press("展开 研发");
   await a.press("label:需求记录");
   await a.waitFor("分享聊天");
-  for (const name of ["更多", "搜索会话", "收起侧栏", "MCP 管理", "资料空间", "新建项目", "连接设置", "个人设置"]) {
+  for (const name of ["更多", "搜索会话", "收起侧栏", "MCP 插件", "新建项目", "连接设置", "个人设置"]) {
     const item = bounds(a, name);
     expect(item.clipped).toBe(false);
     expect(item.x + item.width <= rail.x + rail.width).toBe(true);

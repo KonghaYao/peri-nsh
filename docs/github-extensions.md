@@ -42,7 +42,7 @@ export PERI_EXTENSION_ROOT=/absolute/trusted/root.pub
 export PERI_EXTENSION_UPDATE_KEY=/absolute/trusted/update.pub
 npm ci --ignore-scripts
 npm run build:extensions
-npm run build
+mise run build
 npm run package:desktop -- --target linux -o "$HOME/peri-release"
 ```
 

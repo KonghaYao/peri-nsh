@@ -28,7 +28,7 @@ if (process.env.PERI_EXTENSION_UPDATE_KEY) {
 config.entry = 'Desktop.tsx'
 const stage = await mkdtemp(join(tmpdir(), 'peri-desktop-'))
 try {
-  for (const name of ['App.tsx', 'Desktop.tsx', 'src', 'shared']) {
+  for (const name of ['App.tsx', 'Desktop.tsx', 'src', 'shared', 'web/host.js']) {
     await cp(join(root, name), join(stage, name), { recursive: true })
   }
   await writeFile(join(stage, 'nsh.json'), JSON.stringify(config))

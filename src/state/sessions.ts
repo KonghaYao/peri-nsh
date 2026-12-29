@@ -1,112 +1,82 @@
+import { running } from "./live";
+import { assigned, conversationText, dispatches } from "./dispatch";
 import { batch, computed } from "nsh";
-import type { SessionInfo, Thread, ThreadState } from "../domain";
+import type { SessionInfo, Thread, ThreadState, Message } from "../domain";
 import {
   current,
-  type DotMapping,
-  dotSession,
-  dotUnavailable,
   data,
   remote,
   histories,
   allProjects,
   group,
   busy,
-  activeThread,
   navigate,
   flush,
   change,
-  setDotSession,
-  setDotUnavailable,
   updateHistories,
 } from "./workspace";
 import { tell } from "./shell";
 
+// A keystroke replaces the workspace snapshot but not its session links.
+const sessionLinks = computed(() => data().sessions);
+const assignments = computed(() => [...(data().tasks ?? []), ...dispatches()]);
+
+export const chiefId = computed(() => Object.keys(sessionLinks()).find((id) => sessionLinks()[id].chief) ?? "");
+export const isChief = () => !!current() && current() === chiefId();
+export const canAssign = () => isChief() || !!sessionLinks()[current()]?.member?.lead;
+
+function snippet(messages: Message[]) {
+  const last = messages.at(-1);
+  return (last && conversationText(last) || last?.files?.join("、") || "").slice(0, 150).replace(/\s+/g, " ").trim();
+}
+
 export const threads = computed(() => {
-  const links = data().sessions;
+  const links = sessionLinks();
   const states = histories();
-  const dot = dotSession();
   const projects = new Set(allProjects().map((p) => p.id));
-  // Local ownership is the only way a Peri session becomes visible. Unassigned
-  // sessions and links to removed projects are dropped here, before any list or
-  // selector derives from this projection; dot is owned by the bridge config.
-  const owned = (id: string) => {
-    const project = links[id]?.project;
-    return !!project && projects.has(project);
-  };
   const list: Thread[] = [];
   const seen = new Set<string>();
-  for (const item of remote()) {
-    const isDot = item.sessionId === dot;
-    if (!isDot && !owned(item.sessionId)) continue;
-    seen.add(item.sessionId);
-    const state = states[item.sessionId];
-    const link = links[item.sessionId];
-    list.push({
-      id: item.sessionId,
-      sessionId: item.sessionId,
-      project: isDot ? "" : (link?.project ?? ""),
-      archived: link?.archived,
-      title: item.title || state?.title || "会话 " + item.sessionId,
-      updated: Date.parse(item.updatedAt || "") || state?.updated || 0,
-      messages: state?.messages ?? [],
-      loading: state?.loading,
-      error: state?.error ?? "",
-      dot: isDot,
-    });
-  }
-  for (const [id, state] of Object.entries(states)) {
-    if (seen.has(id)) continue;
-    const isDot = id === dot;
-    if (!isDot && !owned(id)) continue;
+  function add(id: string, item?: SessionInfo) {
     const link = links[id];
+    if (seen.has(id) || !link || (!link.chief && !projects.has(link.project))) return;
+    seen.add(id);
+    const state = states[id];
+    const original = item?.title || state?.title;
+    const title = link.chief ? "首席执行官" : link.member?.name || original || "会话 " + id;
     list.push({
-      id,
-      sessionId: id,
-      project: isDot ? "" : (link?.project ?? ""),
-      archived: link?.archived,
-      title: state.title || "新会话",
-      updated: state.updated || 0,
-      messages: state.messages,
-      loading: state.loading,
-      error: state.error ?? "",
-      dot: isDot,
+      id, sessionId: id, project: link.project, archived: link.archived, title,
+      preview: snippet(state?.messages ?? []) || state?.preview ||
+        (original && original !== title ? original : link.member?.role),
+      updated: Math.max(Date.parse(item?.updatedAt || "") || 0, state?.updated || 0),
+      messages: state?.messages ?? [], loading: state?.loading, error: state?.error ?? "",
     });
   }
-  // The dot session is reachable before its first history load.
-  if (dot && !list.some((t) => t.id === dot)) {
-    const state = states[dot];
-    list.push({
-      id: dot,
-      sessionId: dot,
-      project: "",
-      title: state?.title || "dot",
-      updated: state?.updated || 0,
-      messages: state?.messages ?? [],
-      loading: state?.loading,
-      error: state?.error ?? "",
-      dot: true,
-    });
-  }
+  for (const item of remote()) add(item.sessionId, item);
+  for (const id of Object.keys(states)) add(id);
+  // A member can be outside Mini's first page, even if they have no messages yet.
+  for (const [id, link] of Object.entries(links)) if (link.member || link.chief) add(id);
+  for (const task of assignments() ?? []) { add(task.from); add(task.to); }
   return list;
 });
 export const thread = computed(() => threads().find((t) => t.id === current()));
-// The workbench has no personal chat mode: only threads kept in a project are reachable.
-export const recents = computed(() =>
-  threads()
-    .filter((t) => !t.archived && !!t.project && !t.dot)
-    .sort((a, b) => b.updated - a.updated),
-);
-// The recents list is chronological. A manual order applies only within its project.
+export const recents = computed(() => threads()
+  .filter((t) => !t.archived)
+  .sort((a, b) => b.updated - a.updated));
 export const sidebarThreads = computed(() => {
   const grouped = new Map<string, Thread[]>();
-  const links = data().sessions;
+  const links = sessionLinks();
   for (const t of recents()) {
+    if (!t.project) continue; // The executive has a permanent slot above the groups.
     const rows = grouped.get(t.project) ?? [];
     rows.push(t);
     grouped.set(t.project, rows);
   }
+  // Keep people still as replies arrive. Explicit drag order wins.
+  const order = new Map(Object.keys(links).map((id, i) => [id, i]));
+  const rank = (id: string) => links[id].member?.lead ? 0 : links[id].member ? 1 : 2;
   for (const rows of grouped.values())
-    rows.sort((a, b) => (links[a.id].position ?? rows.length) - (links[b.id].position ?? rows.length));
+    rows.sort((a, b) => (links[a.id].position ?? Number.MAX_SAFE_INTEGER) - (links[b.id].position ?? Number.MAX_SAFE_INTEGER) ||
+      rank(a.id) - rank(b.id) || (links[a.id].member ? order.get(a.id)! - order.get(b.id)! : 0));
   return grouped;
 });
 export function moveSidebarProject(id: string, before?: string) {
@@ -119,12 +89,17 @@ export function moveSidebarProject(id: string, before?: string) {
   change({ projects });
   void flush();
 }
+export function nameConflict(project: string, id: string, name = data().sessions[id]?.member?.name) {
+  return !!name && Object.entries(data().sessions).some(([key, link]) =>
+    key !== id && link.project === project && link.member?.name === name);
+}
 export function moveSidebarThread(id: string, projectId: string, before?: string) {
-  if (before === id || !allProjects().some((p) => p.id === projectId)) return;
+  if (id === chiefId() || before === id || !allProjects().some((p) => p.id === projectId)) return;
   if (!recents().some((t) => t.id === id)) return;
-  if (activeThread() === id || busy()) return tell("请先结束当前操作");
+  if (assigned(id) || busy()) return tell("请先结束当前操作");
   if (data().sessions[id].project !== projectId && data().queued?.["t:" + id])
     return tell("请先取回待发消息，再移动会话");
+  if (nameConflict(projectId, id)) return tell("目标项目已有同名成员，请先修改名称");
   const ids = (sidebarThreads().get(projectId) ?? [])
     .map((t) => t.id)
     .filter((t) => t !== id);
@@ -148,8 +123,8 @@ export function mergeHistory(id: string, delta: Partial<ThreadState>) {
     // active background turn can still use their latest page.
     if (delta.messages) {
       for (const [other, state] of Object.entries(next)) {
-        if (other !== id && other !== current() && other !== activeThread() && state.messages.length) {
-          next[other] = { ...state, messages: [], older: undefined, loaded: false };
+        if (other !== id && other !== current() && !running(other) && state.messages.length) {
+          next[other] = { ...state, preview: snippet(state.messages), messages: [], older: undefined, loaded: false };
         }
       }
     }
@@ -163,10 +138,8 @@ export function updateHistory(id: string, fn: (old: ThreadState) => Partial<Thre
   });
 }
 export function linkSession(id: string, projectId: string) {
-  // dot stays outside project ownership, so its id never enters the snapshot.
-  if (dotSession() === id) return;
   const old = data().sessions[id];
-  if (old?.project === projectId) return;
+  if (old?.chief || old?.project === projectId) return;
   if (!allProjects().some((p) => p.id === projectId)) return;
   const drafts = { ...data().drafts };
   const key = "t:" + id, saved = drafts[key];
@@ -176,53 +149,32 @@ export function linkSession(id: string, projectId: string) {
     if (sources.length !== saved.sources.length) tell("已移除原项目的附件，草稿文字已保留");
   }
   batch(() => {
-    change({ sessions: { ...data().sessions, [id]: { project: projectId, archived: old?.archived } }, drafts });
+    change({ sessions: { ...data().sessions, [id]: { project: projectId, archived: old?.archived, member: old?.member } }, drafts });
     if (current() === id) navigate(projectId, id);
   });
 }
 export function archiveSession(id: string, archived: boolean) {
-  if (dotSession() === id) return;
   const old = data().sessions[id];
-  if (old?.archived === archived) return;
+  if (old?.chief || old?.archived === archived) return;
   change({ sessions: { ...data().sessions, [id]: { ...old, project: old?.project ?? "", archived } } });
 }
 export function unlinkSession(id: string) {
-  if (dotSession() === id) return;
   const sessions = { ...data().sessions };
   // A local tombstone prevents a refresh from re-importing a forgotten session.
   if (allProjects().some((p) => p.id === "default")) sessions[id] = { project: "" };
   else delete sessions[id];
-  change({ sessions });
+  change({ sessions, tasks: data().tasks?.filter((t) => t.from !== id && t.to !== id) });
 }
 // The bridge lists only sessions scoped to this workspace. Keep explicit local
 // moves, archives and tombstones when discovering sessions from another device.
-export function discover(items: SessionInfo[], mapping: DotMapping) {
-  if (mapping.dotUnavailable) {
-    setDotUnavailable(true);
-    tell("dot 配置暂不可用，已暂停自动导入会话，请稍后刷新");
-    return;
-  }
-  if (typeof mapping.dotSessionId === "string") {
-    setDotSession(mapping.dotSessionId);
-    setDotUnavailable(false);
-  }
-  if (dotUnavailable()) return;
-  const dot = dotSession();
-  const includeDefault = allProjects().some((p) => p.id === "default");
-  if (!includeDefault && !(dot && data().sessions[dot])) return;
+export function discover(items: SessionInfo[]) {
+  if (!allProjects().some((p) => p.id === "default")) return;
   const sessions = { ...data().sessions };
   let changed = false;
-  // Clear a project link left by an import before the mapping was readable.
-  if (dot && sessions[dot]) {
-    delete sessions[dot];
+  for (const { sessionId } of items) {
+    if (!sessionId || sessions[sessionId]) continue;
+    sessions[sessionId] = { project: "default" };
     changed = true;
-  }
-  if (includeDefault) {
-    for (const { sessionId } of items) {
-      if (!sessionId || sessionId === dot || sessions[sessionId]) continue;
-      sessions[sessionId] = { project: "default" };
-      changed = true;
-    }
   }
   if (changed) change({ sessions });
 }

@@ -2,7 +2,7 @@ import { cleanup, createMotion, effect, ErrorBoundary, signal, Text, untracked, 
 import { ask } from "../chat/turn";
 import { draft, draftKey, edit } from "../state/drafts";
 import { close, panel, show, tell, visit } from "../state/shell";
-import { busy, current, data, dotActive, epoch, group, project, ready } from "../state/workspace";
+import { busy, current, data, epoch, group, project, ready } from "../state/workspace";
 import { snapshot } from "../storage/snapshot";
 import { Button, ListItem } from "../ui/index";
 import { fitsInput } from "../../shared/input-size.mjs";
@@ -56,7 +56,7 @@ function Content(p: { action: Action }) {
   cleanup(() => { mounted = false; });
   const enabled = () => mounted && panel() === "extension" && visit() === opened &&
     epoch() === generation && current() === session && group() === projectId && draftKey() === key &&
-    selected() === action && !!panelFor(action) && ready() && !!project() && !dotActive() &&
+    selected() === action && !!panelFor(action) && ready() && !!project() &&
     !busy() && !ask() && !draft().unconfirmed;
   const context: PanelContext = {
     appendEnabled: enabled,

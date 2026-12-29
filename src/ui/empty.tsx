@@ -1,20 +1,22 @@
 import { Text, View, token } from "nsh";
 import { Button } from "./button";
 import { Icon, type Glyph } from "./icon";
+import { Illustration, type Scene } from "./illustration";
 
-export interface EmptyProps {
-  icon: Glyph;
+export type EmptyProps = ({ icon: Glyph; scene?: never } | { scene: Scene; icon?: never }) & {
   title: string;
   detail: string;
   label?: string;
   onPress?: () => void;
-}
+};
 
 export function Empty(p: EmptyProps) {
   return (
     <View class="gap-3 items-center justify-center p-6" style={{ minHeight: 180 }}>
-      <Icon name={p.icon} tone="muted" size={30} stroke={1.45} />
-      <Text style={{ fontSize: 16, fontWeight: 500, color: token("foreground") }}>{p.title}</Text>
+      <If when={p.scene} else={<Icon name={p.icon!} tone="muted" size={30} stroke={1.45} />}>
+        {(scene) => <Illustration scene={scene()} width={156} />}
+      </If>
+      <Text style={{ fontSize: 16, color: token("foreground") }}>{p.title}</Text>
       <Text style={{ fontSize: 13, lineHeight: 22, color: token("secondary-foreground"), textAlign: "center" }}>{p.detail}</Text>
       <If when={p.label}>
         <Button

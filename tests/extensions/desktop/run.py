@@ -56,6 +56,7 @@ def build(args):
         shutil.copyfile(REPO / 'tsconfig.json', stage / 'tsconfig.json')
         config = json.loads((REPO / 'nsh.json').read_text())
         config['entry'] = 'Probe.tsx'
+        config.pop('web', None)
         (stage / 'Probe.tsx').write_text('import "./tests/extensions/desktop/App";\n')
         config['extensions'] = {'api': '1.0', 'roots': [root]}
         config['capabilities']['process'] = {'env': ['PERI_NSH_TEST_PORT']}

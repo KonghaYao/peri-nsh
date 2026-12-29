@@ -10,8 +10,6 @@ export const MCP_QUERY_MAX: number;
 export const MCP_PLAN_URL_MAX: number;
 export const MCP_WARNING_MAX: number;
 export const MCP_WARNINGS_MAX: number;
-export const MCP_SERVER_LIMIT: number;
-export const MCP_PREVIEW_LIMIT: number;
 export const MCP_SOURCE_LIMIT: number;
 export const MCP_MARKET_PAGE_SIZE: number;
 export const MCP_CONFIG_MAX_BYTES: number;

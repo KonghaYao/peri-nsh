@@ -25,7 +25,7 @@ const exposedCodes = new Set([
   'mcp_session_not_live', 'mcp_name_conflict', 'mcp_config_conflict',
   'mcp_plan_changed', 'mcp_write_busy',
   'mcp_not_installable', 'mcp_market_rate_limited',
-  'mcp_not_registry_managed', 'mcp_install_method_changed',
+  'mcp_not_registry_managed', 'mcp_custom_policy', 'mcp_install_method_changed',
   'mcp_doctor_unavailable', 'mcp_doctor_timeout',
   'mcp_market_unavailable', 'mcp_market_bad_response', 'mcp_catalog_unavailable',
   'mcp_config_unavailable', 'mcp_market_disabled',
@@ -33,6 +33,7 @@ const exposedCodes = new Set([
   'mcp_mini_unsupported', 'mcp_mini_auth_failed', 'mcp_mini_unavailable',
   'mcp_mini_timeout', 'mcp_mini_bad_response', 'mcp_mini_error',
   'workspace_conflict', 'workspace_unreadable',
+  'clone_in_progress', 'git_target_unsafe', 'worktree_conflict', 'worktree_busy', 'worktree_failed', 'worktree_timeout',
 ])
 
 // Only expose error codes with a defined client recovery path.

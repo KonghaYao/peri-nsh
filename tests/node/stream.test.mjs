@@ -17,6 +17,22 @@ test('SSE keeps multibyte and multiline data across single-byte chunks and reset
   ])
 })
 
+test('SSE keeps 3-byte and 4-byte UTF-8 split at every byte and across frame boundaries', async () => {
+  const frames = [
+    { event: 'delta', data: { text: '后台任务委派 🌍' } },
+    { event: 'done', data: { text: '后台任务委派 🌍', stopReason: 'end_turn' } },
+  ]
+  const encoded = Buffer.from(frames.map((frame) =>
+    'event: ' + frame.event + '\ndata: ' + JSON.stringify(frame.data) + '\n\n').join(''))
+  const expected = frames.map((frame) => ({ event: frame.event, id: undefined, data: frame.data }))
+  for (let at = 0; at <= encoded.length; at++) {
+    const events = await collect([encoded.subarray(0, at), encoded.subarray(at)])
+    assert.deepEqual(events, expected)
+    assert.equal(JSON.stringify(events).includes('\uFFFD'), false)
+  }
+  assert.deepEqual(await collect(Array.from(encoded, (_, i) => encoded.subarray(i, i + 1))), expected)
+})
+
 test('SSE rejects malformed JSON, UTF-8 and frame shapes before dispatch', async () => {
   for (const data of ['null', '42', 'true', '"string"', '[]', '{', '{"type":"agent.session.turn.failed"}']) {
     await assert.rejects(collect([Buffer.from('data: ' + data + '\n\n')]), invalid)

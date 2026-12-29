@@ -516,6 +516,29 @@ test('explicit check propagates registry failures and scan degrades to unavailab
   assert.ok(scan.items[0].reason.includes('不可用'))
 })
 
+test('default market lists both catalogs but contacts only the chosen one', async (t) => {
+  const { store, tags, readSettings } = await setup(t, { settings: { config: {} } })
+  const contacts = []
+  const registry = createRegistryClient({
+    transport: async (url) => {
+      const { origin, searchParams } = new URL(url)
+      contacts.push([origin, searchParams.get('search')])
+      return { status: 200, headers: { 'content-type': 'application/json' }, body: '{"servers":[]}' }
+    },
+  })
+  const service = createMcpService({ store, registry, tags })
+  const local = await service.installed()
+  assert.deepEqual(contacts, [])
+  const initial = await service.marketList({ q: 'echo' })
+  assert.deepEqual(local.sources, initial.sources)
+  assert.deepEqual(initial.sources.map(({ sourceAlias }) => sourceAlias), ['peri-market', 'MCP Registry'])
+  assert.deepEqual(contacts, [['https://mcp-market.netlify.app', 'echo']])
+  const chosen = await service.marketList({ source: initial.sources[1].source, q: 'base64hub' })
+  assert.equal(chosen.sourceAlias, 'MCP Registry')
+  assert.deepEqual(contacts.slice(1), [['https://registry.modelcontextprotocol.io', 'base64hub']])
+  assert.deepEqual(await readSettings(), { config: {} })
+})
+
 test('multi-source selection, cursor binding and disabled/bad registry config', async (t) => {
   const second = await marketRegistry(t)
   const { service, fixture, readSettings, writeSettings } = await setup(t, {

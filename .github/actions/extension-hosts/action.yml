@@ -25,5 +25,5 @@ runs:
         echo "PERI_EXTENSION_UPDATE_KEY=$PERI_EXTENSION_UPDATE_KEY" >> "$GITHUB_ENV"
         echo "PERI_EXTENSION_PRERELEASES=1" >> "$GITHUB_ENV"
         echo "PERI_EXTENSION_CHECK_INTERVAL_MS=15000" >> "$GITHUB_ENV"
-        mise exec -- npm run build
+        mise run build
         mise exec -- npm run package:desktop -- --target linux -o "$D/product"

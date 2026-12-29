@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
-import { answer, done, endpoint, frame, network, openWeb, payload, sent, started, workspaceKey, workspaceServer } from "./helpers";
+import { createHash } from "crypto";
+import { answer, done, fixture, endpoint, frame, network, openWeb, payload, sent, started, workspaceKey, workspaceServer } from "./helpers";
 
 const key = "POST " + endpoint;
 const lost = frame({ type: "error", error: "未收到确认" });
@@ -32,7 +33,7 @@ test("离线失败草稿重开后保留同一请求，不另存附件正文", as
   const a = await openWeb({ network: network({ [key + "send"]: { body: lost } }, server) });
   await a.type("消息", "原始问题");
   await a.press("添加附件");
-  await a.press("从资料空间选择");
+  await a.press("选择项目资料");
   await a.press("Native Shell");
   await a.press("完成 · 已选 1 项");
   await a.press("发送");
@@ -50,6 +51,21 @@ test("离线失败草稿重开后保留同一请求，不另存附件正文", as
   await b.press("发送");
   await b.waitFor("第一段内容");
   expect(payload(b, "send")).toEqual(payload(a, "send"));
+});
+
+test("升级前带项目说明的未确认消息仍用原始内容和标识重试", async () => {
+  const ws = fixture();
+  ws.projects[1].instructions = "先核对版本";
+  const text = "项目说明\n先核对版本\n\n核对一下";
+  const turnId = crypto.randomUUID();
+  const digest = createHash("sha256").update(JSON.stringify(["example-2", text])).digest("hex");
+  ws.drafts["t:example-2"] = { text: "核对一下", sources: [], unconfirmed: { turnId, digest } };
+  const a = await openWeb({ network: network({}, workspaceServer(ws)) });
+  await a.press("打开 Peri登录对接问题");
+  await a.waitUntil(() => a.value("消息") === "核对一下");
+  await a.press("发送");
+  await a.waitUntil(() => sent(a, "send").length === 1);
+  expect(payload(a, "send")).toEqual({ sessionId: "example-2", turnId, text });
 });
 
 for (const reason of ["edited", "INPUT_REJECTED", "TURN_FAILED"]) {
@@ -111,6 +127,20 @@ test("取消等待历史立即释放编辑器，原有历史仍能完成", async
   expect(sent(a, "send")).toHaveLength(0);
 });
 
+test("失败的历史回复缺少相应输入时不提供恢复入口", async () => {
+  const a = await openWeb({ network: network({
+    [key + "load"]: { body: {
+      sessionId: "example-2", status: "idle", messages: [
+        { role: "user", turnId: "earlier", text: "另一轮请求" },
+        { role: "assistant", turnId: "failed", text: "回合执行失败", failed: true },
+      ],
+    } },
+  }) });
+  await a.press("打开 Peri登录对接问题");
+  await a.waitFor("回合执行失败");
+  expect(a.shows("恢复输入")).toBe(false);
+});
+
 test("停止请求被拒绝时仍接收正常结束帧", async () => {
   const a = await openWeb({ network: network({
     [key + "send"]: { body: started, parts: [{ body: done("正常结束"), delay: 1800 }] },
@@ -124,18 +154,4 @@ test("停止请求被拒绝时仍接收正常结束帧", async () => {
   expect(a.shows("正常结束")).toBe(true);
   expect(a.shows("恢复输入")).toBe(false);
   expect(sent(a, "cancel")).toHaveLength(1);
-});
-
-test("dot 正在打开时不会向上一会话发起准备请求", async () => {
-  const a = await openWeb({ network: network({
-    [key + "dot"]: { delay: 2400, body: { sessionId: "dot-first" } },
-  }) });
-  await a.type("消息", "原始草稿");
-  await a.press("dot");
-  await a.waitUntil(() => sent(a, "dot").length === 1);
-  await a.keyboard.press("mod+enter");
-  await a.wait(2600);
-  expect(sent(a, "prepare")).toHaveLength(0);
-  expect(sent(a, "send")).toHaveLength(0);
-  expect(payload(a, "load").sessionId).toBe("dot-first");
 });

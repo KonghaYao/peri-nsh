@@ -53,14 +53,15 @@ test("恢复待答复回合，单选、多选和文本一起交回 Mini，不重
   await a.press("提交回答");
   await a.waitUntil(() => sent(a, "answer").length > 0);
   expect(payload(a, "answer")).toEqual({
-    turnId, action: "accept", requestId: "ask-now",
+    sessionId, turnId, action: "accept", requestId: "ask-now",
     content: { ask_user_question_0: "local", ask_user_question_1: ["test", "type"], ask_user_question_2: "输出覆盖率" },
   });
   expect(sent(a, "permission")).toHaveLength(0);
   await a.waitFor("验证结束");
   expect(a.count("开始验证")).toBe(1);
   expect(a.value("消息")).toBe("下一轮草稿");
-  await a.press("会话模型");
+  expect(a.shows("会话模型")).toBe(false);
+  expect(a.shows("选择模型")).toBe(false);
   expect(a.texts().join(" ")).toContain("actual-model");
   expect(a.shows("模型 ID")).toBe(false);
   expect(JSON.stringify(server.workspace)).not.toContain("输出覆盖率");
@@ -81,7 +82,7 @@ for (const action of ["decline", "cancel"]) {
     if (action === "decline") await a.press("跳过问题");
     else await a.keyboard.press("escape");
     await a.waitUntil(() => sent(a, "answer").length > 0);
-    expect(payload(a, "answer")).toEqual({ turnId: payload(a, "send").turnId, requestId: "ask-now", action });
+    expect(payload(a, "answer")).toEqual({ sessionId: payload(a, "send").sessionId, turnId: payload(a, "send").turnId, requestId: "ask-now", action });
     expect(sent(a, "permission")).toHaveLength(0);
   });
 }
@@ -166,7 +167,7 @@ test("确认帧之前请求停止会等待对应回合可控", async () => {
   expect(sent(a, "cancel")).toHaveLength(0);
   await a.waitFor("已停止");
   expect(sent(a, "cancel")).toHaveLength(1);
-  expect(payload(a, "cancel")).toEqual({ turnId: payload(a, "send").turnId });
+  expect(payload(a, "cancel")).toEqual({ sessionId: payload(a, "send").sessionId, turnId: payload(a, "send").turnId });
 });
 
 test("思考、计划和上下文用量从流送到回复，重连后忽略重复思考片段", async () => {
@@ -210,7 +211,7 @@ test("会话待发一次性续发原文和附件，保留运行中新输入", as
   await a.waitFor("停止生成");
   await a.type("消息", "带资料继续");
   await a.press("添加附件");
-  await a.press("从资料空间选择");
+  await a.press("选择项目资料");
   await a.press("Native Shell");
   await a.press("完成 · 已选 1 项");
   await a.press("加入队列");

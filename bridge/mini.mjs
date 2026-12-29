@@ -242,7 +242,8 @@ async function managed(env, offline, signal) {
           }
         }
         await verify()
-        return { baseUrl: local, apiKey, mode: 'managed', verify, close: stop, exited: owned ? exit : undefined }
+        const workspaceRoot = join(await realpath(root), 'workspace')
+        return { baseUrl: local, apiKey, mode: 'managed', workspaceRoot, verify, close: stop, exited: owned ? exit : undefined }
       }
       if (ended === 0) throw new Error(startupFailure)
       await wait(200, null, { signal: deadline })

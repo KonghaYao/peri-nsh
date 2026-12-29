@@ -10,7 +10,7 @@ import { promisify } from 'node:util'
 import { startBridge } from '../../bridge/server.mjs'
 import { createWorkspaceStore, defaultWorkspaceFile } from '../../bridge/workspace.mjs'
 import { writeAtomic } from '../../bridge/file-store.mjs'
-import { cleanWorkspace, WORKSPACE_LIMIT_BYTES } from '../../shared/workspace.mjs'
+import { cleanWorkspace, parseWorkspace, snapshotWorkspace, WORKSPACE_LIMIT_BYTES } from '../../shared/workspace.mjs'
 
 const run = promisify(execFile)
 const workspaceUrl = new URL('../../bridge/workspace.mjs', import.meta.url).href
@@ -86,7 +86,6 @@ async function startApi(t, { workspaceFile } = {}) {
   const bridge = await startBridge({
     port: 0,
     cwd: canonical,
-    dotFile: join(root, 'workspaces.json'),
     workspaceFile: file,
     transport: { async close() {} },
   })
@@ -149,6 +148,18 @@ test('saving tightens an existing workspace directory to 0700', async (t) => {
   await store.save('', valid({ profile: '权限收紧' }))
   assert.equal((await stat(dirname(file))).mode & 0o777, 0o700)
   assert.equal((await stat(file)).mode & 0o777, 0o600)
+})
+
+test('workspace snapshots preserve only built-in avatar IDs and leave older profiles unchanged', () => {
+  const legacy = valid({ profile: '林川' })
+  assert.deepEqual(parseWorkspace(snapshotWorkspace(legacy)), legacy)
+  for (const avatar of ['robin', 'cat', 'olive', 'sail', 'initial']) {
+    const selected = { ...legacy, avatar }
+    assert.deepEqual(parseWorkspace(snapshotWorkspace(selected)), selected)
+  }
+  for (const avatar of [undefined, null, 'unknown', 'https://example.org/p.png', ['cat'], { id: 'cat' }]) {
+    assert.deepEqual(cleanWorkspace({ ...legacy, avatar }), legacy)
+  }
 })
 
 test('shared validation cleans the whitelist and rejects the same bad structures', () => {

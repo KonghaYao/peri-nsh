@@ -20,6 +20,10 @@ fi
 cd "$(dirname "$0")/.."
 test -f nsh.json && test -f App.tsx || { echo '找不到 Peri 源码。' >&2; exit 1; }
 
+if [[ ! -s .nsh/out/Peri/chat/desktop.html ]]; then
+  echo '未构建聊天预览，Mermaid 和 OpenUI 将显示源码。运行 mise run chat:assets 可启用本地预览。' >&2
+fi
+
 stable='^nsh 0\.11\.0([[:space:]]|$)'
 if command -v nsh >/dev/null 2>&1 && installed=$(nsh --version) && [[ $installed =~ $stable ]]; then
   cli=$(command -v nsh)

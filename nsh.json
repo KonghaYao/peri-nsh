@@ -1,8 +1,10 @@
 {
   "name": "Peri",
+  "icon": "./src/ui/peri.png",
   "id": "dev.peri-code.workspace",
   "version": "0.1.0",
   "build": 1,
+  "web": { "host": "./web/host.js" },
   "appearance": "light",
   "theme": {
     "cssVars": {
@@ -65,6 +67,7 @@
     }
   },
   "capabilities": {
+    "webview": { "runtimeOrigin": true },
     "network": {
       "hosts": [
         "127.0.0.1"

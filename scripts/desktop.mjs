@@ -20,6 +20,11 @@ async function executable(file) {
 }
 
 async function developmentHost() {
+  try {
+    await access(join(root, '.nsh/out/Peri/chat/desktop.html'))
+  } catch {
+    console.warn('未找到聊天预览资源。Mermaid 和 OpenUI 将显示源码，可先运行 mise run chat:assets 生成本地预览。')
+  }
   const name = process.platform === 'win32' ? 'nsh.exe' : 'nsh'
   for (const dir of (process.env.PATH ?? '').split(delimiter)) {
     if (!isAbsolute(dir)) continue

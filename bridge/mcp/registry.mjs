@@ -1,5 +1,5 @@
 import { request as httpRequest } from 'node:http'
-import { request as httpsRequest } from 'node:https'
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https'
 import { HttpError } from '../errors.mjs'
 import { mcpError, parseRetryAfter } from '../managed/mcp.mjs'
 import {
@@ -24,6 +24,10 @@ export function listSources(registries) {
     return [{
       source: DEFAULT_REGISTRY_URL,
       sourceAlias: 'peri-market',
+      disabled: false,
+    }, {
+      source: 'https://registry.modelcontextprotocol.io',
+      sourceAlias: 'MCP Registry',
       disabled: false,
     }]
   }
@@ -149,7 +153,10 @@ function nativeGet(urlString, { signal, timeoutMs, connectTimeoutMs, maxBytes })
           'Accept-Encoding': 'identity',
           'User-Agent': USER_AGENT,
         },
-        agent: false,
+        // A one-shot agent otherwise bypasses Node's explicit proxy opt-in.
+        // Never send local Registry requests through an environment proxy.
+        agent: url.protocol === 'https:' && process.env.NODE_USE_ENV_PROXY === '1' &&
+          !isLoopbackHost(url.hostname) ? new HttpsAgent({ proxyEnv: process.env }) : false,
       })
     } catch {
       finish(mcpError('mcp_market_unavailable'))

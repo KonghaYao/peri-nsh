@@ -15,6 +15,7 @@ EXPAND = "展开所有检查项。"
 SUMMARY = "总结一下。"
 REVIEW = "补充回访计划。"
 FOLLOW_UP = "列出回访问题。"
+PROJECT_RULE = "核对发布计划时使用工作日。"
 CHECKLIST = """# 版本发布清单
 
 - 核对版本号和变更记录
@@ -46,6 +47,7 @@ class Model:
         self.requests = []
         self.read = False
         self.referenced = False
+        self.user_inputs = []
         self.answered = False
         self.ids = count(1)
         self.closed = Event()
@@ -77,13 +79,15 @@ class Model:
                       and not text(messages[i]).startswith("<system-reminder")), None)
         if start is None:
             return "请告诉我需要核对的内容。"
-        prompt = text(messages[start])
+        raw = text(messages[start])
+        self.user_inputs.append((body["model"], raw))
+        prompt = raw.partition('\n\n<peri-context id="')[0]
         turn = messages[start + 1:]
         calls = {c["id"]: c["function"]["name"].split("__")[-1]
                  for m in turn if m["role"] == "assistant" for c in m.get("tool_calls") or []}
         results = {calls.get(m.get("tool_call_id")): text(m) for m in turn if m["role"] == "tool"}
-        if (prompt.startswith("请核对这份发布节奏。") and "周三进行小范围试用，周五回访。" in prompt
-                and "发布节奏" in prompt):
+        if (prompt.startswith("请核对这份发布节奏。") and "周三进行小范围试用，周五回访。" in raw
+                and "发布节奏" in raw):
             self.referenced = True
             return "已核对发布节奏，周三试用，周五回访。"
         if prompt == WRITE:

@@ -1,4 +1,5 @@
-import { Scroll, Text, View, signal, effect, token } from "nsh";
+import { DisclosureArrow, expandLayout, Reveal } from "../../ui/motion";
+import { Scroll, Text, View, type ViewRef, effect, signal, token } from "nsh";
 import type { ToolEntry, ToolTodo } from "../../domain";
 import { copy } from "../../client/system";
 import { fail } from "../../state/shell";
@@ -16,27 +17,18 @@ const statusText = (status: ToolEntry["status"]) =>
           ? "等待"
           : "运行中";
 
-function executionLabel(value?: string) {
-  switch (value) {
-    case "completed":
-    case undefined: return "";
-    case "pending": return "等待执行";
-    case "running":
-    case "in_progress": return "执行中";
-    case "failed": return "执行失败";
-    case "cancelled": return "已取消";
-    case "timeout":
-    case "timed_out": return "执行超时";
-    case "stopped": return "已停止";
-    default: return value;
-  }
-}
-
 const mono = "Menlo, ui-monospace, monospace";
 const originalName = (name: string) => name.replace(/^mcp__(workspace|peri)__/, "");
 
+function pluginCall(name: string) {
+  const match = /^mcp__(.+?)__(.+)$/.exec(originalName(name));
+  return match ? { server: match[1], method: match[2] } : undefined;
+}
+
 function action(name: string) {
   switch (originalName(name)) {
+    case "ToolSearch": return "查找工具";
+    case "ToolInvoke": return "调用工具";
     case "AskUserQuestion": return "询问你的选择";
     case "Bash": return "运行命令";
     case "TodoWrite": return "更新待办";
@@ -56,6 +48,7 @@ function action(name: string) {
 
 function symbol(name: string): Glyph {
   switch (originalName(name)) {
+    case "ToolSearch": return "search";
     case "Bash": return "terminal";
     case "TodoWrite": return "list-checks";
     case "Task":
@@ -105,18 +98,15 @@ function summarize(tool: ToolEntry) {
     return query ? 'query: "' + short(query, 60) + '"' : "";
   }
   if (name === "WebFetch") return text("url");
+  if (name === "ToolSearch") {
+    const query = text("query").replace(/^select:/, "");
+    const plugin = pluginCall(query);
+    return plugin ? plugin.server + " · " + plugin.method : query;
+  }
   if (name === "ToolInvoke" || name === "ExecuteExtraTool") return text("name") || text("tool_name");
   if (name === "Task" || name === "Agent") return text("description") || text("prompt");
   const first = Object.values(row).find((value) => typeof value === "string");
   return typeof first === "string" ? short(first, 120) : "";
-}
-
-function duration(ms: number | undefined) {
-  if (ms == null) return "";
-  if (ms < 1000) return Math.round(ms) + "ms";
-  if (ms < 60_000) return (ms / 1000).toFixed(1) + "s";
-  const minutes = Math.floor(ms / 60_000);
-  return minutes + "m " + Math.round((ms % 60_000) / 1000) + "s";
 }
 
 export function PlanRows(p: { items: ToolTodo[] }) {
@@ -204,76 +194,58 @@ function Replacement(p: { before: string; after: string }) {
   );
 }
 
-const vacant: ToolEntry = { id: "", name: "", status: "completed" };
+// The final reply reuses the live ToolEntry objects in a new virtual row.
+// Hand off expansion once by object identity. Call IDs may repeat across turns.
+const expandedLive = new WeakSet<ToolEntry>();
 
-export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean; planVisible?: boolean }) {
-  const open = signal(false);
-  const tool = () => p.tool() ?? vacant;
-  // Live patches replace the object but retain its call ID. Historical
-  // owners may even reuse an ID across different turns.
-  let owner: string | ToolEntry | undefined;
-  effect(() => {
-    const next = p.live ? p.tool()?.id : p.tool();
-    if (owner !== next) open.set(false);
-    owner = next;
-  });
+export function ToolCard(p: { tool: () => ToolEntry; live?: boolean; planVisible?: boolean }) {
+  const tool = p.tool;
+  let inherited = !p.live && expandedLive.delete(tool());
+  const open = signal(inherited);
+  if (p.live) {
+    effect(() => {
+      if (open()) expandedLive.add(tool());
+      else expandedLive.delete(tool());
+    });
+  }
+  let card: ViewRef | undefined;
+  function toggle() {
+    inherited = false;
+    expandLayout(card);
+    open.update((v) => !v);
+  }
+  const plugin = () => pluginCall(tool().name);
   const failed = () => !!tool().isError || tool().status === "failed";
   const state = () => statusText(failed() ? "failed" : tool().status);
   const input = () => {
     const value = tool().rawInput;
     return typeof value === "string" ? value : JSON.stringify(value, null, 2);
   };
-  const extra = () => [
-    tool().taskId ? "任务 " + tool().taskId : "",
-    executionLabel(tool().executionStatus),
-    tool().exitCode != null ? "退出码 " + tool().exitCode : "",
-  ].filter(Boolean).join("  ·  ");
   return (
-    <View style={{
+    <View ref={(r) => { card = r; }} testID="tool-card" style={{
       gap: 7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 11, borderWidth: 1,
       backgroundColor: failed() ? token("destructive-surface") : token("muted"), borderColor: failed() ? token("destructive-border") : token("border"),
     }}>
-      <View role="button" accessibilityLabel={"工具 " + displayName(tool().name) + " · " + state()}
-        class={hover} onPress={() => open.update((value) => !value)}
+      <View role="button" accessibilityLabel={plugin()
+        ? "插件 " + plugin()!.server + " · " + plugin()!.method + " · " + state()
+        : "工具 " + displayName(tool().name) + " · " + state()}
+        class={hover} accessibilityState={{ expanded: open() }} onPress={toggle}
         style={{ ...row, gap: 8, borderRadius: 6, minHeight: 26 }}>
-        <Icon name={symbol(tool().name)} tone={failed() ? "danger" : "secondary"} size={16} />
-        <Text style={{ color: token("foreground"), fontSize: 13, fontWeight: 600, numberOfLines: 1, maxWidth: "38%" }}>
-          {action(tool().name)}
+        <Icon name={plugin() ? "plug" : symbol(tool().name)} tone={failed() ? "danger" : "secondary"} size={16} />
+        <Text style={{ color: token("foreground"), fontSize: 13, numberOfLines: 1, maxWidth: "38%" }}>
+          {plugin()?.server ?? action(tool().name)}
         </Text>
         <Text style={{ fontSize: 12.5, color: token("secondary-foreground"), flex: 1, numberOfLines: 1, fontFamily: mono }}>
-          {summarize(tool()) || tool().title}
+          {plugin()?.method ?? summarize(tool())}
         </Text>
-        <If when={tool().durationMs != null}>
-          <Text style={{ fontSize: 12, color: token("muted-foreground") }}>{duration(tool().durationMs)}</Text>
-        </If>
         <If when={tool().status === "completed" && !failed()}
           else={<Text style={{ color: failed() ? token("destructive") : token("muted-foreground"), fontSize: 12 }}>{state()}</Text>}>
           <Icon name="check" tone="primary" size={15} />
         </If>
-        <Icon name={open() ? "chevron-down" : "chevron-right"} size={15} tone="muted" />
+        <DisclosureArrow open={open()} size={15} />
       </View>
       <If when={tool().todos?.length && (!p.planVisible || open())}>
         <PlanRows items={tool().todos ?? []} />
-      </If>
-      <Each of={open() || failed() ? tool().changes ?? [] : []}>
-        {(change) => (
-          <View style={{ ...row, gap: 9 }}>
-            <Text style={{ fontSize: 12.5, color: token("foreground"), flex: 1, numberOfLines: open() ? undefined : 1, userSelect: "text" }}>
-              {change().path || "变更"}
-            </Text>
-            <Text style={{ fontSize: 12, color: token("primary") }}>+{change().added}</Text>
-            <Text style={{ fontSize: 12, color: token("destructive") }}>−{change().removed}</Text>
-          </View>
-        )}
-      </Each>
-      <If when={open() && extra()}>
-        <Text style={{ color: token("muted-foreground"), fontSize: 12, numberOfLines: open() ? undefined : 1, userSelect: "text" }}>{extra()}</Text>
-      </If>
-      <If when={(open() || failed()) && (tool().images || tool().imagesOmitted)}>
-        <Text style={{ fontSize: 12, color: token("muted-foreground") }}>
-          {"图片 × " + (tool().images ?? 0)}
-          {tool().imagesOmitted ? " · 另有 " + tool().imagesOmitted + " 张未展示" : ""}
-        </Text>
       </If>
       <If when={open()} else={
         <If when={failed() && tool().output}>
@@ -283,28 +255,30 @@ export function ToolCard(p: { tool: () => ToolEntry | undefined; live?: boolean;
           }}>{tool().output}</Text>
         </If>
       }>
-        <If when={tool().title && tool().title !== tool().name}>
-          <Text style={{ color: token("secondary-foreground"), fontSize: 13, userSelect: "text" }}>{tool().title}</Text>
-        </If>
-        <Each of={tool().locations ?? []}>
-          {(loc) => (
-            <Text style={{ color: token("secondary-foreground"), fontSize: 12, userSelect: "text", fontFamily: mono }}>
-              {loc().path + (loc().line == null ? "" : ":" + loc().line)}
-            </Text>
-          )}
-        </Each>
-        <If when={substitution(tool())}>
-          {(change) => <Replacement before={change().before} after={change().after} />}
-        </If>
-        <If when={tool().rawInput != null}><Detail title="调用参数" value={input()} /></If>
-        <If when={tool().output}><Detail title="执行输出" value={tool().output ?? ""} failed={failed()} /></If>
-        <Text style={{ fontSize: 12, color: token("muted-foreground"), userSelect: "text" }}>
-          {tool().name + "  ·  调用 ID  " + tool().id + (tool().outputRef ? "  ·  输出引用  " + tool().outputRef : "")}
-        </Text>
+        <Reveal gap={7} immediate={inherited}>
+          <Each of={tool().locations ?? []}>
+            {(loc) => (
+              <Text style={{ color: token("secondary-foreground"), fontSize: 12, userSelect: "text", fontFamily: mono }}>
+                {loc().path}
+              </Text>
+            )}
+          </Each>
+          <If when={substitution(tool())}>
+            {(change) => <Replacement before={change().before} after={change().after} />}
+          </If>
+          <If when={plugin() && tool().output}>
+            <Detail title={failed() ? "插件错误" : "插件结果"} value={tool().output ?? ""} failed={failed()} />
+          </If>
+          <If when={tool().rawInput != null}><Detail title="调用参数" value={input()} /></If>
+          <If when={!plugin() && tool().output}><Detail title="执行输出" value={tool().output ?? ""} failed={failed()} /></If>
+          <Text style={{ fontSize: 12, color: token("muted-foreground"), userSelect: "text" }}>
+            {tool().name + "  ·  调用 ID  " + tool().id}
+          </Text>
+        </Reveal>
       </If>
-      <If when={open() && (tool().inputTruncated || tool().outputTruncated || tool().executionOutputTruncated)}>
+      <If when={open() && (tool().inputTruncated || tool().outputTruncated)}>
         <Text style={{ fontSize: 12, color: token("muted-foreground") }}>
-          {[tool().inputTruncated ? "参数" : "", tool().outputTruncated || tool().executionOutputTruncated ? "输出" : ""].filter(Boolean).join("、") + "已截断"}
+          {[tool().inputTruncated ? "参数" : "", tool().outputTruncated ? "输出" : ""].filter(Boolean).join("、") + "已截断"}
         </Text>
       </If>
     </View>

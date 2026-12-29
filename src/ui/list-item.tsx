@@ -1,3 +1,4 @@
+import { transition } from "./motion";
 import { Text, View, token } from "nsh";
 import { BaseButton } from "./base";
 import { Icon, type Glyph } from "./icon";
@@ -22,6 +23,7 @@ export function ListItem(p: ListItemProps) {
       class={p.disabled ? "" : hover}
       onPress={p.onPress}
       style={{
+        ...transition(),
         ...row,
         borderRadius: 10,
         gap: 12,

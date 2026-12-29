@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdtemp, mkdir, readFile, realpath, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { connect } from 'node:net'
 import { once } from 'node:events'
@@ -9,16 +10,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startBridge } from '../../bridge/server.mjs'
+import { createTurns } from '../../bridge/http/turn.mjs'
+import { gitStateFile, gitWorkspaceDir } from '../../bridge/git.mjs'
 import { miniKey, miniServer } from './mini-fixture.mjs'
 
 const content = { 'Content-Type': 'application/json' }
 
 async function setup(t, transport = {}, args = {}) {
-  const config = await mkdtemp(join(tmpdir(), 'peri-nsh-config-'))
-  t.after(() => rm(config, { force: true, recursive: true }))
   const bridge = await startBridge({
     port: 0,
-    dotFile: join(config, 'workspaces.json'),
     transport: { async close() {}, ...transport },
     ...args,
   })
@@ -114,7 +114,7 @@ test('same-origin web requests require this launch’s secret, including discove
   const one = await setup(t)
   const two = await setup(t)
   const { Authorization, ...bare } = one.headers
-  for (const method of ['info', 'list', 'send', 'permission', 'answer', 'desktop']) {
+  for (const method of ['info', 'list', 'templates', 'send', 'permission', 'answer', 'desktop']) {
     const denied = await one.post(method, {}, { headers: bare })
     assert.equal(denied.headers.get('X-Peri-Web-Session'), null)
     await status(denied, 401)
@@ -133,6 +133,25 @@ test('same-origin web requests require this launch’s secret, including discove
   await status(native, 200)
 })
 
+test('templates use only bundled definitions and never prepare sessions or change the workspace', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'peri-templates-'))
+  t.after(() => rm(cwd, { recursive: true, force: true }))
+  await mkdir(join(cwd, 'template'))
+  await writeFile(join(cwd, 'template/01-software.md'), '# Untrusted\nTest\n## Owner\nUnknown')
+  const { post, headers } = await setup(t, {}, { cwd, workspaceFile: join(cwd, 'workspace.json') })
+  await status(post('templates', {}, { headers: { ...headers, 'X-Peri-Instance': 'old' } }), 409)
+  await status(post('templates', { path: cwd }), 400)
+  const { templates } = await status(post('templates'), 200)
+  const bundled = templates.filter(({ id }) => ['01-software', '02-research', '03-editorial'].includes(id))
+  assert.deepEqual(bundled.map(({ title }) => title), ['软件研发', '调研分析', '内容创作'])
+  assert.deepEqual(bundled[0].members.map(({ name }) => name), ['项目负责人', '全栈工程师', '质量与发布工程师'])
+  for (const { instructions, members } of bundled) {
+    assert.ok(instructions && members.every(({ role }) => role.trim()))
+    assert.deepEqual(members.map(({ lead }) => lead), [true, undefined, undefined])
+  }
+  assert.deepEqual(await status(post('workspace'), 200), { workspace: null, revision: '' })
+})
+
 test('launch URL token pairs once and exposes a usable web session', async (t) => {
   const bridge = await setup(t)
   const launch = new URL(bridge.launchUrl)
@@ -141,12 +160,15 @@ test('launch URL token pairs once and exposes a usable web session', async (t) =
   const token = launch.searchParams.get('token')
   assert.ok(token && token !== bridge.pairingCode)
   const bare = { ...content, Origin: bridge.origin, 'X-Peri-Client': 'nsh-1' }
-  const paired = await bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + token } })
+  const pair = () => bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + token } })
+  const [paired, denied] = (await Promise.all([pair(), pair()])).sort((a, b) => a.status - b.status)
+  await status(denied, 401)
+  assert.equal(denied.headers.get('X-Peri-Web-Session'), null)
   const session = paired.headers.get('X-Peri-Web-Session')
   assert.ok(session && session !== token && session !== bridge.pairingCode)
   const info = await status(paired, 200)
   assert.equal(info.version, '1')
-  await status(bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + token } }), 401)
+  await status(pair(), 401)
   await status(bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + session } }), 200)
   await status(bridge.post('info', {}, { headers: { ...bare, Authorization: 'Bearer ' + bridge.pairingCode } }), 200)
 })
@@ -341,11 +363,14 @@ test('bounded, typed JSON is checked before dispatch', async (t) => {
   await status(post('prepare', { model: 'x', sessionId: 's' }), 400)
   await status(post('prepare', { title: 't', sessionId: 's' }), 400)
   await status(post('prepare', { title: 't'.repeat(129) }), 400)
+  for (const projectId of [null, 123, '', '..', 'a/b', 'a\\b', 'x\u007f', '__proto__', 'x'.repeat(65)]) {
+    assert.equal((await status(post('prepare', { projectId }), 400)).code, 'invalid_input')
+  }
   for (const field of ['cwd', 'apiKey', 'baseUrl', 'desktop', 'port', 'offline', 'command', 'env']) {
     await status(post('info', { [field]: 'override' }), 400)
     await status(post('prepare', { [field]: 'override' }), 400)
   }
-  for (const name of ['plugins', 'installations', 'configurePlugin', 'tools', 'start', 'stop']) {
+  for (const name of ['dot', 'plugins', 'installations', 'configurePlugin', 'tools', 'start', 'stop']) {
     await status(post(name), 404)
   }
   for (const bad of [
@@ -389,7 +414,7 @@ test('typed methods forward only the arguments each action needs', async (t) => 
       },
     },
   })
-  assert.deepEqual(await status(post('list', { cursor: 'b' }), 200), { sessions: [], nextCursor: 'b', dotSessionId: '' })
+  assert.deepEqual(await status(post('list', { cursor: 'b' }), 200), { sessions: [], nextCursor: 'b' })
   assert.deepEqual(await status(post('prepare'), 200), { sessionId: 'new' })
   assert.deepEqual(await status(post('load', { sessionId: 'c' }), 200), { sessionId: 'c', messages: [] })
   assert.deepEqual(await status(post('mcp', {}), 200), { writable: true, servers: [] })
@@ -434,7 +459,7 @@ test('history routes forward typed page requests and cancel work on disconnect',
   await stopped.promise
 })
 
-test('a new session accepts only title and model from the caller', async (t) => {
+test('prepare accepts projectId without changing legacy calls or guessing an external workspace', async (t) => {
   const calls = []
   const { post } = await setup(t, {
     async prepare(...args) {
@@ -444,8 +469,151 @@ test('a new session accepts only title and model from the caller', async (t) => 
   })
   await status(post('prepare', { title: 'Title', model: 'test-model' }), 200)
   await status(post('prepare', { sessionId: 'known' }), 200)
-  assert.deepEqual(calls.map((args) => args.slice(0, 3)), [[undefined, 'Title', 'test-model'], ['known', undefined, undefined]])
-  assert.ok(calls.every((args) => args[3].signal instanceof AbortSignal))
+  await status(post('prepare', { title: 'Project', projectId: 'demo' }), 200)
+  await status(post('prepare', { sessionId: 'known', projectId: 'demo' }), 200)
+  assert.deepEqual(calls.map((args) => args.slice(0, 3)), [
+    [undefined, 'Title', 'test-model'], ['known', undefined, undefined],
+    [undefined, 'Project', undefined], ['known', undefined, undefined],
+  ])
+  assert.ok(calls.every((args) => args[3].signal instanceof AbortSignal && !args[3].prepareWorktree))
+})
+
+test('managed prepare checks the current binding and sets up the Mini cwd before create or after get', async (t) => {
+  const temp = await mkdtemp(join(tmpdir(), 'nsh-project-worktree-'))
+  t.after(() => rm(temp, { force: true, recursive: true }))
+  const root = await realpath(temp)
+  const cwd = join(root, 'cwd'), reposDir = join(root, 'repos')
+  const workspaceRoot = join(root, 'mini', 'workspace')
+  const url = 'https://example.invalid/acme/demo'
+  const repo = join(gitWorkspaceDir(reposDir, cwd), 'demo', 'demo')
+  const stateFile = gitStateFile(reposDir, cwd)
+  const workspaceHash = createHash('sha256').update(cwd).digest('hex')
+  const logicalId = (key) => 'nsh-' + workspaceHash + '-' + key
+  const newKey = () => '1700000000000-' + randomUUID()
+  const calls = [], rows = new Map(), registered = new Set(), createdBefore = new Map()
+  const secret = randomUUID()
+  let checkoutFails = false
+  let unborn = false
+  await mkdir(cwd)
+  await mkdir(workspaceRoot, { recursive: true, mode: 0o700 })
+  await mkdir(join(repo, '.git'), { recursive: true })
+  await writeFile(join(repo, '.git', 'config'), '[remote "origin"]\n\turl = ' + url + '\n')
+  const state = (status) => writeFile(stateFile, JSON.stringify({
+    version: 1, projects: { demo: { status, path: repo, url, updatedAt: Date.now() } },
+  }))
+  await state('ready')
+  const session = (id, fields = {}) => ({
+    id, logicalId: id, cwd: join(workspaceRoot, id), environment: { type: 'none' },
+    metadata: { nsh_workspace: workspaceHash }, ...fields,
+  })
+  const { post, headers } = await setup(t, undefined, {
+    cwd, reposDir, workspaceFile: join(root, 'workspace.json'),
+    transport: undefined, mcpService: {},
+    connect: async () => ({
+      baseUrl: 'http://127.0.0.1:1', apiKey: miniKey, mode: 'managed', workspaceRoot,
+      async close() {},
+      async fetch(input, { body }) {
+        const path = new URL(input).pathname
+        const contract = { 'x-peri-swarm-contract': '1' }
+        if (!body) {
+          calls.push('get')
+          return Response.json(rows.get(path.split('/').at(-1)), { headers: contract })
+        }
+        assert.equal(path, '/v1/agents/sessions')
+        const create = JSON.parse(body)
+        calls.push('create')
+        assert.ok(Object.keys(create).every((key) => ['logicalId', 'environment', 'metadata', 'agent'].includes(key)))
+        assert.deepEqual(create.environment, { type: 'none' })
+        let row = rows.get(create.logicalId)
+        const existed = !!row
+        if (!row) {
+          row = session(create.logicalId, { metadata: create.metadata, agent: create.agent })
+          createdBefore.set(row.id, await readdir(row.cwd).then(() => true, () => false))
+          await mkdir(row.cwd, { recursive: true })
+          rows.set(row.id, row)
+        }
+        return Response.json(row, { status: existed ? 200 : 201, headers: contract })
+      },
+    }),
+    gitOptions: {
+      async runProcess(file, args) {
+        assert.equal(file, 'git')
+        if (args.includes('rev-list')) return { code: 0, stdout: '0' }
+        if (args.includes('symbolic-ref')) return { code: 0, stdout: 'refs/heads/main' }
+        if (args.includes('rev-parse')) {
+          return unborn ? { code: 1, stdout: '' } : { code: 0, stdout: 'commit' }
+        }
+        if (args.includes('list')) {
+          calls.push('list')
+          return { code: 0, stdout: [...registered].map((path) => 'worktree ' + path + '\0detached\0\0').join('') }
+        }
+        assert.ok(args.includes('add'))
+        calls.push('add')
+        if (checkoutFails) return { code: 128, stderr: 'https://user:' + secret + '@example.invalid/' }
+        const target = args.at(-1)
+        const admin = join(repo, '.git', 'worktrees', target.split('/').at(-1))
+        await mkdir(admin, { recursive: true })
+        await writeFile(join(target, 'CLAUDE.md'), '仓库上下文')
+        await writeFile(join(target, '.git'), 'gitdir: ' + admin + '\n')
+        await writeFile(join(admin, 'gitdir'), join(target, '.git') + '\n')
+        registered.add(target)
+        return { code: 0, stdout: '' }
+      },
+    },
+  })
+  const project = { id: 'demo', title: '仓库', instructions: '', git: { url } }
+  const workspace = { version: 2, projects: [project], sources: [], drafts: {}, sessions: {}, profile: '用户', project: 'demo' }
+  await status(post('workspace/save', { baseRevision: '', workspace }), 200)
+  const creationId = newKey()
+  const create = (body, key = newKey()) => post('prepare', body, { headers: { ...headers, 'Idempotency-Key': key } })
+  const body = { title: '项目会话', model: 'provider-model', projectId: 'demo' }
+  const prepared = { sessionId: logicalId(creationId), model: 'provider-model' }
+  assert.deepEqual(await status(create(body, creationId), 200), prepared)
+  assert.deepEqual(calls.splice(0), ['list', 'add', 'create'])
+  assert.equal(await readFile(join(workspaceRoot, prepared.sessionId, 'CLAUDE.md'), 'utf8'), '仓库上下文')
+  assert.deepEqual(await status(create(body, creationId), 200), prepared)
+  assert.deepEqual(calls.splice(0), ['list', 'create'])
+
+  await state('cloning')
+  const { sessionId } = await status(create({ projectId: 'demo' }), 200)
+  assert.deepEqual(calls.splice(0), ['create'])
+  assert.deepEqual(await readdir(join(workspaceRoot, sessionId)), [])
+  await state('ready')
+  await status(post('prepare', { sessionId, projectId: 'demo' }), 200)
+  assert.deepEqual(calls.splice(0), ['get', 'list', 'add'])
+  await status(post('prepare', { sessionId, projectId: 'demo' }), 200)
+  assert.deepEqual(calls.splice(0), ['get', 'list'])
+  await status(create({ projectId: 'unbound' }), 200)
+  assert.deepEqual(calls.splice(0), ['create'])
+  await status(create({}), 200)
+  assert.deepEqual(calls.splice(0), ['create'])
+
+  unborn = true
+  const { sessionId: unbornNew } = await status(create({ projectId: 'demo' }), 200)
+  assert.deepEqual(calls.splice(0), ['list', 'create'])
+  assert.equal(createdBefore.get(unbornNew), false)
+  assert.deepEqual(await readdir(join(workspaceRoot, unbornNew)), [])
+  assert.equal(registered.has(join(workspaceRoot, unbornNew)), false)
+  const emptyId = logicalId(newKey())
+  await mkdir(join(workspaceRoot, emptyId))
+  rows.set(emptyId, session(emptyId))
+  await status(post('prepare', { sessionId: emptyId, projectId: 'demo' }), 200)
+  assert.deepEqual(calls.splice(0), ['get', 'list'])
+  assert.deepEqual(await readdir(join(workspaceRoot, emptyId)), [])
+  assert.equal(registered.has(join(workspaceRoot, emptyId)), false)
+  unborn = false
+
+  rows.get(sessionId).cwd = cwd
+  const unsafe = await status(post('prepare', { sessionId, projectId: 'demo' }), 409)
+  assert.equal(unsafe.code, 'git_target_unsafe')
+  assert.equal(unsafe.error.includes(cwd), false)
+  assert.deepEqual(calls.splice(0), ['get'])
+  checkoutFails = true
+  const failed = await status(create({ projectId: 'demo' }), 502)
+  assert.equal(failed.code, 'worktree_failed')
+  assert.equal(failed.error.includes(secret), false)
+  assert.equal(failed.error.includes('example.invalid'), false)
+  assert.deepEqual(calls, ['list', 'add'])
 })
 
 const sessionReads = {
@@ -468,11 +636,84 @@ async function checkDuringStream(post) {
   assert.deepEqual(list.sessions, [{ sessionId: 'other' }])
   assert.deepEqual(history, { sessionId: 'other', messages: [{ text: 'saved' }] })
   assert.deepEqual(mcp, { logicalId: 'other', initPhase: 'ready', servers: [], truncated: false })
-  await status(post('prepare'), 409)
-  await status(post('dot'), 409)
-  await status(post('send', { sessionId: 'other', turnId: 'turn_input_b', text: 'test' }), 409)
-  await status(post('resume', { sessionId: 'other', turnId: 'turn_input_c' }), 409)
+  await status(post('prepare', { sessionId: 's' }), 409)
+  await status(post('send', { sessionId: 's', turnId: 'turn_input_b', text: 'test' }), 409)
+  await status(post('resume', { sessionId: 's', turnId: 'turn_input_c' }), 409)
 }
+
+test('a background submission shares foreground admission and releases it on failure', async () => {
+  const turns = createTurns({})
+  const done = Promise.withResolvers()
+  const pending = turns.withSession('a', () => done.promise)
+  assert.equal(turns.busy('a'), true)
+  assert.equal(turns.busy('b'), false)
+  assert.equal(await turns.withSession('b', () => 'independent'), 'independent')
+  await assert.rejects(turns.send({ sessionId: 'a' }), { code: 'PERI_BUSY' })
+  await assert.rejects(turns.resume({ sessionId: 'a' }), { code: 'PERI_BUSY' })
+  await assert.rejects(turns.prepare({ sessionId: 'a' }, {}), { code: 'PERI_BUSY' })
+  done.reject(new Error('stopped'))
+  await assert.rejects(pending, /stopped/)
+  assert.equal(turns.busy('a'), false)
+})
+
+test('independent sessions stream concurrently and route controls to the matching reader',
+  { timeout: 5000 }, async (t) => {
+    const received = []
+    async function run({ sessionId, turnId, signal, onControl, onEvent }) {
+      const stop = Promise.withResolvers()
+      signal.addEventListener('abort', stop.resolve, { once: true })
+      onControl(async (method) => {
+        received.push([sessionId, turnId, method])
+        if (method === 'cancel') stop.resolve()
+        else onEvent({ type: 'delta', text: sessionId + '-' + method })
+      })
+      onEvent({ type: 'session', sessionId })
+      await stop.promise
+      signal.throwIfAborted()
+      return { sessionId, stopReason: 'cancelled', text: sessionId }
+    }
+    const { post } = await setup(t, {
+      send: run, resume: run,
+      async prepare(sessionId) { return { sessionId: sessionId ?? 'new' } },
+    })
+    const a = { sessionId: 'a', turnId: 'alpha' }
+    const b = { sessionId: 'b', turnId: 'beta' }
+    const first = frames(await post('send', { ...a, text: 'one' }))
+    assert.deepEqual((await first.next()).value, { type: 'session', sessionId: 'a' })
+    assert.equal((await status(post('prepare'), 200)).sessionId, 'new')
+    assert.equal((await status(post('prepare', { sessionId: 'b' }), 200)).sessionId, 'b')
+    const second = frames(await post('send', { ...b, text: 'two' }))
+    assert.deepEqual((await second.next()).value, { type: 'session', sessionId: 'b' })
+    await status(post('resume', { sessionId: 'c', turnId: a.turnId }), 409)
+    const permit = { requestId: 'shared', optionId: 'approve' }
+    const answer = { requestId: 'shared', action: 'decline' }
+    for (const [method, fields] of [['permission', permit], ['answer', answer], ['cancel', {}]]) {
+      await status(post(method, { ...fields, ...a, sessionId: 'b' }), 409)
+      await status(post(method, { ...fields, ...a, sessionId: null }), 400)
+    }
+    assert.deepEqual(received, [])
+    await status(post('permission', { ...b, ...permit }), 200)
+    assert.equal((await second.next()).value.text, 'b-permission')
+    await status(post('answer', { ...a, ...answer }), 200)
+    assert.equal((await first.next()).value.text, 'a-answer')
+    await status(post('cancel', b), 200)
+    assert.equal((await second.next()).value.stopReason, 'cancelled')
+    assert.ok((await second.next()).done)
+    await status(post('cancel', b), 409)
+    const again = frames(await post('resume', { sessionId: 'b', turnId: 'gamma' }))
+    assert.equal((await again.next()).value.sessionId, 'b')
+    // Legacy requests still address one unique reader, even with two live streams.
+    await status(post('cancel', { turnId: a.turnId }), 200)
+    assert.equal((await first.next()).value.stopReason, 'cancelled')
+    assert.ok((await first.next()).done)
+    await status(post('cancel', { sessionId: 'b', turnId: 'gamma' }), 200)
+    assert.equal((await again.next()).value.stopReason, 'cancelled')
+    assert.ok((await again.next()).done)
+    assert.deepEqual(received, [
+      ['b', 'beta', 'permission'], ['a', 'alpha', 'answer'], ['b', 'beta', 'cancel'],
+      ['a', 'alpha', 'cancel'], ['b', 'gamma', 'cancel'],
+    ])
+  })
 
 test('streaming allows cross-session reads while permission and answer controls wait for the gateway', async (t) => {
   const calls = []
@@ -545,7 +786,7 @@ test('resume follows an existing turn and cancellation waits for the gateway res
   await status(post('cancel', { turnId: body.turnId }), 409)
 })
 
-test('disconnect aborts a pending turn and releases the exclusive slot', { timeout: 5000 }, async (t) => {
+test('disconnect aborts only the local reader and releases its session', { timeout: 5000 }, async (t) => {
   const stop = Promise.withResolvers()
   const { post } = await setup(t, {
     async send({ signal, onEvent }) {
@@ -557,12 +798,16 @@ test('disconnect aborts a pending turn and releases the exclusive slot', { timeo
     async list() {
       return { sessions: [] }
     },
+    async prepare(sessionId) {
+      return { sessionId }
+    },
   })
   const res = await post('send', { sessionId: 's', turnId: 'disconnect', text: 'first' })
   const reader = res.body.getReader()
   assert.ok((await reader.read()).value.byteLength)
   await reader.cancel()
   await stop.promise
+  await status(post('prepare', { sessionId: 's' }), 200)
   await status(post('list'), 200)
 })
 
@@ -624,21 +869,23 @@ test('a stalled reader has a bounded write queue and does not block the next tur
   await status(post('list'), 200)
 })
 
-test('shutdown aborts the stream and closes the HTTP listener', { timeout: 5000 }, async (t) => {
-  const decision = Promise.withResolvers()
+test('shutdown aborts every stream and closes the HTTP listener', { timeout: 5000 }, async (t) => {
+  const stopped = new Set()
   const { post, close, origin } = await setup(t, {
-    async send({ signal, onEvent }) {
+    async send({ signal, onEvent, sessionId }) {
       onEvent({ type: 'delta', text: 'active' })
-      signal.addEventListener('abort', decision.resolve, { once: true })
-      await decision.promise
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+      stopped.add(sessionId)
       signal.throwIfAborted()
     },
   })
-  const response = await post('send', { sessionId: 's', turnId: 'shutdown', text: 'go' })
-  const reader = response.body.getReader()
-  await reader.read()
+  for (const sessionId of ['a', 'b']) {
+    const response = await post('send', { sessionId, turnId: 'shutdown-' + sessionId, text: 'go' })
+    const reader = response.body.getReader()
+    await reader.read()
+  }
   await close()
-  await decision.promise
+  assert.deepEqual(stopped, new Set(['a', 'b']))
   await assert.rejects(fetch(origin))
 })
 
@@ -724,7 +971,7 @@ test('desktop clients need both the pairing code and the bound instance', async 
   await status(post('list', {}, { headers: { ...paired, 'X-Peri-Instance': instanceId } }), 200)
 })
 
-test('a prompt upload reserves the bridge until its body is read', { timeout: 5000 }, async (t) => {
+test('a slow upload does not reserve a session before validation', { timeout: 5000 }, async (t) => {
   const { origin, headers, post } = await setup(t, {
     async prepare() {
       return { sessionId: 's' }
@@ -748,7 +995,7 @@ test('a prompt upload reserves the bridge until its body is read', { timeout: 50
   pending.flushHeaders()
   await ready.promise
   try {
-    await status(post('prepare'), 409)
+    await status(post('prepare'), 200)
     await status(post('info'), 200)
   } finally {
     pending.end(JSON.stringify({ sessionId: 's', turnId: 'upload', text: 'hello' }))
@@ -852,7 +1099,7 @@ test('a real bridge uses only the configured gateway and canonical workspace on 
   assert.ok(!JSON.stringify(info).includes(env.PERI_NSH_MINI_URL))
   for (const headers of [web, native]) {
     headers['X-Peri-Instance'] = info.instanceId
-    assert.deepEqual(await status(call('list', {}, headers), 200), { sessions: [], dotSessionId: '' })
+    assert.deepEqual(await status(call('list', {}, headers), 200), { sessions: [] })
     await status(call('load', { sessionId: 'outside' }, headers), 409)
   }
   assert.equal(requests.length, 4)
@@ -862,4 +1109,50 @@ test('a real bridge uses only the configured gateway and canonical workspace on 
   assert.deepEqual(requests[2], requests[3])
   await bridge.close()
   assert.ok((await fetch(env.PERI_NSH_MINI_URL + '/healthz')).ok)
+})
+
+test('task endpoints use workspace authentication, reject ambiguous inputs and keep queued content out of snapshots', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'peri-tasks-'))
+  t.after(() => rm(cwd, { recursive: true, force: true }))
+  const quest = 'turn_input_' + randomUUID(), turn = 'turn_input_' + randomUUID()
+  const { post, headers, close } = await setup(t, {
+    async inspect({ sessionId, turnId }) {
+      assert.equal(sessionId, 'chief')
+      assert.equal(turnId, quest)
+      return { status: 'completed', input: '核对发布' }
+    },
+    async prepare(_session, _title, _model, { signal }) {
+      if (!signal.aborted) await once(signal, 'abort')
+      signal.throwIfAborted()
+    },
+    async submit() { assert.fail('cancelled before delivery') },
+  }, { cwd, workspaceFile: join(cwd, 'workspace.json') })
+  const info = await status(post('info'), 200)
+  assert.equal(info.coordination, true)
+  assert.equal(info.taskReview, true)
+  const workspace = {
+    version: 2, project: 'p', projects: [{ id: 'p', title: '项目', instructions: '' }],
+    profile: '本地用户', drafts: {}, sources: [],
+    sessions: { chief: { chief: true, project: '' }, member: { project: 'p' } },
+  }
+  const { revision } = await status(post('workspace/save', { baseRevision: '', workspace }), 200)
+  const request = { from: 'chief', to: 'member', quest, turn, text: '核对发布' + ' '.repeat(70000) + 'PRIVATE', wake: false }
+  await status(post('tasks/list', {}, { headers: { ...headers, Authorization: 'Bearer wrong' } }), 401)
+  await status(post('tasks/create', request, { headers: { ...headers, 'X-Peri-Instance': 'old' } }), 409)
+  for (const patch of [{ wake: 'true' }, { review: 1 }, { askBack: 'yes' }, { replaces: 'x' },
+    { wake: true, review: true }, { turn: 'short' }, { quest: 'q_short' }, { text: '' }, { state: 'completed' }])
+    await status(post('tasks/create', { ...request, ...patch }), 400)
+  await status(post('tasks/create', { ...request, from: 'member', to: 'chief' }), 403)
+  await status(post('tasks/create', request), 200)
+  await status(post('tasks/create', request), 200)
+  await status(post('tasks/create', { ...request, text: '另一个任务' }), 409)
+  const { tasks } = await status(post('tasks/list'), 200)
+  assert.equal(tasks.length, 1)
+  assert.equal(tasks[0].state, 'queued')
+  assert.doesNotMatch(JSON.stringify(tasks), /PRIVATE/)
+  assert.equal((await status(post('tasks/cancel', { turn }), 200)).state, 'cancelled')
+  await status(post('tasks/cancel', { turn }), 409)
+  await status(post('tasks/resume', { turn }), 409)
+  assert.deepEqual(await status(post('workspace'), 200), { revision, workspace })
+  await close()
 })

@@ -7,6 +7,7 @@ import {
   hasForbiddenV01Path, hasUnsafeUrlParts, isLoopbackHost,
 } from '../../shared/mcp-url.mjs'
 import { DEFAULT_REGISTRY_URL } from './settings.mjs'
+import { cloneJson, hasOwn, isPlainObject, setOwn } from './util.mjs'
 
 export { isLoopbackHost } from '../../shared/mcp-url.mjs'
 
@@ -18,28 +19,6 @@ const REGISTRY_NAME = /^@?[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._
 // and every prerelease/build identifier must be non-empty.
 const EXACT_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/
 const SHELL_UNSAFE = /[;&|`$(){}<>\u0000-\u001f\u007f]/
-
-function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function hasOwn(value, key) {
-  return Object.prototype.hasOwnProperty.call(value, key)
-}
-
-function cloneJson(value) {
-  if (Array.isArray(value)) return value.map(cloneJson)
-  if (isPlainObject(value)) {
-    const result = {}
-    for (const key of Object.keys(value)) {
-      Object.defineProperty(result, key, {
-        value: cloneJson(value[key]), writable: true, enumerable: true, configurable: true,
-      })
-    }
-    return result
-  }
-  return value
-}
 
 function parseHttpUrl(raw, { allowHttp = false } = {}) {
   if (typeof raw !== 'string') return undefined
@@ -63,12 +42,6 @@ export function safeMcpUrl(raw) {
   const parsed = parseHttpUrl(raw, { allowHttp: true })
   if (!parsed) return undefined
   return parsed.text
-}
-
-export function safeDisplayUrl(raw) {
-  const parsed = parseHttpUrl(raw, { allowHttp: true })
-  if (!parsed) return undefined
-  return (parsed.url.origin + (parsed.url.pathname || '/')).slice(0, MCP_PLAN_URL_MAX)
 }
 
 export function safeRegistryBaseUrl(raw) {
@@ -195,7 +168,7 @@ function convertNpm(server, candidate, source, warnings, status) {
     return notAllowed(warnings, '不验证 fileSha256 的候选不可安装')
   }
   if (hasRequiredInputs(candidate)) {
-    return notAllowed(warnings, '候选需要环境变量、秘密或请求头输入，首版无凭据策略不支持安装')
+    return notAllowed(warnings, '插件需要密钥、环境变量或请求头。当前页面不支持填写这些信息，请在 Peri 中手动配置。')
   }
   if (hasOwn(candidate, 'runtimeHint') && candidate.runtimeHint !== undefined &&
       candidate.runtimeHint !== null && candidate.runtimeHint !== '' && candidate.runtimeHint !== 'npx') {
@@ -242,7 +215,7 @@ function convertNpm(server, candidate, source, warnings, status) {
       },
     },
   }
-  const npmWarnings = [...warnings, 'npm/stdio 候选将在 Peri 宿主装配时以本机用户权限运行']
+  const npmWarnings = [...warnings, '本地插件拥有当前用户的权限。请核实包的发布者与版本。']
   const plan = {
     kind: 'npm',
     registryType: 'npm',
@@ -274,7 +247,7 @@ function convertHttp(server, remote, source, warnings, status) {
   const url = safeMcpUrl(remote.url)
   if (!url) return notAllowed(warnings, '远程地址必须是公网 HTTPS 或真实回环 HTTP，且不能包含凭据、查询或片段')
   if (hasRequiredInputs(remote)) {
-    return notAllowed(warnings, '候选需要环境变量、秘密或请求头输入，首版无凭据策略不支持安装')
+    return notAllowed(warnings, '插件需要密钥、环境变量或请求头。当前页面不支持填写这些信息，请在 Peri 中手动配置。')
   }
   const config = {
     url,
@@ -407,9 +380,7 @@ export function mergeManagedUpdate(existing, desired) {
   } else {
     merged.url = desired.url
   }
-  Object.defineProperty(merged, 'x-registry', {
-    value: cloneJson(desired['x-registry']), writable: true, enumerable: true, configurable: true,
-  })
+  setOwn(merged, 'x-registry', cloneJson(desired['x-registry']))
   return merged
 }
 
@@ -471,4 +442,4 @@ export function httpInvocationProblem(config, meta = parseManagedConfig(config))
   return ''
 }
 
-export { DEFAULT_REGISTRY_URL, officialStatus, cloneJson }
+export { DEFAULT_REGISTRY_URL, officialStatus }

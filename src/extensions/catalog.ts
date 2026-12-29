@@ -3,7 +3,8 @@ import { ask } from "../chat/turn";
 import { api, ApiError, web } from "../client/http";
 import { instance, pairing } from "../state/connection";
 import { panel, tell } from "../state/shell";
-import { activeThread, busy, epoch, ready } from "../state/workspace";
+import { engagedSessions } from "../state/dispatch";
+import { busy, epoch, ready } from "../state/workspace";
 import {
   compatible, confirm, deploy, githubOffer, resolve,
   type Candidate, type Offer, type Policy, type Remote, type Subscription,
@@ -167,7 +168,7 @@ export async function applyChange(change: Change, policy: Policy = "notify") {
   });
 }
 
-const idle = () => ready() && !panel() && !busy() && !activeThread() && !ask();
+const idle = () => ready() && !panel() && !busy() && !engagedSessions().length && !ask();
 const scheduled = (sub: Subscription) => sub.policy === "auto" || sub.policy === "notify";
 const interval = computed(() => github() && subscriptions().some(scheduled)
   ? Math.min(86400000, Math.max(1000, catalog()?.checkIntervalMs ?? 21600000)) : 0);

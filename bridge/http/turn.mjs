@@ -5,15 +5,38 @@ import { HttpError, errorBody } from '../errors.mjs'
 // leave a durable Mini turn resumable. Only an explicit cancel reaches Mini.
 export function createTurns(transport) {
   const inputs = new Map()
-  let current
+  const readers = new Map()
+  const sessions = new Set()
+
+  // Reserve synchronously, after validation. Uploading a body never occupies
+  // another session, and a prepare retry reserves the same ID as its send.
+  async function withSession(sessionId, task) {
+    if (sessions.has(sessionId)) throw new HttpError(409, '该会话已有请求执行中', 'PERI_BUSY')
+    sessions.add(sessionId)
+    try {
+      return await task()
+    } finally {
+      sessions.delete(sessionId)
+    }
+  }
+
+  function prepare(body, options) {
+    const { sessionId, title, model } = body
+    const key = options.creationId
+    const run = () => transport.prepare(sessionId, title, model, options)
+    // Without an explicit ID Mini creates a fresh session for every request.
+    if (!sessionId && key === undefined) return run()
+    return withSession(sessionId ?? transport.sessionForCreation?.(key) ?? key, run)
+  }
 
   async function control(method, body) {
-    const reader = current
-    // A stop click during subscription must target the accepted turn only.
-    if (method === 'cancel' && reader?.turnId === body.turnId && !reader.handle) {
-      await reader.ready.promise
+    const reader = readers.get(body.turnId)
+    if (!reader || (body.sessionId !== undefined && body.sessionId !== reader.sessionId)) {
+      throw new HttpError(409, '此轮对话尚未就绪或已结束')
     }
-    if (reader !== current || reader?.turnId !== body.turnId || !reader.handle || reader.controller.signal.aborted) {
+    // A stop click during subscription must target the accepted turn only.
+    if (method === 'cancel' && !reader.handle) await reader.ready.promise
+    if (reader !== readers.get(body.turnId) || !reader.handle || reader.controller.signal.aborted) {
       throw new HttpError(409, '此轮对话尚未就绪或已结束')
     }
     await reader.handle(method, body)
@@ -21,7 +44,8 @@ export function createTurns(transport) {
   }
 
   async function stream(method, body, res) {
-    if (current) throw new HttpError(409, '已有回合正在读取')
+    // Older clients send turnId alone. Never let a second stream steal it.
+    if (readers.has(body.turnId)) throw new HttpError(409, '该回合标识正在使用')
     if (method === 'send') {
       // A disconnected reader cannot know whether Mini committed the input.
       // Let Mini replay its durable receipt, even if the first reader saw done.
@@ -33,8 +57,8 @@ export function createTurns(transport) {
       if (inputs.size > 4096) inputs.delete(inputs.keys().next().value)
     }
     const controller = new AbortController()
-    const reader = { turnId: body.turnId, controller, ready: Promise.withResolvers() }
-    current = reader
+    const reader = { sessionId: body.sessionId, controller, ready: Promise.withResolvers() }
+    readers.set(body.turnId, reader)
     const stop = () => controller.abort()
     res.once('close', stop)
 
@@ -67,15 +91,20 @@ export function createTurns(transport) {
       res.off('close', stop)
       // A terminal frame can win the race with the HTTP 202 for a control.
       // Let that in-flight acknowledgement finish, even after res.end().
-      current = undefined
+      readers.delete(body.turnId)
       reader.ready.resolve()
     }
   }
 
   return {
-    send: (body, res) => stream('send', body, res),
-    resume: (body, res) => stream('resume', body, res),
+    withSession,
+    busy: (sessionId) => sessions.has(sessionId),
+    prepare,
+    send: (body, res) => withSession(body.sessionId, () => stream('send', body, res)),
+    resume: (body, res) => withSession(body.sessionId, () => stream('resume', body, res)),
     control,
-    close() { current?.controller.abort() },
+    close() {
+      for (const reader of readers.values()) reader.controller.abort()
+    },
   }
 }

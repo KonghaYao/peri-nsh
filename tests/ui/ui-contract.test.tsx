@@ -4,7 +4,7 @@ import { done, endpoint, frame, network, openWeb, payload, sent, started } from 
 // 可观察性边界（NSH 0.11 测试 API）：
 // - viewStyle 解析 backgroundColor / opacity / effectiveOpacity，并可读取 cornerRadii / borderWidths / borderColors / boxShadow；
 // - 选择器只能按 testID、accessibilityLabel、文本、role 定位，无法选中没有标签的容器 View。
-// 因此 Dialog 卡片底色、toast 容器底色、用户气泡底色与代码块容器底色无法用公开测试 API 稳定钉住，
+// 因此 Dialog 卡片底色、toast 容器底色与代码块容器底色无法用公开测试 API 稳定钉住，
 // 未写成断言；对应的可观察文本色、背景色与几何在下面各自钉住。
 
 const inDialog = (dialog: string, label: string) => `role:dialog[${dialog}] >> label:${label}`;
@@ -53,7 +53,7 @@ test("主按钮、输入区与选中项的解析色", async () => {
   await a.press("个人设置");
   expect(a.viewStyle("label:本地显示名")?.backgroundColor).toBe("#fafafaff");
   expect(a.viewStyle("label:保存")?.backgroundColor).toBe("#111111ff");
-  expect(a.spanStyle("role:dialog[个人设置] >> text:保存")).toMatchObject({
+  expect(a.spanStyle("id:settings-workspace >> text:保存")).toMatchObject({
     color: "#ffffffff",
     fontSize: 14,
     fontWeight: 400,
@@ -61,7 +61,7 @@ test("主按钮、输入区与选中项的解析色", async () => {
   await a.keyboard.press("escape");
 
   await a.press("添加附件");
-  await a.press("从资料空间选择");
+  await a.press("选择项目资料");
   const source = inDialog("选择文件和来源", "Native Shell");
   expect(a.viewStyle(source)?.backgroundColor).toBeUndefined();
   await a.press(source);
@@ -71,13 +71,13 @@ test("主按钮、输入区与选中项的解析色", async () => {
   );
 });
 
-test("危险操作与项目标签的解析色", async () => {
+test("危险操作与项目标签的解析色，切换标签保持常规字重", async () => {
   const a = await openWeb();
-  expect(a.spanStyle("text:最近聊天")).toMatchObject({ color: "#111111ff", fontWeight: 600 });
-  expect(a.spanStyle("text:项目来源")).toMatchObject({ color: "#444444ff", fontWeight: 450 });
+  expect(a.spanStyle("text:最近聊天")).toMatchObject({ color: "#111111ff", fontWeight: 400 });
+  expect(a.spanStyle("text:项目来源")).toMatchObject({ color: "#444444ff", fontWeight: 400 });
   await a.press("项目来源");
-  expect(a.spanStyle("text:最近聊天")).toMatchObject({ color: "#444444ff", fontWeight: 450 });
-  expect(a.spanStyle("text:项目来源")).toMatchObject({ color: "#111111ff", fontWeight: 600 });
+  expect(a.spanStyle("text:最近聊天")).toMatchObject({ color: "#444444ff", fontWeight: 400 });
+  expect(a.spanStyle("text:项目来源")).toMatchObject({ color: "#111111ff", fontWeight: 400 });
 
   await a.press("项目选项");
   expect(a.spanStyle("text:移除项目")).toMatchObject({
@@ -105,20 +105,23 @@ test("用户气泡、链接、行内代码与代码块的解析样式", async ()
   await a.submit("消息");
   await a.waitFor("复制回复");
 
-  expect(a.spanStyle("id:conversation >> text:气泡文字")).toMatchObject({
-    color: "#171717ff",
+  expect(a.viewStyle("id:user-bubble")?.backgroundColor).toBe("#111111ff");
+  expect(a.viewStyle("id:reply-bubble")?.backgroundColor).toBe("#f3f3f3ff");
+  expect(a.spanStyle("id:user-bubble >> text:气泡文字")).toMatchObject({
+    color: "#ffffffff",
     fontSize: 16,
     lineHeight: 27,
   });
   expect(a.spanStyle("id:conversation >> text:看链接文字和inlineCode。")).toMatchObject({
     color: "#171717ff",
     fontSize: 16,
-    lineHeight: 27,
+    lineHeight: 29,
+    fontFamily: "Georgia, Songti SC, Noto Serif CJK SC, Source Han Serif SC, serif",
   });
   expect(a.spanStyle("id:conversation >> text:链接文字")).toMatchObject({
     color: "#245aa5ff",
     fontSize: 16,
-    lineHeight: 27,
+    lineHeight: 29,
     underline: true,
   });
   expect(a.spanStyle("id:conversation >> text:inlineCode")).toMatchObject({
@@ -160,18 +163,23 @@ test("关键布局几何：侧栏、输入区、对话框、转录列与消息�
   expect(box(a, "label:发送")).toMatchObject({ x: 1165, width: 40, height: 40 });
 
   await a.press("个人设置");
-  // 卡片宽 476：输入与主按钮宽 436（卡片内边距 12、水平外边距 8）。
-  expect(box(a, "label:本地显示名")).toMatchObject({ x: 465, width: 436, height: 46 });
-  expect(box(a, "label:保存")).toMatchObject({ x: 465, width: 436, height: 44 });
+  // 页面紧邻侧栏，输入和操作共用右侧内容列。
+  const page = { x: 280, y: 0, width: 1085, height: 1022, clipped: false, hidden: false };
+  expect(box(a, "id:settings-workspace")).toMatchObject(page);
+  const profile = box(a, "label:本地显示名");
+  expect(profile).toMatchObject({ x: 431, width: 710, height: 46 });
+  expect(box(a, "label:保存")).toMatchObject({ x: 1151, y: profile.y, width: 64, height: 46 });
   await a.keyboard.press("escape");
 
   await a.press("更多");
   await a.press(inDialog("更多", "新建项目"));
-  expect(box(a, "label:项目名称")).toMatchObject({ x: 465, width: 436, height: 46 });
-  expect(box(a, "label:项目说明")).toMatchObject({ x: 465, width: 436, height: 126 });
-  expect(box(a, "label:创建项目")).toMatchObject({ x: 465, width: 436, height: 44 });
+  expect(box(a, "id:project-workspace-form")).toMatchObject(page);
+  expect(a.shows("role:dialog[更多]")).toBe(false);
+  expect(box(a, "label:项目名称")).toMatchObject({ x: 439, width: 768, height: 46 });
+  expect(box(a, "label:项目说明")).toMatchObject({ x: 439, width: 768, height: 126 });
+  expect(box(a, "label:创建项目")).toMatchObject({ x: 1128, width: 79, height: 44 });
   await a.keyboard.press("escape");
-  await a.keyboard.press("escape");
+  expect(a.shows("id:project-workspace-form")).toBe(false);
 
   await a.keyboard.press("mod+k");
   await a.waitFor("role:dialog[搜索]");
@@ -185,14 +193,16 @@ test("关键布局几何：侧栏、输入区、对话框、转录列与消息�
     x: 302,
     y: 58,
     width: 1041,
-    height: 820,
+    height: 878,
   });
   const reply = box(a, "id:conversation >> text:依赖检查完毕。");
   const user = box(a, "id:conversation >> text:请检查模块依赖");
-  expect(reply).toMatchObject({ x: 431, width: 784, height: 27 });
+  const header = box(a, "id:quest-header");
+  expect(header).toMatchObject({ x: 302, width: 1041, clipped: false });
+  expect(reply).toMatchObject({ x: header.x + 16, height: 29 });
   expect(user.height).toBe(27);
-  // 用户内容右对齐，气泡水平内边距 17。
-  expect(user.x + user.width).toBe(reply.x + reply.width - 17);
+  // 同一个 Quest 下，用户右对齐、回复左对齐，两侧内边距均为 16。
+  expect(user.x + user.width).toBe(header.x + header.width - 16);
 });
 
 test("Accessibility 角色、名称、禁用与选中状态", async () => {
@@ -238,19 +248,21 @@ test("Accessibility 角色、名称、禁用与选中状态", async () => {
   await a.press("SuperAgent");
 
   await a.press("个人设置");
-  expect(a.accessibility("role:dialog[个人设置]")).toMatchObject({
-    role: "dialog",
+  expect(a.shows("role:dialog[个人设置]")).toBe(false);
+  expect(a.accessibility("id:settings-workspace >> label:个人设置")).toMatchObject({
+    role: "button",
     label: "个人设置",
     name: "个人设置",
+    selected: true,
   });
   expect(a.accessibility("label:本地显示名")).toMatchObject({
     label: "本地显示名",
     name: "本地显示名",
   });
-  expect(a.accessibility("label:关闭")).toMatchObject({
+  expect(a.accessibility("id:settings-workspace >> label:返回工作区")).toMatchObject({
     role: "button",
-    label: "关闭",
-    name: "关闭",
+    label: "返回工作区",
+    name: "返回工作区",
   });
   await a.keyboard.press("escape");
 

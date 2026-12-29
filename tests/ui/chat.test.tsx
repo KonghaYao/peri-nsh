@@ -5,7 +5,7 @@ test("键盘命令打开本机帮助，保留非命令草稿，路径按原文�
   const a = await openWeb();
   await a.type("消息", "/help");
   await a.submit("消息");
-  expect(a.shows("快捷键与帮助")).toBe(true);
+  expect(a.accessibility("id:settings-workspace >> label:快捷键与帮助")?.selected).toBe(true);
   await a.keyboard.press("escape");
   expect(a.value("消息")).toBe("");
   expect(sent(a, "send")).toHaveLength(0);
@@ -18,7 +18,7 @@ test("键盘命令打开本机帮助，保留非命令草稿，路径按原文�
   expect(payload(a, "send").text).toContain("/src/main.rs");
   await a.type("消息", "/tools");
   await a.submit("消息");
-  expect(a.shows("Installed")).toBe(false);
+  expect(a.shows("已安装")).toBe(false);
   expect(a.shows("已移除，请用 /mcp")).toBe(true);
   expect(a.value("消息")).toBe("/tools");
   expect(sent(a, "send")).toHaveLength(1);
@@ -30,7 +30,7 @@ test("引用资料补全只替换末尾词，允许撤回并保留正文", async
   await a.submit("消息");
   expect(a.value("消息")).toBe("请总结 ");
   expect(a.shows("Native Shell")).toBe(true);
-  await a.press("Native Shell");
+  await a.press("移除引用 Native Shell");
   await a.submit("消息");
   await a.waitFor("复制回复");
   expect(payload(a, "send").text).not.toContain("https://nsh.dev");

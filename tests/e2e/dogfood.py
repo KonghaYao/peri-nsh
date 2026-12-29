@@ -4,7 +4,6 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
-import re
 import secrets
 import socket
 import tempfile
@@ -91,7 +90,7 @@ def check(browser, screens, backend, model):
     page.on("response", response)
 
     def button(name):
-        return page.get_by_role("button", name=name, exact=isinstance(name, str)).first
+        return page.get_by_role("button", name=name, exact=True).first
 
     def field(name):
         return page.get_by_role("textbox", name=name, exact=True).first
@@ -102,6 +101,7 @@ def check(browser, screens, backend, model):
 
     def send(text):
         field("消息").fill(text)
+        expect(field("消息")).to_have_value(text)
         expect(button("发送")).to_be_enabled()
         button("发送").click()
 
@@ -124,25 +124,34 @@ def check(browser, screens, backend, model):
             ok("Fresh workspace opened with the launch code")
             field("消息").fill("/help")
             button("/help").click()
-            expect(page.get_by_role("dialog", name="快捷键与帮助")).to_be_visible()
-            page.keyboard.press("Escape")
+            settings = page.get_by_test_id("settings-workspace")
+            expect(settings).to_be_visible()
+            expect(settings.get_by_text("Enter", exact=False).first).to_be_visible()
             expect(page.get_by_role("dialog")).to_have_count(0)
+            page.keyboard.press("Escape")
+            expect(settings).to_be_hidden()
+            expect(field("消息")).to_have_value("")
             ok("Slash commands and keyboard dismissal")
             send(WRITE)
             done("核对完成")
             assert model.read and model.calls[:2] == ["Write", "Read"], model.calls
-            expect(page.get_by_role("button", name=re.compile("^工具 "))).to_have_count(2)
+            cards = page.get_by_test_id("conversation").get_by_test_id("tool-card")
+            expect(cards).to_have_count(2)
             shot("02-chat")
             ok("Write and Read ran in Mini, model confirmed the file content")
-            details = button(re.compile("^工具 "))
-            details.click()
-            expect(button("复制调用参数")).to_be_visible()
-            shot("02b-details")
-            details.click()
-            button("会话工具").click()
-            expect(page.get_by_text("已调用", exact=True).first).to_be_visible()
-            button("关闭").click()
-            ok("Inspected tool arguments and session tools")
+            for name, result in [("Write", "Wrote "), ("Read", "核对版本号和变更记录")]:
+                label = f"工具 {name} · 完成"
+                card = cards.filter(has=page.get_by_role("button", name=label, exact=True))
+                toggle = card.get_by_role("button", name=label, exact=True)
+                toggle.click()
+                expect(card.get_by_role("button", name="复制调用参数", exact=True)).to_be_visible()
+                expect(card.get_by_role("button", name="复制执行输出", exact=True)).to_be_visible()
+                expect(card.get_by_text(result, exact=False)).to_be_visible()
+                if name == "Read":
+                    shot("02b-details")
+                toggle.click()
+                expect(card.get_by_text("执行输出", exact=True)).to_have_count(0)
+            ok("Inspected Write and Read arguments and results inline in the conversation")
             send(ASK)
             expect(button("提交回答")).to_be_disabled()
             page.reload()
@@ -193,7 +202,7 @@ def check(browser, screens, backend, model):
             expect(button(WRITE)).to_be_visible()
             button(WRITE).click()
             done("发布摘要")
-            assert ("load", 200) in routes
+            assert ("load", 200) in routes[stale:]
             ok("Restart rejected the old credential and restored history after pairing")
             page.set_viewport_size({"width": 390, "height": 844})
             expect(button("打开侧栏")).to_be_visible()
@@ -214,13 +223,28 @@ def check(browser, screens, backend, model):
             field("正文").fill("周三进行小范围试用，周五回访。")
             button("保存来源").click()
             button("发布节奏").click()
+            expect(button("从消息中取消引用")).to_be_visible()
+            page.keyboard.press("Escape")
+            button("移除引用 发布节奏").click()
+            expect(button("移除引用 发布节奏")).to_have_count(0)
             field("消息").fill("@发布")
             button("发布节奏").click()
-            field("消息").fill("请核对这份发布节奏。")
-            page.wait_for_timeout(400)
+            expect(field("消息")).to_have_value("")
+            expect(button("移除引用 发布节奏")).to_be_visible()
+            prompt = "请核对这份发布节奏。"
+
+            def saved_draft(response):
+                if not response.url.endswith("/api/workspace/save"):
+                    return False
+                drafts = response.request.post_data_json["workspace"]["drafts"]
+                return any(item["text"] == prompt and item["sources"] for item in drafts.values())
+
+            with page.expect_response(saved_draft) as saved:
+                field("消息").fill(prompt)
+            assert saved.value.ok
             page.reload()
-            expect(field("消息")).to_have_value("请核对这份发布节奏。")
-            expect(button("发布节奏")).to_be_visible()
+            expect(field("消息")).to_have_value(prompt)
+            expect(button("移除引用 发布节奏")).to_be_visible()
             shot("09-sources")
             button("发送").click()
             done("已核对发布节奏")

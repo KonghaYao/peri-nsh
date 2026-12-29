@@ -2,33 +2,22 @@ import { batch, computed, effect, lifecycle, signal, untracked } from "nsh";
 import { cleanWorkspaceValue, readWorkspace, snapshot, workspaceKey } from "../storage/snapshot";
 import { clearLegacyStorage, LegacyWorkspaceError, openLegacyWorkspace } from "../storage/legacy";
 import { workspace, type Workspace, type SessionInfo, type ThreadState } from "../domain";
-import { close, compact, setTab, toggleDrawer, visit } from "./shell";
+import { returnToWorkspace, compact, setTab, tell, toggleDrawer, visit } from "./shell";
 import { setCwd } from "./connection";
+import { hasActivity } from "./live";
 import { api, ApiError } from "../client/http";
 
 const currentState = signal("");
-const dotSessionState = signal("");
-const dotUnavailableState = signal(false);
-const dotLoadingState = signal(false);
 const dataState = signal(workspace());
 const historiesState = signal<Record<string, ThreadState>>({});
 const readyState = signal(false);
 const unreadableState = signal<string | null>(null);
-const activeThreadState = signal("");
+
 const epochState = signal(0);
 const storageErrorState = signal("");
 
-// The dot session id comes from the bridge config, never from workspace data.
-export type DotMapping = { dotSessionId?: string; dotUnavailable?: boolean };
 /** The active conversation id (tracked where it is read). */
 export const current = () => currentState();
-/** The dot session id reported by the bridge config (tracked where it is read). */
-export const dotSession = () => dotSessionState();
-/** Whether the bridge dot mapping is unavailable (tracked where it is read). */
-export const dotUnavailable = () => dotUnavailableState();
-/** Whether the dot session id is being fetched (tracked where it is read). */
-export const dotLoading = () => dotLoadingState();
-export const dotActive = computed(() => !!dotSessionState() && currentState() === dotSessionState());
 
 /** The local workspace snapshot (tracked where it is read). */
 export const data = () => dataState();
@@ -51,9 +40,22 @@ export const cursor = () => cursorState();
 /** Loaded thread histories keyed by session id (tracked where it is read). */
 export const histories = () => historiesState();
 export const allProjects = computed(() => dataState().projects);
+const allSources = computed(() => dataState().sources);
+// Mini can discover unassigned sessions into the original default project.
+// Keep that ownership intact, but don't give an unused container a sidebar row.
+const linkedSessions = computed(() => data().sessions);
+const hasDefaultContent = computed(() => allSources().some((s) => s.project === "default") ||
+  Object.values(linkedSessions()).some((s) => s.project === "default"));
+const showDefault = computed(() => {
+  const w = data(), draft = w.drafts["p:default"];
+  return !!(draft?.text.trim() || draft?.sources.length || draft?.model || draft?.unconfirmed || w.queued?.["p:default"] ||
+    hasDefaultContent());
+});
+export const visibleProjects = computed(() => allProjects().filter((p) =>
+  p.id !== "default" || p.title !== "我的项目" || p.instructions || p.git || showDefault()));
 export const group = computed(() => dataState().project);
 export const project = computed(() => allProjects().find((p) => p.id === group()));
-export const sources = computed(() => dataState().sources.filter((s) => s.project === group()));
+export const sources = computed(() => allSources().filter((s) => s.project === group()));
 
 /** Whether a workspace has been loaded (tracked where it is read). */
 export const ready = () => readyState();
@@ -62,33 +64,11 @@ export const unreadable = () => unreadableState();
 const busyState = signal(false);
 /** Whether a request is in flight (tracked where it is read). */
 export const busy = () => busyState();
-/** The conversation currently running a turn (tracked where it is read). */
-export const activeThread = () => activeThreadState();
 /** The workspace load generation (tracked where it is read). */
 export const epoch = () => epochState();
 /** The latest workspace save error (tracked where it is read). */
 export const storageError = () => storageErrorState();
 
-/** Selects the active conversation. */
-export function setCurrent(next: string) {
-  currentState.set(next);
-}
-/** Records the dot session id supplied by the bridge config. */
-export function setDotSession(next: string) {
-  dotSessionState.set(next);
-}
-/** Records whether the bridge dot mapping is unavailable. */
-export function setDotUnavailable(next: boolean) {
-  dotUnavailableState.set(next);
-}
-/** Records whether the dot session id is being fetched. */
-export function setDotLoading(next: boolean) {
-  dotLoadingState.set(next);
-}
-/** Selects the conversation currently running a turn. */
-export function setActiveThread(next: string) {
-  activeThreadState.set(next);
-}
 /** Applies a transform to the loaded thread histories. */
 export function updateHistories(fn: (all: Record<string, ThreadState>) => Record<string, ThreadState>) {
   historiesState.update(fn);
@@ -108,10 +88,10 @@ export function setBusy(next: boolean) {
 
 export function navigate(id: string, t = "") {
   batch(() => {
-    if (data().project !== id) change({ project: id, lastProject: id || null });
-    setCurrent(t);
+    if (data().project !== id) change({ project: id, ...(t && data().sessions[t]?.chief ? {} : { lastProject: id || null }) });
+    currentState.set(t);
     setTab("chats");
-    close();
+    returnToWorkspace();
   });
 }
 export function toggleSide() {
@@ -169,6 +149,10 @@ export function flush(): Promise<boolean> {
   });
   return writing;
 }
+export async function flushAndNotify(message: string) {
+  const generation = epoch(), page = visit();
+  if (await flush() && generation === epoch() && page === visit()) tell(message);
+}
 export function observe() {
   effect(() => {
     if (lifecycle() !== "active") untracked(() => void flush());
@@ -183,7 +167,7 @@ export function change(delta: Partial<Workspace>) {
 }
 
 export async function switchWorkspace(path = "", expected = visit(), target?: Target) {
-  if (activeThread()) throw Error("请先结束当前任务");
+  if (hasActivity()) throw Error("请先结束当前任务");
   const pending = flush();
   if (!(await pending)) throw Error("当前工作区未保存，无法切换");
   const key = workspaceKey(path);
@@ -254,7 +238,7 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
     }
     loadedRevision = response.revision;
   }
-  if (expected !== visit() || activeThread()) return false;
+  if (expected !== visit() || hasActivity()) return false;
   if (dirty || writing !== pending) throw Error("当前工作区已更改，请保存后重试");
   batch(() => {
     storeKey = key;
@@ -267,10 +251,10 @@ export async function switchWorkspace(path = "", expected = visit(), target?: Ta
     historiesState.set({});
     setRemote([]);
     setCursor("");
-    dotSessionState.set("");
-    dotUnavailableState.set(false);
     epochState.update((n) => n + 1);
-    navigate(loaded.project || loaded.projects[0]?.id || "");
+    const chief = !loaded.project && Object.keys(loaded.sessions).find((id) => loaded.sessions[id].chief);
+    if (chief) navigate("", chief);
+    else navigate(loaded.project || loaded.projects[0]?.id || "");
     readyState.set(true);
   });
   if (response.workspace !== null) {

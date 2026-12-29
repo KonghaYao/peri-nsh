@@ -6,8 +6,11 @@ import {
   MCP_VERSION_MAX,
 } from '../../shared/mcp-limits.mjs'
 import { cleanWorkspace } from '../../shared/workspace.mjs'
+import { gitProjectIdProblem, gitUrlProblem, normalizeGitUrl } from '../../shared/git-url.mjs'
 import { validDigest, validId } from '../extensions/package.mjs'
 import { HttpError } from '../errors.mjs'
+
+const taskTurn = value => typeof value === 'string' && /^turn_input_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value)
 
 // Origin protects against other pages, never against other local users.
 export function authorize(req, origin, pairingCode, instanceId, webSession, launchToken = '') {
@@ -100,32 +103,43 @@ const schemas = new Map([
   ['extensions/remove', ['id', 'sha256']],
   ['extensions/bytes', ['sha256', 'ticket']],
   ['list', ['cursor']],
-  ['load', ['sessionId', 'cursor']],
+  ['load', ['sessionId', 'cursor', 'taskTurn']],
   ['search', ['sessionId', 'query', 'index']],
   ['contains', ['sessionId', 'query']],
   ['export', ['sessionId']],
-  ['prepare', ['sessionId', 'title', 'model']],
-  ['dot', []],
+  ['prepare', ['sessionId', 'title', 'model', 'projectId']],
   ['send', ['turnId', 'sessionId', 'text']],
   ['resume', ['turnId', 'sessionId']],
-  ['cancel', ['turnId']],
-  ['permission', ['turnId', 'requestId', 'optionId']],
-  ['answer', ['turnId', 'requestId', 'action', 'content']],
+  ['cancel', ['sessionId', 'turnId']],
+  ['permission', ['sessionId', 'turnId', 'requestId', 'optionId']],
+  ['answer', ['sessionId', 'turnId', 'requestId', 'action', 'content']],
   ['workspace', []],
+  ['templates', []],
+  ['tasks/create', ['from', 'to', 'quest', 'turn', 'text', 'wake', 'review', 'askBack', 'replaces']],
+  ['tasks/list', []],
+  ['tasks/read', ['turn']],
+  ['tasks/resume', ['turn', 'waive']],
+  ['tasks/cancel', ['turn']],
   ['workspace/save', ['baseRevision', 'workspace']],
+  ['git/github', []],
+  ['git/clone', ['projectId', 'url']],
+  ['git/status', ['projectIds']],
   ['mcp', ['sessionId', 'serverName']],
   ['mcp/market/list', ['q', 'cursor', 'source']],
   ['mcp/market/detail', ['name', 'version', 'source']],
   ['mcp/check', ['localName']],
   ['mcp/doctor', ['localName', 'deep']],
   ['mcp/install', ['name', 'version', 'localName', 'planTag', 'sessionId']],
+  ['mcp/settings', ['localName']],
+  ['mcp/configure', ['localName', 'configTag', 'disabled', 'direct']],
   ['mcp/uninstall', ['localName', 'entryTag', 'sessionId']],
   ['mcp/update', ['localName', 'version', 'planTag', 'sessionId']],
 ])
 
+const optionalSession = new Set(['prepare', 'cancel', 'permission', 'answer'])
 const mcpMethods = new Set([
   'mcp', 'mcp/market/list', 'mcp/market/detail', 'mcp/check', 'mcp/doctor',
-  'mcp/install', 'mcp/uninstall', 'mcp/update',
+  'mcp/install', 'mcp/uninstall', 'mcp/update', 'mcp/settings', 'mcp/configure',
 ])
 const MCP_CONTROL = /[\u0000-\u001f\u007f-\u009f]/
 
@@ -204,6 +218,14 @@ function validateMcp(method, body) {
       mcpLocalName(body.localName)
       mcpString(body.planTag, 'planTag', MCP_TAG_MAX)
       break
+    case 'mcp/settings':
+      mcpLocalName(body.localName)
+      break
+    case 'mcp/configure':
+      mcpLocalName(body.localName)
+      mcpString(body.configTag, 'configTag', MCP_TAG_MAX)
+      if (typeof body.disabled !== 'boolean' || typeof body.direct !== 'boolean') invalidMcp('请检查插件开关')
+      break
     case 'mcp/uninstall':
       mcpLocalName(body.localName)
       mcpString(body.entryTag, 'entryTag', MCP_TAG_MAX)
@@ -254,8 +276,26 @@ export function validate(method, body) {
     if (!/^[a-zA-Z0-9_-]+$/.test(body.turnId)) throw new HttpError(400, '请检查 turnId')
   }
   if (allowed.includes('requestId')) id(body.requestId, 'requestId')
-  if (allowed.includes('sessionId') && (method !== 'prepare' || 'sessionId' in body)) id(body.sessionId, 'sessionId')
+  if (allowed.includes('sessionId') && (!optionalSession.has(method) || 'sessionId' in body)) id(body.sessionId, 'sessionId')
   switch (method) {
+    case 'tasks/create':
+      id(body.from, '发起会话')
+      id(body.to, '接收会话')
+      id(body.quest, 'Quest', 128)
+      if (!/^turn_input_[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.quest) || typeof body.wake !== 'boolean' ||
+          ('replaces' in body && !taskTurn(body.replaces)) ||
+          ['askBack', 'review'].some(key => key in body && typeof body[key] !== 'boolean') || (body.review && body.wake) ||
+          typeof body.text !== 'string' || !body.text.trim() || !fitsInput(body.text)) {
+        throw new HttpError(400, '请检查派单内容、Quest 和唤醒选项')
+      }
+      // fall through
+    case 'tasks/resume':
+    case 'tasks/cancel':
+    case 'tasks/read':
+      if (!taskTurn(body.turn) || ('waive' in body && !taskTurn(body.waive))) {
+        throw new HttpError(400, '请检查任务标识')
+      }
+      break
     case 'workspace/save': {
       if (
         !('baseRevision' in body) ||
@@ -279,10 +319,40 @@ export function validate(method, body) {
       }
       break
     }
+    case 'git/clone': {
+      const projectProblem = gitProjectIdProblem(body.projectId)
+      if (projectProblem) throw new HttpError(400, projectProblem, 'invalid_input')
+      if (typeof body.url !== 'string') {
+        throw new HttpError(400, '请填写 Git 仓库地址', 'invalid_input')
+      }
+      const problem = gitUrlProblem(body.url)
+      if (problem) throw new HttpError(400, problem, 'invalid_input')
+      body.url = normalizeGitUrl(body.url)
+      break
+    }
+    case 'git/status': {
+      if ('projectIds' in body) {
+        if (!Array.isArray(body.projectIds) || body.projectIds.length > 256) {
+          throw new HttpError(400, '请检查 projectIds', 'invalid_input')
+        }
+        for (const id of body.projectIds) {
+          const problem = gitProjectIdProblem(id)
+          if (problem) throw new HttpError(400, problem, 'invalid_input')
+        }
+      }
+      break
+    }
     case 'list':
       if ('cursor' in body) id(body.cursor, 'cursor', 8192)
       break
     case 'load':
+      if ('taskTurn' in body) {
+        if ('cursor' in body) throw new HttpError(400, '读取任务时不能同时指定历史位置')
+        if (typeof body.taskTurn !== 'string' ||
+            !/^turn_input_[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$/.test(body.taskTurn)) {
+          throw new HttpError(400, '请检查任务回合标识')
+        }
+      }
       if ('cursor' in body) id(body.cursor, 'cursor', 2048)
       break
     case 'search':
@@ -294,7 +364,11 @@ export function validate(method, body) {
         throw new HttpError(400, '请检查搜索位置')
       }
       break
-    case 'prepare':
+    case 'prepare': {
+      if ('projectId' in body) {
+        const problem = gitProjectIdProblem(body.projectId)
+        if (problem) throw new HttpError(400, problem, 'invalid_input')
+      }
       if ('sessionId' in body && ('title' in body || 'model' in body)) {
         throw new HttpError(400, '仅在新建会话时指定标题和模型')
       }
@@ -304,6 +378,7 @@ export function validate(method, body) {
         if (Buffer.byteLength(body.model) > 256) throw new HttpError(400, '模型 ID 超过 256 字节')
       }
       break
+    }
     case 'send':
       if (typeof body.text !== 'string' || !body.text.trim()) throw new HttpError(400, '请输入消息')
       if (!fitsInput(body.text)) throw new HttpError(413, '消息编码后超过 1 MiB，请精简内容')

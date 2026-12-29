@@ -261,7 +261,9 @@ test('projection receipts enforce outcome/config/runtime combinations and drop u
     { config: 'unchanged', outcome: 'installed', name: 'x', appliesTo: 'new_host_assemblies', runtime: { status: 'skipped' } },
     { config: 'unchanged', outcome: 'already_installed', name: 'x', appliesTo: 'new_host_assemblies', runtime: { status: 'applied' } },
     { config: 'committed', outcome: 'installed', name: 'x', runtime: { status: 'skipped' } },
-    { config: 'committed', outcome: 'installed', name: 'x', appliesTo: 'new_host_assemblies', runtime: { status: 'weird' } },
+    ...['applied', 'pending', 'failed', 'weird'].map((status) => ({
+      config: 'committed', outcome: 'installed', name: 'x', appliesTo: 'new_host_assemblies', runtime: { status },
+    })),
   ]) {
     assert.throws(() => projectReceipt(bad, 'install'), McpSchemaError)
   }
@@ -271,7 +273,7 @@ test('projection receipts enforce outcome/config/runtime combinations and drop u
     name: 'x',
     appliesTo: 'new_host_assemblies',
     runtime: { status: 'skipped', result: 'ignored' },
-  }, 'update').runtime.result, 'ignored')
+  }, 'update').runtime.result, undefined)
 })
 
 test('projection check rejects incomplete update plans and malformed structures', () => {

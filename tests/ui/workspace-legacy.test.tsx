@@ -35,6 +35,8 @@ test("合法旧桌面快照优先于过期 Storage 导入，成功后归档并�
   });
   await pairWeb(a);
   await a.waitUntil(() => server.workspace?.profile === "旧桌面用户");
+  // The bridge can finish writing the snapshot before the client has mounted the workspace.
+  await a.waitFor("SuperAgent");
   expect(server.workspace!.profile).toBe("旧桌面用户");
   expect(a.storage()[workspaceKey]).toBe(undefined);
   expect(mock.renames).toEqual([[mock.dir, mock.archivedPath]]);

@@ -32,6 +32,9 @@ def exercise_drag(page, shot):
     grip = page.get_by_test_id("sidebar-resize")
     projects = page.get_by_test_id("sidebar-project")
     sessions = page.get_by_test_id("sidebar-session")
+    # This fixture starts with one session in the untouched default group.
+    expect(projects).to_have_count(1)
+    expect(sessions).to_have_count(1)
     expect(sessions.first).to_be_visible()
     original = projects.first.get_attribute("aria-label")
     title = sessions.first.get_attribute("aria-label")
@@ -63,7 +66,14 @@ def exercise_drag(page, shot):
     def check_order():
         expect(projects.first).to_have_attribute("aria-label", destination)
         expect(sessions.first).to_have_attribute("aria-label", title)
-        assert center(folder)[1] < center(session)[1] < center(first)[1]
+        # Moving its last session hides the empty default group. Check
+        # ownership on the destination, including after reopening the app.
+        expect(first).to_have_count(0)
+        expect(projects).to_have_count(1)
+        expect(sessions).to_have_count(1)
+        expect(folder).to_have_attribute("aria-expanded", "true")
+        assert center(folder)[1] < center(session)[1]
+        expect(button("打开 " + title)).to_be_visible()
 
     check_order()
     initial = box(rail)["width"]

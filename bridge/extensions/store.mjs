@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { access, readFile, readdir, rm } from 'node:fs/promises'
-import { dirname, isAbsolute, join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { HttpError } from '../errors.mjs'
-import { defaultConfigFile } from '../dot.mjs'
+import { homedir } from 'node:os'
 import { withDirectoryLock, writeAtomic } from '../file-store.mjs'
 import { link, modulePath, readABI } from './link.mjs'
 import { sha, snapshot, validDigest, validId } from './package.mjs'
@@ -22,7 +22,8 @@ export function createExtensions({ env, dist, request }) {
   const ns = official(env)
   const remote = subscriptions({ env, ns, state, transact, request })
   const enabled = Boolean(root && (inbox || remote.enabled))
-  const home = join(dirname(defaultConfigFile(env)), 'extensions')
+  const base = env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : join(homedir(), '.config')
+  const home = join(base, 'peri-nsh', 'extensions')
   const config = client => join(home, client === 'desktop' ? 'desktop.json' : 'web.json')
   const cached = hash => join(home, 'packages', hash + '.nshpkg')
   let abi, pendingList
